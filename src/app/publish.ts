@@ -21,7 +21,12 @@ export async function* publishEvents(deps: ExchangeDeps): AsyncGenerator<string>
       const folderId = await drive.openFolder(token)
       for (const { device, span } of missing) await sendSpan(deps, { token, folderId, device, span })
     }
-    await driveReports.save({ ...(await driveReports.last()), finishedAt: now(), problem: undefined })
+    await driveReports.save({
+      ...(await driveReports.last()),
+      finishedAt: now(),
+      problem: undefined,
+      renewalTried: undefined,
+    })
   } catch (error) {
     if (error instanceof DriveAccessRefused) await expireAccess(secrets)
     await driveReports.save({ ...(await driveReports.last()), problem: (error as Error).message })

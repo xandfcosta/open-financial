@@ -1,7 +1,9 @@
 import { html } from 'hono/html'
-import type { SyncReport } from '../../domain/ports.ts'
+import type { DriveReport, SyncReport } from '../../domain/ports.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
+import type { ConnectedDrive } from '../drive.ts'
 import { instantLabel, money } from '../format.ts'
+import { driveOverview } from './drive.ts'
 import { mainClass } from './layout.ts'
 import { transactionList } from './transaction-list.ts'
 
@@ -10,23 +12,28 @@ export type OverviewData = {
   recent: Transaction[]
   report?: SyncReport
   hasCredential: boolean
+  /** Ausente quando este aparelho não está conectado ao Drive. */
+  drive?: { status: ConnectedDrive; report: DriveReport }
   syncOnOpen: boolean
 }
 
 export const syncProgress = (text: string) =>
   html`<p id="sync-progress" role="status" class="text-sm text-muted">${text}</p>`
 
-function syncAction({ hasCredential, syncOnOpen }: OverviewData) {
-  if (!hasCredential) return html`<a class="button" href="/settings">Conectar ao Pluggy</a>`
-  return html`<div data-indicator:syncing ${syncOnOpen ? html`data-init="@post('/sync')"` : ''}>
+function syncAction({ hasCredential, drive, syncOnOpen }: OverviewData) {
+  const connect = hasCredential ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`
+  if (!hasCredential && !drive) return connect
+  return html`${connect}<div data-indicator:syncing ${syncOnOpen ? html`data-init="@post('/sync')"` : ''}>
 <button id="sync" class="button-quiet" data-on:click="@post('/sync')" data-indicator:syncing data-attr:disabled="$syncing">Sincronizar</button></div>`
 }
 
 function syncPanel(data: OverviewData) {
-  const { report } = data
+  const { report, hasCredential, drive } = data
+  const never = !hasCredential && drive ? 'Nenhum banco conectado neste aparelho' : 'Ainda não sincronizado'
   return html`<section id="sync-panel" aria-label="Sincronização" class="mt-4 space-y-3 rounded-xl border border-line bg-panel p-4">
-${syncProgress(report?.finishedAt ? `Atualizado em ${instantLabel(report.finishedAt)}` : 'Ainda não sincronizado')}
+${syncProgress(report?.finishedAt ? `Atualizado em ${instantLabel(report.finishedAt)}` : never)}
 ${(report?.problems ?? []).map((problem) => html`<p class="problem text-sm font-medium text-warning">${problem}</p>`)}
+${drive ? driveOverview(drive.status, drive.report) : ''}
 ${syncAction(data)}</section>`
 }
 

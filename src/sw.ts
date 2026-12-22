@@ -49,6 +49,7 @@ const app = createApp({
   driveReports,
   reports: syncReports,
   now: Date.now,
+  isOnline: () => navigator.onLine,
   isStoragePersistent: () => navigator.storage.persisted(),
   readDevCredential: location.hostname === 'localhost' ? readDevCredential : undefined,
 })

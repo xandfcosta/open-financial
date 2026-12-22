@@ -10,11 +10,12 @@ function showProblem(problem: string) {
 }
 
 async function finish() {
-  if (answer) {
-    const response = await fetch('/drive/token', { method: 'POST', body: new URLSearchParams(answer) })
-    if (!response.ok) return showProblem(await response.text())
-  }
-  location.replace('/settings')
+  if (!answer) return location.replace('/settings')
+  const response = await fetch('/drive/token', { method: 'POST', body: new URLSearchParams(answer) })
+  const text = await response.text()
+  // Quando dá certo, o texto é a tela para onde voltar.
+  if (response.ok) location.replace(text)
+  else showProblem(text)
 }
 
 finish().catch(() => showProblem('Não foi possível concluir a conexão.'))
