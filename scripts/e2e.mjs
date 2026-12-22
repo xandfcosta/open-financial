@@ -72,7 +72,7 @@ const pluggy = createServer((req, res) => {
   send(200, { results: all.slice(index, index + 1), next: index + 1 < all.length ? '?after=' + (index + 1) : null })
 })
 await new Promise((resolve) => pluggy.listen(4198, '127.0.0.1', resolve))
-const google = { answer: {}, lastLogin: undefined, down: false, folders: [], files: [] }
+const google = { answer: {}, lastLogin: undefined, down: false, downloads: 0, folders: [], files: [] }
 const googleServer = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
   if (url.pathname === '/login') {
@@ -99,16 +99,20 @@ const googleServer = createServer(async (req, res) => {
   for await (const chunk of req.setEncoding('utf8')) body += chunk
   if (url.pathname === '/drive/v3/about') return send({ user: { emailAddress: 'pessoa@example.com' } })
   if (google.down) return send({}, 500)
+  if (url.pathname.startsWith('/drive/v3/files/')) {
+    google.downloads++
+    return send(google.files.find((sent) => url.pathname.endsWith('/' + sent.id)).content)
+  }
   if (url.pathname.startsWith('/upload/')) {
     const [metadata, content] = body
       .split('\r\n\r\n')
       .slice(1)
       .map((part) => JSON.parse(part.split('\r\n--')[0]))
-    google.files.push({ ...metadata, content })
+    google.files.push({ ...metadata, content, id: 'arquivo-' + crypto.randomUUID() })
     return send({ id: 'arquivo' })
   }
   if (url.searchParams.get('q')?.includes('ledger-events'))
-    return send({ files: google.files.map(({ name }) => ({ name })) })
+    return send({ files: google.files.map(({ id, name }) => ({ id, name })) })
   if (req.method === 'POST') google.folders.push({ id: 'pasta' })
   send(req.method === 'POST' ? google.folders[0] : { files: google.folders })
 })
@@ -120,6 +124,7 @@ const app = await serve(4199, 'dist-e2e', {
 })
 
 const profile = await mkdtemp(join(tmpdir(), 'of-e2e-'))
+const otherProfile = await mkdtemp(join(tmpdir(), 'of-e2e-outro-'))
 const problems = []
 let failures = 0
 let context
@@ -136,8 +141,8 @@ async function check(name, run) {
     console.log('FALHA ' + name + ': ' + error.message.split('\n')[0])
   }
 }
-async function openBrowser() {
-  context = await chromium.launchPersistentContext(profile, {
+async function openBrowser(directory = profile) {
+  context = await chromium.launchPersistentContext(directory, {
     executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
     headless: true,
     viewport: { width: 390, height: 844 },
@@ -186,6 +191,34 @@ async function sync() {
   await page.locator('#sync:not([disabled])').waitFor()
   await page.waitForTimeout(400)
 }
+
+async function exchange() {
+  await page.goto(BASE + '/settings')
+  const done = page.waitForResponse((response) => response.url().endsWith('/drive/sync'))
+  await page.click('#sync-drive')
+  await (await done).finished()
+  await page.locator('#sync-drive:not([disabled])').waitFor()
+}
+/** O que as telas leem, para comparar um aparelho com outro. */
+const projection = () =>
+  page.evaluate(async () => {
+    const db = await new Promise((resolve) => {
+      const r = indexedDB.open('open-financial')
+      r.onsuccess = () => resolve(r.result)
+    })
+    const all = (store) =>
+      new Promise((resolve) => {
+        db.transaction(store).objectStore(store).getAll().onsuccess = (e) => resolve(e.target.result)
+      })
+    const stores = await Promise.all([all('accounts'), all('transactions')])
+    db.close()
+    const sorted = (value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort())
+        : value
+    return JSON.stringify(stores, (_, value) => sorted(value))
+  })
+const eventIds = async () => JSON.stringify((await events()).map((event) => event.id).sort())
 
 try {
   await openBrowser()
@@ -302,15 +335,9 @@ try {
     expect((await page.locator('#renew-drive').count()) === 0, 'o acesso novo já nasceu vencido')
   })
   await check('o histórico vai ao Drive uma vez só, sem segredos', async () => {
-    const publish = async () => {
-      const done = page.waitForResponse((response) => response.url().endsWith('/drive/publish'))
-      await page.click('#publish-drive')
-      await (await done).finished()
-      await page.locator('#publish-drive:not([disabled])').waitFor()
-    }
-    await publish()
-    await visible('#drive-settings', 'Tudo enviado até')
-    await publish()
+    await exchange()
+    await visible('#drive-settings', 'Última troca em')
+    await exchange()
     expect(google.folders.length === 1 && google.files.length === 1, google.files.length + ' arquivos')
     const [sent] = google.files
     expect(/^[0-9a-f-]{36}-000000-0000\d\d\.json$/.test(sent.name) && sent.parents[0] === 'pasta', sent.name)
@@ -333,7 +360,7 @@ try {
     const [first, second] = google.files.map((sent) => sent.content)
     expect(second.after === first.through && second.events.length === 1, 'enviou mais do que a novidade')
     await page.goto(BASE + '/settings')
-    await visible('#drive-settings', 'Tudo enviado até')
+    await visible('#drive-settings', 'Última troca em')
     expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
   })
   await check('arquivo apagado do Drive volta sozinho na próxima sincronização', async () => {
@@ -342,6 +369,77 @@ try {
     expect(google.files.length === 2, google.files.length + ' arquivos')
     expect(JSON.stringify(google.files[1].content) === JSON.stringify(lost.content), 'voltou diferente')
   })
+  const first = { context, page }
+  await openBrowser(otherProfile)
+  const second = { context, page }
+  const use = (device) => ({ context, page } = device)
+  const same = async (read) => {
+    use(first)
+    const expected = await read()
+    use(second)
+    return (await read()) === expected
+  }
+  await check('aparelho novo monta todo o histórico só com o Drive', async () => {
+    await page.goto(BASE + '/settings')
+    await page.click('#connect-drive')
+    await visible('#drive-settings', 'pessoa@example.com')
+    await exchange()
+    await page.goto(BASE + '/')
+    await visible('.total', '4.321,09')
+    await visible('.transaction', 'Pastel')
+    expect(await same(eventIds), 'os históricos são diferentes')
+    expect(await same(projection), 'as telas mostrariam coisas diferentes')
+    const { downloads } = google
+    await exchange()
+    expect(google.downloads === downloads, 'baixou de novo o que já tinha')
+  })
+  await check('ligar o banco no aparelho novo não repete o que veio do Drive', async () => {
+    const before = await eventIds()
+    await page.goto(BASE + '/settings')
+    await page.click('#dev-credential')
+    await visible('#credential-form', 'Guardado')
+    await sync()
+    expect((await eventIds()) === before, 'surgiram eventos repetidos')
+  })
+  await check('a mesma compra lida pelos dois sem conversar aparece uma vez só', async () => {
+    bank.transactions.push(transaction('t11', 'checking', 0, -30, 'DEBIT', 'Cinema'))
+    google.down = true
+    for (const device of [first, second]) {
+      use(device)
+      await sync()
+    }
+    google.down = false
+    for (const device of [first, second, first]) {
+      use(device)
+      await sync()
+      expect((await page.locator('.transaction', { hasText: 'Cinema' }).count()) === 1, 'a compra se repetiu')
+    }
+    expect(await same(eventIds), 'os históricos são diferentes')
+    expect(await same(projection), 'as telas mostrariam coisas diferentes')
+    const imports = (await events()).filter((event) => event.description === 'Cinema')
+    expect(new Set(imports.map((event) => event.device)).size === 2, 'esperava um evento de cada aparelho')
+  })
+  await check('um aparelho recria o arquivo perdido de outro', async () => {
+    use(second)
+    const [lost] = google.files.splice(0, 1)
+    await exchange()
+    const back = google.files.at(-1)
+    expect(back.name === lost.name, back.name)
+    expect(JSON.stringify(back.content) === JSON.stringify(lost.content), 'voltou diferente')
+  })
+  await check('arquivo inválido do Drive é avisado e não altera nada', async () => {
+    const before = await projection()
+    const broken = { id: 'arquivo-ruim', name: 'intruso-000000-000001.json', content: { format: 'outro' } }
+    google.files.push(broken)
+    await exchange()
+    await visible('#drive-problem', 'intruso-000000-000001.json')
+    expect((await projection()) === before, 'os dados mudaram')
+    google.files.pop()
+    await exchange()
+    expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
+  })
+  await second.context.close()
+  use(first)
   await check('resposta do Google que o app não pediu é recusada', async () => {
     google.answer = { state: 'forjado' }
     await page.goto(BASE + '/drive/connect')
@@ -467,7 +565,7 @@ try {
   app.close()
   pluggy.close()
   googleServer.close()
-  await rm(profile, { recursive: true, force: true })
+  for (const directory of [profile, otherProfile]) await rm(directory, { recursive: true, force: true })
 }
 console.log(failures ? failures + ' falharam' : 'tudo passou')
 process.exitCode = failures ? 1 : 0

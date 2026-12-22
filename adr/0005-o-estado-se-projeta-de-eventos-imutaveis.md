@@ -14,7 +14,8 @@ A fonte da verdade é um registro de eventos que só cresce. As telas leem
 projeções, que podem ser apagadas e refeitas.
 
 - Todo evento tem ID único, aparelho de origem, versão e posição num relógio
-  lógico. O ID do aparelho desempata.
+  lógico. O ID do aparelho desempata. Ao receber eventos, o relógio avança até o maior
+  deles, para o próximo evento vir depois de tudo o que o aparelho já viu.
 - Aplicar o mesmo evento de novo não tem efeito.
 - Os mesmos eventos produzem o mesmo estado, em qualquer ordem de chegada.
 - Duas mudanças no mesmo campo: vale a última na ordem comum. Campos diferentes

@@ -86,21 +86,26 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
     },
 
     async listEventFiles(token) {
-      const names: string[] = []
+      const files: { id: string; name: string }[] = []
       let pageToken: string | undefined
       do {
         const query = new URLSearchParams({
           q: `appProperties has { key='openFinancial' and value='${EVENTS_MARK}' } and trashed = false`,
-          fields: 'nextPageToken,files(name)',
+          fields: 'nextPageToken,files(id,name)',
           pageSize: '1000',
         })
         if (pageToken) query.set('pageToken', pageToken)
         const response = await request('listagem', token, '/drive/v3/files?' + query)
-        const page = (await response.json()) as { files: { name: string }[]; nextPageToken?: string }
-        names.push(...page.files.map((file) => file.name))
+        const page = (await response.json()) as { files: typeof files; nextPageToken?: string }
+        files.push(...page.files)
         pageToken = page.nextPageToken
       } while (pageToken)
-      return names
+      return files
+    },
+
+    async readEventFile(token, id) {
+      const response = await request('leitura', token, `/drive/v3/files/${encodeURIComponent(id)}?alt=media`)
+      return response.text()
     },
 
     async createEventFile(token, folderId, name, json) {

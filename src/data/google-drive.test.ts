@@ -72,7 +72,12 @@ test('acesso recusado se distingue das outras falhas', async () => {
 test('a lista de arquivos percorre todas as páginas', async () => {
   mock.method(globalThis, 'fetch', async (address: string) => {
     const page = new URL(address).searchParams.get('pageToken')
-    return Response.json(page ? { files: [{ name: 'b' }] } : { files: [{ name: 'a' }], nextPageToken: '2' })
+    return Response.json(
+      page ? { files: [{ id: '2', name: 'b' }] } : { files: [{ id: '1', name: 'a' }], nextPageToken: '2' },
+    )
   })
-  assert.deepEqual(await drive.listEventFiles('t'), ['a', 'b'])
+  assert.deepEqual(await drive.listEventFiles('t'), [
+    { id: '1', name: 'a' },
+    { id: '2', name: 'b' },
+  ])
 })

@@ -1,4 +1,4 @@
-import type { Span } from './event-file.ts'
+import type { EventFile, Span } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import type { Account, Transaction } from './projection.ts'
 import type { AccountSnapshot, AccountState } from './reconcile.ts'
@@ -10,10 +10,12 @@ export interface Ledger {
   recentTransactions(limit: number): Promise<Transaction[]>
   monthTransactions(month: string, accountId?: string): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>
-  /** Este aparelho e o último evento que ele criou. */
-  ownHead(): Promise<{ device: string; clock: number } | undefined>
-  /** Eventos criados neste aparelho dentro do trecho, em ordem. */
-  ownEvents(span: Span, limit: number): Promise<LedgerEvent[]>
+  /** Os trechos que este aparelho tem por inteiro, de cada aparelho, inclusive dele mesmo. */
+  heldSpans(): Promise<Map<string, Span[]>>
+  /** Eventos que o aparelho `device` criou dentro do trecho, em ordem. */
+  eventsOf(device: string, span: Span, limit: number): Promise<LedgerEvent[]>
+  /** Junta ao histórico os eventos de outros aparelhos e refaz o que eles mudam. Repetidos são ignorados. */
+  receive(files: EventFile[]): Promise<void>
 }
 
 export type BankCredential = { clientId: string; clientSecret: string; itemIds: string[] }
@@ -46,15 +48,17 @@ export interface Drive {
   accountEmail(token: string): Promise<string | undefined>
   /** Acha a pasta do app ou a cria, e devolve o ID dela. */
   openFolder(token: string): Promise<string>
-  /** Nomes dos arquivos de eventos, de todos os aparelhos. */
-  listEventFiles(token: string): Promise<string[]>
+  /** Os arquivos de eventos, de todos os aparelhos. */
+  listEventFiles(token: string): Promise<{ id: string; name: string }[]>
+  readEventFile(token: string, id: string): Promise<string>
   /** Só cria: nenhum arquivo muda depois de enviado. */
   createEventFile(token: string, folderId: string, name: string, json: string): Promise<void>
 }
 /** O Drive não aceita mais este acesso, mesmo antes do prazo. */
 export class DriveAccessRefused extends Error {}
 
-export type DriveReport = { finishedAt?: number; problem?: string }
+/** `finishedAt` e `problem` falam do envio; `receiveProblem`, do recebimento. */
+export type DriveReport = { finishedAt?: number; problem?: string; receiveProblem?: string }
 export interface DriveReports {
   last(): Promise<DriveReport | undefined>
   save(report: DriveReport): Promise<void>

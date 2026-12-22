@@ -1,4 +1,4 @@
-import type { Drive, DriveReports, Secrets } from '../domain/ports.ts'
+import type { Drive, DriveReports, Ledger, Secrets } from '../domain/ports.ts'
 
 const STATE = 'drive.state'
 const ACCESS = 'drive.access'
@@ -8,6 +8,8 @@ const MARGIN_MS = 60_000
 
 type Access = { token: string; expiresAt: number }
 type DriveDeps = { drive: Drive; secrets: Secrets; now: () => number }
+/** O que receber e enviar eventos precisam. */
+export type ExchangeDeps = DriveDeps & { driveReports: DriveReports; ledger: Ledger }
 export type ConnectedDrive = { connected: true; expired: boolean; account?: string }
 export type DriveStatus = { connected: false } | ConnectedDrive
 
