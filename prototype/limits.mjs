@@ -127,6 +127,27 @@ try {
     await waitForText('#progress', '10 de 10')
     return 'passou por 3 de 10 e terminou'
   })
+  await limit('esconder a tela não recomeça o SSE com openWhenHidden', async () => {
+    const setHidden = (hidden) => page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { value, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    const stepAfterHiding = async (button, fragment) => {
+      await page.click(button)
+      await waitForText('#progress', fragment)
+      await setHidden(true)
+      await sleep(1500)
+      await setHidden(false)
+      await sleep(300)
+      return parseInt(await textOf('#progress'))
+    }
+    const byDefault = await stepAfterHiding('#start-progress', '5 de 10')
+    await waitForText('#progress', '10 de 10')
+    const keptOpen = await stepAfterHiding('#start-long-progress', '3 de 60')
+    await page.reload()
+    expect(byDefault < 5 && keptOpen >= 4, JSON.stringify({ byDefault, keptOpen }))
+    return `por padrão voltou ao passo ${byDefault}; com a opção seguiu no ${keptOpen}`
+  })
   await limit('service worker morto acorda sozinho', async () => {
     const before = await instanceId()
     await killServiceWorker()

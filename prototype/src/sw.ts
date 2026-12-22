@@ -94,7 +94,7 @@ ${counter((await readValue<number>('counter')) ?? 0)}
 <section>
 <h2>SSE</h2>
 <button id="start-progress" data-on:click="@get('/app/progress?steps=10&ms=200')">Progresso</button>
-<button id="start-long-progress" data-on:click="@get('/app/progress?steps=60&ms=1000')">Um minuto</button>
+<button id="start-long-progress" data-on:click="@get('/app/progress?steps=60&ms=1000', {openWhenHidden: true})">Um minuto</button>
 <p id="progress">parado</p>
 </section>
 <section>

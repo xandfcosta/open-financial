@@ -49,6 +49,7 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Renovar o acesso com `prompt=none`, com várias contas abertas | recusado: `interaction_required` |
 | O mesmo, indicando a conta em `login_hint` | renovou sem tela |
 | Android, pelo Tailscale: instalar, Drive, renovação e offline | passou, em teste manual |
+| Tela bloqueada durante um `@get` | o Datastar recomeça do zero, salvo com `openWhenHidden: true` |
 | Armazenamento persistente | não concedido neste ambiente |
 
 Tempo por volume, na faixa das execuções feitas:

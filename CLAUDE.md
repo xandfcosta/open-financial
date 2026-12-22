@@ -29,6 +29,8 @@ A entrada do service worker liga `data` a `app`.
 - Nada que importe vive só em variável global: ele morre a qualquer momento.
 - Tarefa longa grava cada etapa e retoma de onde parou.
 - Prefira HTML curto. SSE é para progresso.
+- O Datastar corta o `@get` quando a tela some e o refaz do zero quando ela volta. Se
+  isso atrapalhar, use `openWhenHidden: true`.
 - O Datastar repete requisição interrompida. Todo comando que grava traz o próprio
   ID ([0011](adr/0011-todo-comando-traz-o-proprio-id.md)).
 
