@@ -1,0 +1,23 @@
+{
+  "name": "open-financial-prototipo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "servir": "node servir.mjs",
+    "manual": "vite build && node servir.mjs",
+    "tipos": "tsc --noEmit",
+    "testes": "node --test src/",
+    "limites": "vite build && node limites.mjs"
+  },
+  "dependencies": {
+    "@hono/service-worker": "^1.0.1",
+    "hono": "^5.0.4",
+    "idb": "^8.0.4"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
