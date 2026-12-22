@@ -45,9 +45,10 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Datas do Pluggy no sandbox | quase todas às 03:00 UTC, meia-noite de Brasília |
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
 | Login e gravação no Google Drive de verdade | passou, em teste manual |
-| Arquivo aberto em outro perfil do navegador, só com a senha de quem gravou | passou, no Drive de verdade |
+| Arquivo gravado num aparelho e lido em outro | passou, no Drive de verdade |
 | Renovar o acesso com `prompt=none`, com várias contas abertas | recusado: `interaction_required` |
 | O mesmo, indicando a conta em `login_hint` | renovou sem tela |
+| Android, pelo Tailscale: instalar, Drive, renovação e offline | passou, em teste manual |
 | Armazenamento persistente | não concedido neste ambiente |
 
 Tempo por volume, na faixa das execuções feitas:
@@ -65,7 +66,8 @@ Os eventos são inventados e repetitivos, então dados reais devem comprimir men
 - Pluggy com bancos reais: frequência de atualização no uso pessoal, horário das
   datas e presença do `providerId`.
 - Paginação com muitas transações contra a API de verdade.
-- Renovação do acesso ao Drive no celular e depois de dias sem uso.
-- iPhone e Android reais, com o app instalado.
+- Renovação do acesso ao Drive depois de dias sem uso.
+- iPhone.
+- Android com a tela bloqueada por muito tempo.
 - Firefox.
 - Troca de versão do service worker com o app aberto.

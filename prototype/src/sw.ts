@@ -4,9 +4,9 @@ import { html } from 'hono/html'
 import { GOOGLE_CLIENT_ID } from './config.ts'
 import { allEvents, database, deleteValue, increment, readValue, replaceEvents, writeValue } from './db.ts'
 import { accountEmail, authorizationUrl, downloadFile, DRIVE_SCOPE, ensureFolder, listEventFiles, uploadEventFile } from './drive.ts'
-import { fakeEvents, project } from './events.ts'
+import { type Event, fakeEvents, project } from './events.ts'
 import { type Credential, sync } from './pluggy.ts'
-import { decrypt, encrypt, type Encrypted, lock, openSealedFile, sealFile, sessionKey, unlock, vaultSalt } from './vault.ts'
+import { decrypt, encrypt, type Encrypted, lock, sessionKey, unlock } from './vault.ts'
 
 declare const self: ServiceWorkerGlobalScope
 const SHELL_CACHE = 'shell-3'
@@ -120,10 +120,7 @@ ${location.hostname === 'localhost' ? html`<button id="dev-unlock" data-on:click
 <p id="drive-status">${await driveStatus()}</p>
 <p><a id="connect-drive" href="/app/drive/connect">Conectar Google Drive</a> · <a id="renew-drive" href="/app/drive/connect?silent=1">Renovar sem tela</a></p>
 <button id="write-drive" data-on:click="@post('/app/drive/write')">Gravar um arquivo de teste</button>
-<form id="drive-form" data-on:submit="@post('/app/drive/read', {contentType: 'form'})">
-<label>Senha usada no aparelho que gravou <input type="password" name="drivePassword" required autocomplete="off"></label>
-<button>Ler os arquivos</button>
-</form>
+<button id="read-drive" data-on:click="@post('/app/drive/read')">Ler os arquivos</button>
 <ul id="drive-log"></ul>
 </section>
 </body></html>`)
@@ -253,33 +250,26 @@ app.post('/app/drive/token', async (c) => {
 })
 
 async function* writeToDrive(token: string) {
-  const key = await sessionKey()
-  const salt = await vaultSalt()
-  if (!key || !salt) throw new Error(DRIVE_LOCKED)
   const device = (await readValue<string>('device.id')) ?? crypto.randomUUID().slice(0, 8)
   await writeValue('device.id', device)
   const folderId = await ensureFolder(token)
   yield 'Pasta pronta'
-  const name = `${device}-${String(await increment('drive.sequence')).padStart(6, '0')}.enc`
-  const content = sealFile(salt, await encrypt(key, JSON.stringify(fakeEvents(1000))))
+  const name = `${device}-${String(await increment('drive.sequence')).padStart(6, '0')}.json`
+  const json = JSON.stringify(fakeEvents(1000))
   const startedAt = performance.now()
-  const sent = await uploadEventFile(token, folderId, name, content)
-  yield `${name}: ${Math.round(content.length / 1024)} KB enviados em ${Math.round(performance.now() - startedAt)} ms`
+  const sent = await uploadEventFile(token, folderId, name, json)
+  yield `${name}: ${Math.round(new Blob([json]).size / 1024)} KB enviados em ${Math.round(performance.now() - startedAt)} ms`
   const files = await listEventFiles(token)
   yield `${files.length} arquivo(s) no Drive; o novo ${files.some((f) => f.id === sent.id) ? 'já aparece' : 'ainda não aparece'} na lista`
-  const received = await downloadFile(token, sent.id)
-  if (received.length !== content.length || received.some((byte, i) => byte !== content[i])) throw new Error('O arquivo voltou diferente do enviado')
+  if ((await downloadFile(token, sent.id)) !== json) throw new Error('O arquivo voltou diferente do enviado')
   yield 'O arquivo voltou idêntico'
 }
-async function* readFromDrive(token: string, password: string) {
+async function* readFromDrive(token: string) {
   const files = await listEventFiles(token)
   yield `${files.length} arquivo(s) no Drive`
   for (const file of files.slice(-5)) {
-    const text = await openSealedFile(password, await downloadFile(token, file.id)).catch((error) => {
-      if (error instanceof DOMException && error.name === 'OperationError') throw new Error(`${file.name}: senha incorreta ou arquivo adulterado`)
-      throw error
-    })
-    yield `${file.name}: aberto, com ${(JSON.parse(text) as unknown[]).length} eventos`
+    const events = JSON.parse(await downloadFile(token, file.id)) as Event[]
+    yield `${file.name}: aberto, com ${events.length} eventos`
   }
 }
 app.post('/app/drive/write', async (c) => {
@@ -288,10 +278,9 @@ app.post('/app/drive/write', async (c) => {
   return streamLog('drive-log', writeToDrive(token))
 })
 app.post('/app/drive/read', async (c) => {
-  const password = String((await c.req.formData()).get('drivePassword') ?? '')
   const token = await driveToken()
   if (!token) return c.html(html`<ul id="drive-log"><li class="error">${DRIVE_LOCKED}</li></ul>`)
-  return streamLog('drive-log', readFromDrive(token, password))
+  return streamLog('drive-log', readFromDrive(token))
 })
 
 // Rotas de medição, chamadas só por limits.mjs.

@@ -10,11 +10,12 @@ bancários do dono, e os arquivos do Drive ficam numa conta de terceiros.
 
 ## Decisão
 
-- Uma senha do dono gera a chave que cifra a credencial e tudo o que vai ao Drive.
+- Uma senha do dono gera a chave que cifra a credencial do Pluggy e o acesso ao
+  Google, guardados no aparelho.
 - A chave é não exportável. Desbloqueado, o app a guarda no IndexedDB até o dono
   bloquear ou o prazo vencer, porque a memória do service worker não dura.
-- O arquivo que vai ao Drive leva junto o sal da sua chave, que não é segredo. Cada
-  aparelho sorteia o seu, e sem ele a mesma senha não abriria o arquivo do outro.
+- Os arquivos do Drive não têm cifra nossa: quem os protege é a conta Google do
+  dono.
 - A credencial do Pluggy não vai ao Drive, nem cifrada. Ela é digitada uma vez em
   cada aparelho.
 - Transações locais não têm cifra própria: quem as protege é o bloqueio do
@@ -24,13 +25,16 @@ bancários do dono, e os arquivos do Drive ficam numa conta de terceiros.
 
 ## Consequências
 
-- Vazar o Drive não expõe a credencial, e expõe as transações só a quem quebrar a
-  senha. Ela precisa ser forte.
-- Perder a senha torna os arquivos do Drive ilegíveis. O app avisa ao criá-la.
+- Quem entrar na conta Google lê as transações, mas não a credencial. A conta
+  precisa de verificação em duas etapas.
+- Perder a senha não perde dados: basta criar outra e digitar a credencial de novo.
 - Enquanto está desbloqueado, código malicioso na página conseguiria usar a chave.
 
 ## Caminhos não tomados
 
+- **Cifrar os arquivos do Drive**: funcionou no protótipo, e o dono recusou. Exigiria
+  a senha de cada aparelho para ler o que ele gravou, e perdê-la perderia o
+  histórico.
 - **Chave só na memória**: pediria a senha sempre que o navegador encerrasse o
   service worker.
 - **Cifrar também as transações locais**: encareceria toda leitura contra quem já

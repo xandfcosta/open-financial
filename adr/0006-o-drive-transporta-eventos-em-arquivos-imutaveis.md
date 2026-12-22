@@ -1,6 +1,6 @@
 # 0006 — O Google Drive transporta eventos em arquivos imutáveis
 
-- **Status:** Proposta — confirmada no navegador de desktop; falta o celular
+- **Status:** Proposta — confirmada no desktop e no Android; falta o iPhone
 - **Data:** 2026-12-22
 
 ## Contexto
@@ -11,8 +11,8 @@ podem se sobrescrever. Event sourcing sozinho não muda isso.
 
 ## Decisão
 
-Cada aparelho publica seus eventos novos em arquivos próprios, cifrados e nunca
-alterados. Nenhum aparelho escreve em arquivo de outro.
+Cada aparelho publica seus eventos novos em arquivos JSON próprios, nunca
+alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-aparelho.md)). Nenhum aparelho escreve em arquivo de outro.
 
 - O nome identifica o aparelho e a sequência. A sequência revela arquivo que
   ainda não chegou.

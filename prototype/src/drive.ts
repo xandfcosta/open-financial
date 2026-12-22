@@ -52,7 +52,8 @@ async function find(token: string, kind: 'folder' | 'events'): Promise<DriveFile
   } while (pageToken)
   return files
 }
-export const listEventFiles = (token: string) => find(token, 'events')
+/** Só JSON: os primeiros testes deixaram na pasta arquivos cifrados, que não se leem mais. */
+export const listEventFiles = async (token: string) => (await find(token, 'events')).filter((file) => file.name.endsWith('.json'))
 
 export async function ensureFolder(token: string) {
   const [existing] = await find(token, 'folder')
@@ -66,12 +67,12 @@ export async function ensureFolder(token: string) {
 }
 
 /** Só cria: nenhum arquivo de eventos é alterado depois de enviado. */
-export async function uploadEventFile(token: string, folderId: string, name: string, content: Uint8Array<ArrayBuffer>) {
+export async function uploadEventFile(token: string, folderId: string, name: string, json: string) {
   const boundary = 'of-' + crypto.randomUUID()
   const metadata = JSON.stringify({ name, parents: [folderId], appProperties: { openFinancial: 'events' } })
   const body = new Blob([
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`,
-    content,
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
+    json,
     `\r\n--${boundary}--`,
   ])
   const response = await request('envio', token, '/upload/drive/v3/files?uploadType=multipart&fields=id,name,createdTime', {
@@ -84,5 +85,5 @@ export async function uploadEventFile(token: string, folderId: string, name: str
 
 export async function downloadFile(token: string, id: string) {
   const response = await request('leitura', token, `/drive/v3/files/${encodeURIComponent(id)}?alt=media`)
-  return new Uint8Array(await response.arrayBuffer())
+  return response.text()
 }

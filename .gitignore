@@ -4,4 +4,3 @@ dist-limits/
 .env*
 !.env.example
 *.local
-*.enc

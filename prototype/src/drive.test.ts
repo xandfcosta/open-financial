@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
 import { accountEmail, authorizationUrl, downloadFile, ensureFolder, listEventFiles, uploadEventFile } from './drive.ts'
-import { deriveKey, encrypt, openSealedFile, sealFile } from './vault.ts'
 
 afterEach(() => mock.restoreAll())
 
@@ -34,25 +33,20 @@ function mockDrive() {
   return files
 }
 
-test('outro aparelho abre o arquivo só com a senha', async () => {
+test('o arquivo volta igual, com acentos', async () => {
   mockDrive()
-  const salt = crypto.getRandomValues(new Uint8Array(16))
-  const key = await deriveKey('senha inventada', salt)
-  const text = JSON.stringify([{ note: 'pão de queijo' }])
-  const file = await uploadEventFile('token', await ensureFolder('token'), 'phone-000001.enc', sealFile(salt, await encrypt(key, text)))
-  const content = await downloadFile('token', file.id)
-  assert.equal(await openSealedFile('senha inventada', content), text)
-  await assert.rejects(openSealedFile('senha errada', content))
-  assert.ok(!Buffer.from(content).includes('queijo'))
+  const json = JSON.stringify([{ note: 'pão de queijo' }])
+  const file = await uploadEventFile('token', await ensureFolder('token'), 'phone-000001.json', json)
+  assert.equal(await downloadFile('token', file.id), json)
 })
 
-test('a pasta é reaproveitada e a listagem percorre todas as páginas', async () => {
+test('a pasta é reaproveitada e a listagem percorre todas as páginas, só com JSON', async () => {
   const files = mockDrive()
   const folderId = await ensureFolder('token')
   assert.equal(await ensureFolder('token'), folderId)
-  for (const name of ['a', 'b', 'b']) await uploadEventFile('token', folderId, name, new Uint8Array([1]))
-  assert.deepEqual((await listEventFiles('token')).map((f) => f.name), ['a', 'b', 'b'])
-  assert.equal(files.length, 4)
+  for (const name of ['a.json', 'antigo.enc', 'b.json', 'b.json']) await uploadEventFile('token', folderId, name, '[]')
+  assert.deepEqual((await listEventFiles('token')).map((f) => f.name), ['a.json', 'b.json', 'b.json'])
+  assert.equal(files.length, 5)
 })
 
 test('a renovação indica ao Google a conta já conectada', async () => {
@@ -64,12 +58,4 @@ test('a renovação indica ao Google a conta já conectada', async () => {
   assert.equal(renewal.get('login_hint'), 'pessoa@example.com')
   const connection = new URL(authorizationUrl({ ...options, silent: false })).searchParams
   assert.ok(!connection.has('prompt') && !connection.has('login_hint'))
-})
-
-test('arquivo adulterado ou de outro formato é recusado', async () => {
-  const salt = crypto.getRandomValues(new Uint8Array(16))
-  const sealed = sealFile(salt, await encrypt(await deriveKey('senha inventada', salt), 'x'))
-  sealed[sealed.length - 1] ^= 1
-  await assert.rejects(openSealedFile('senha inventada', sealed))
-  await assert.rejects(openSealedFile('senha inventada', new TextEncoder().encode('não é nosso')), /formato/)
 })
