@@ -1,6 +1,7 @@
 import { handle } from '@hono/service-worker'
 import { parseItemIds } from './app/credential.ts'
 import { createApp } from './app/routes.ts'
+import { createGoogleDrive } from './data/google-drive.ts'
 import { ledger, syncReports } from './data/ledger.ts'
 import { createPluggy } from './data/pluggy.ts'
 import { secrets } from './data/secrets.ts'
@@ -9,7 +10,14 @@ declare const self: ServiceWorkerGlobalScope
 declare const BUILD_ID: string
 
 const SHELL_CACHE = 'shell-' + BUILD_ID
-const SHELL_FILES = ['/assets/styles.css', '/assets/client.js', '/datastar.js', '/icon.svg', '/manifest.webmanifest']
+const SHELL_FILES = [
+  '/assets/styles.css',
+  '/assets/client.js',
+  '/assets/drive-callback.js',
+  '/datastar.js',
+  '/icon.svg',
+  '/manifest.webmanifest',
+]
 
 async function readDevCredential() {
   const response = await fetch('/dev/credentials').catch(() => null)
@@ -22,10 +30,22 @@ async function readDevCredential() {
   return { clientId, clientSecret, itemIds: parseItemIds(itemId) }
 }
 
+// Não é segredo: aparece no endereço de login, e o Google só responde aos endereços autorizados.
+const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
+const drive = googleClientId
+  ? createGoogleDrive({
+      clientId: googleClientId,
+      redirectUri: location.origin + '/drive',
+      loginUrl: import.meta.env.VITE_GOOGLE_LOGIN_URL || 'https://accounts.google.com/o/oauth2/v2/auth',
+      apiUrl: import.meta.env.VITE_GOOGLE_API_URL || 'https://www.googleapis.com',
+    })
+  : undefined
+
 const app = createApp({
   ledger,
   secrets,
   bank: createPluggy({ apiUrl: import.meta.env.VITE_PLUGGY_URL || 'https://api.pluggy.ai', secrets }),
+  drive,
   reports: syncReports,
   now: Date.now,
   isStoragePersistent: () => navigator.storage.persisted(),

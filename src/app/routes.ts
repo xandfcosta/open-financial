@@ -3,8 +3,10 @@ import { html } from 'hono/html'
 import { dayOf } from '../domain/day.ts'
 import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
+import { disconnectDrive, driveStatus, finishLogin, startLogin } from './drive.ts'
 import { type Fragment, streamFragments, withLock } from './stream.ts'
 import { syncAll } from './sync.ts'
+import { driveCallback, driveSettings } from './views/drive.ts'
 import { layout, mainClass, type Section } from './views/layout.ts'
 import { overview, syncProgress } from './views/overview.ts'
 import { settings } from './views/settings.ts'
@@ -14,7 +16,7 @@ const SYNC_EVERY_MS = 15 * 60_000
 const SAVED = 'Guardado. Abra o Resumo para sincronizar.'
 
 export function createApp(deps: Deps) {
-  const { bank, ledger, secrets, reports, now, readDevCredential } = deps
+  const { bank, drive, ledger, secrets, reports, now, readDevCredential } = deps
   const app = new Hono()
 
   function page(c: Context, title: string, section: Section, content: Fragment, status: 200 | 404 = 200) {
@@ -39,8 +41,18 @@ export function createApp(deps: Deps) {
     return overview({ accounts, recent, report, hasCredential: connected, syncOnOpen })
   }
   async function renderSettings(message?: string) {
-    const [connected, persistent] = await Promise.all([hasCredential(secrets), deps.isStoragePersistent()])
-    return settings({ hasCredential: connected, persistent, hasDevCredential: Boolean(readDevCredential), message })
+    const [connected, persistent, driveState] = await Promise.all([
+      hasCredential(secrets),
+      deps.isStoragePersistent(),
+      drive && driveStatus(deps),
+    ])
+    return settings({
+      hasCredential: connected,
+      persistent,
+      drive: driveState,
+      hasDevCredential: Boolean(readDevCredential),
+      message,
+    })
   }
 
   app.get('/', async (c) => page(c, 'Resumo', 'overview', await renderOverview()))
@@ -79,6 +91,24 @@ export function createApp(deps: Deps) {
     await Promise.all([forgetCredential(secrets), bank.forgetSession()])
     return c.html(await renderSettings('Desconectado. Suas contas e transações continuam aqui.'))
   })
+
+  if (drive) {
+    const driveDeps = { drive, secrets, now }
+    app.get('/drive/connect', async (c) => {
+      c.header('Cache-Control', 'no-store')
+      return c.redirect(await startLogin(driveDeps, c.req.query('silent') === '1'))
+    })
+    // Endereço autorizado no Google Cloud: mudar aqui exige mudar lá.
+    app.get('/drive', (c) => page(c, 'Google Drive', 'settings', driveCallback()))
+    app.post('/drive/token', async (c) => {
+      const problem = await finishLogin(driveDeps, await c.req.text())
+      return problem ? c.text(problem, 400) : c.body(null, 204)
+    })
+    app.post('/drive/disconnect', async (c) => {
+      await disconnectDrive(secrets)
+      return c.html(driveSettings({ connected: false }))
+    })
+  }
 
   app.get('/export', async (c) => {
     c.header('Content-Disposition', `attachment; filename="open-financial-${dayOf(now())}.json"`)

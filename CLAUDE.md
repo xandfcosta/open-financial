@@ -7,7 +7,7 @@ O porquê de cada regra está em `adr/`. **Leia o ADR antes de contrariar a regr
 ADR em "Proposta" ainda não foi provado: não trate como fato.
 
 **Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
-transações. O Google Drive foi testado, mas ainda não entrou. O que já se mediu, e o
+transações. O Google Drive já conecta a conta, mas ainda não troca eventos. O que já se mediu, e o
 que falta provar, está em [docs/medicoes.md](docs/medicoes.md).
 
 ## Arquitetura

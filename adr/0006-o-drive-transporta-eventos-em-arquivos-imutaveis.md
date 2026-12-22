@@ -24,6 +24,8 @@ alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-ap
   ele mesmo criou. O Client ID vai no código gerado, porque não
   é segredo; o Client Secret não é usado.
 - O Drive é opcional e fica atrás de uma porta do domínio.
+- Desconectar apaga o acesso só no aparelho. Os arquivos ficam no Drive, e a permissão
+  se retira na conta Google.
 - A leitura do app é sempre local. O Drive nunca atende uma tela.
 
 ## Consequências
@@ -44,4 +46,6 @@ alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-ap
   veria nem copiaria os próprios arquivos.
 - **Um arquivo único compartilhado**: a última gravação apagaria a outra.
 - **Ler e gravar direto no Drive**: perderia o offline.
+- **Revogar a permissão ao desconectar**: ela é do app inteiro, então derrubaria também
+  os outros aparelhos.
 - **WebDAV ou pasta local**: a porta permite, mas não entram na primeira versão.
