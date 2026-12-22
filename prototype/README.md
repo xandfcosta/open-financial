@@ -15,6 +15,12 @@ pnpm manual                # abre em http://localhost:4173
 O `public/datastar.js` é o pacote oficial v1.0.5, copiado do repositório do
 Datastar porque a versão publicada no npm é um beta antigo.
 
+## Segredos no desenvolvimento
+
+Copie `.env.example` para `.env`, preencha e rode `pnpm manual`. O botão **Usar o
+.env** cria ou abre o cofre e guarda a credencial do Pluggy. Só o servidor local lê os
+segredos; eles não entram no `dist/`. Mudou o `.env`? Rode `pnpm manual` de novo.
+
 ## O que se mediu
 
 Chromium 155 de desktop, sem interface, em Linux.

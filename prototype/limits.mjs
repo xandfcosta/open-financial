@@ -10,7 +10,7 @@ const BASE = 'http://localhost:' + PORT
 const profile = await mkdtemp(join(tmpdir(), 'of-limits-'))
 const results = []
 const problems = []
-const server = await serve(PORT, 'dist-limits')
+const server = await serve(PORT, 'dist-limits', { VAULT_PASSWORD: 'senha-inventada-para-teste', PLUGGY_CLIENT_ID: 'id-inventado', PLUGGY_CLIENT_SECRET: 'segredo-inventado', PLUGGY_ITEM_ID: 'item-inventado' })
 let context
 let page
 let current = ''
@@ -210,6 +210,16 @@ try {
     await tryPassword(password)
     await waitForText('#vault-status', 'aberto')
     return `criado em ${createdIn} ms; chave usável depois da morte`
+  })
+  await limit('.env abre o cofre e só a própria página o lê', async () => {
+    await page.click('#lock')
+    await waitForText('#vault-status', 'trancado')
+    await page.click('#dev-unlock')
+    await waitForText('#vault-status', 'credencial do .env')
+    const outside = await fetch(BASE + '/dev/credentials')
+    const crossSite = await fetch(BASE + '/dev/credentials', { headers: { 'Sec-Fetch-Site': 'cross-site' } })
+    expect(outside.status === 403 && crossSite.status === 403, 'o servidor entregou o .env a quem não devia')
+    return 'aberto com um clique; pedido de fora recebeu 403'
   })
   await limit('credencial não fica legível no IndexedDB', async () => {
     const found = await page.evaluate(async () => {

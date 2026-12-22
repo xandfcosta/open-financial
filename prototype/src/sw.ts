@@ -77,6 +77,7 @@ ${counter((await readValue<number>('counter')) ?? 0)}
 <section>
 <h2>Cofre e Pluggy</h2>
 ${vaultStatus(unlocked ? 'aberto' : 'trancado')}
+${location.hostname === 'localhost' ? html`<button id="dev-unlock" data-on:click="@post('/app/dev/unlock')">Usar o .env</button>` : ''}
 <form id="vault-form" data-on:submit="@post('/app/vault', {contentType: 'form'})">
 <label>Senha deste app <input type="password" name="password" minlength="12" required autocomplete="off"></label>
 <button>Destrancar</button>
@@ -118,6 +119,18 @@ app.post('/app/vault', async (c) => {
   const password = (await c.req.formData()).get('password')
   if (typeof password !== 'string' || password.length < 12) return c.html(vaultStatus('a senha precisa de ao menos 12 caracteres'))
   return c.html(vaultStatus((await unlock(password)) ? 'aberto' : 'senha incorreta'))
+})
+// Só em desenvolvimento: usa os valores do .env, entregues pelo servidor local.
+app.post('/app/dev/unlock', async (c) => {
+  if (location.hostname !== 'localhost') return c.notFound()
+  const response = await fetch('/dev/credentials').catch(() => null)
+  if (!response?.ok) return c.html(vaultStatus('o servidor local não entregou o .env; rode pnpm manual'))
+  const { password, ...credential } = (await response.json()) as Partial<Credential & { password: string }>
+  if (!password || password.length < 12) return c.html(vaultStatus('preencha VAULT_PASSWORD no .env com ao menos 12 caracteres e reinicie o servidor'))
+  if (!(await unlock(password))) return c.html(vaultStatus('a senha do .env não abre este cofre'))
+  if (!credential.clientId || !credential.clientSecret || !credential.itemId) return c.html(vaultStatus('aberto; faltam dados do Pluggy no .env'))
+  await writeValue('pluggy.credential', await encrypt((await sessionKey())!, JSON.stringify(credential)))
+  return c.html(vaultStatus('aberto, com a credencial do .env'))
 })
 app.post('/app/vault/lock', async (c) => {
   await lock()
