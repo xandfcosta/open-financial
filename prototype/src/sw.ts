@@ -1,14 +1,16 @@
 import { handle } from '@hono/service-worker'
 import { Hono } from 'hono'
 import { html } from 'hono/html'
-import { allEvents, database, increment, readValue, replaceEvents, writeValue } from './db.ts'
+import { GOOGLE_CLIENT_ID } from './config.ts'
+import { allEvents, database, deleteValue, increment, readValue, replaceEvents, writeValue } from './db.ts'
+import { accountEmail, authorizationUrl, downloadFile, DRIVE_SCOPE, ensureFolder, listEventFiles, uploadEventFile } from './drive.ts'
 import { fakeEvents, project } from './events.ts'
 import { type Credential, sync } from './pluggy.ts'
-import { decrypt, encrypt, type Encrypted, lock, sessionKey, unlock } from './vault.ts'
+import { decrypt, encrypt, type Encrypted, lock, openSealedFile, sealFile, sessionKey, unlock, vaultSalt } from './vault.ts'
 
 declare const self: ServiceWorkerGlobalScope
-const SHELL_CACHE = 'shell-2'
-const SHELL_FILES = ['/', '/app.css', '/datastar.js', '/icon.svg', '/manifest.webmanifest', '/assets/index.js']
+const SHELL_CACHE = 'shell-3'
+const SHELL_FILES = ['/', '/app.css', '/datastar.js', '/icon.svg', '/manifest.webmanifest', '/assets/index.js', '/assets/drive-callback.js']
 /** Muda a cada vez que o navegador acorda o service worker. */
 const INSTANCE_ID = crypto.randomUUID()
 
@@ -38,6 +40,27 @@ function streamFragments(fragments: AsyncIterable<Fragment>) {
       },
     }),
     { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } },
+  )
+}
+
+/** Mostra cada linha assim que ela fica pronta e termina com o erro, se houver. */
+function streamLog(id: string, messages: AsyncIterable<string>) {
+  return streamFragments(
+    (async function* () {
+      const lines: Fragment[] = [html`<li>Conectando…</li>`]
+      const log = () => html`<ul id="${id}">${lines}</ul>`
+      yield log()
+      try {
+        for await (const text of messages) {
+          lines.push(html`<li>${text}</li>`)
+          yield log()
+        }
+        lines.push(html`<li>Concluído.</li>`)
+      } catch (error) {
+        lines.push(html`<li class="error">${(error as Error).message}</li>`)
+      }
+      yield log()
+    })(),
   )
 }
 
@@ -91,6 +114,17 @@ ${location.hostname === 'localhost' ? html`<button id="dev-unlock" data-on:click
 <button id="lock" data-on:click="@post('/app/vault/lock')">Trancar</button>
 <button id="sync-pluggy" data-on:click="@post('/app/pluggy')">Buscar no Pluggy</button>
 <ul id="pluggy-log"></ul>
+</section>
+<section>
+<h2>Google Drive</h2>
+<p id="drive-status">${await driveStatus()}</p>
+<p><a id="connect-drive" href="/app/drive/connect">Conectar Google Drive</a> · <a id="renew-drive" href="/app/drive/connect?silent=1">Renovar sem tela</a></p>
+<button id="write-drive" data-on:click="@post('/app/drive/write')">Gravar um arquivo de teste</button>
+<form id="drive-form" data-on:submit="@post('/app/drive/read', {contentType: 'form'})">
+<label>Senha usada no aparelho que gravou <input type="password" name="drivePassword" required autocomplete="off"></label>
+<button>Ler os arquivos</button>
+</form>
+<ul id="drive-log"></ul>
 </section>
 </body></html>`)
 })
@@ -150,23 +184,114 @@ app.post('/app/pluggy', async (c) => {
   const saved = await readValue<Encrypted>('pluggy.credential')
   if (!key || !saved) return c.html(html`<ul id="pluggy-log"><li class="error">Destranque o cofre e guarde a credencial.</li></ul>`)
   const credential = JSON.parse(await decrypt(key, saved)) as Credential
-  return streamFragments(
-    (async function* () {
-      const lines: Fragment[] = [html`<li>Conectando…</li>`]
-      const log = () => html`<ul id="pluggy-log">${lines}</ul>`
-      yield log()
-      try {
-        for await (const text of sync(credential)) {
-          lines.push(html`<li>${text}</li>`)
-          yield log()
-        }
-        lines.push(html`<li>Concluído.</li>`)
-      } catch (error) {
-        lines.push(html`<li class="error">${(error as Error).message}</li>`)
-      }
-      yield log()
-    })(),
-  )
+  return streamLog('pluggy-log', sync(credential))
+})
+
+type DriveAccess = { token: Encrypted; expiresAt: number }
+const DRIVE_LOCKED = 'Destranque o cofre e conecte o Google Drive.'
+
+async function driveToken() {
+  const key = await sessionKey()
+  const access = await readValue<DriveAccess>('drive.access')
+  if (!key || !access || access.expiresAt < Date.now()) return
+  return decrypt(key, access.token)
+}
+async function driveStatus() {
+  const access = await readValue<DriveAccess>('drive.access')
+  const notice = await readValue<string>('drive.notice')
+  if (notice) return notice
+  if (!access) return 'desconectado'
+  const minutes = Math.floor((access.expiresAt - Date.now()) / 60_000)
+  return minutes > 0 ? `conectado; o acesso vence em ${minutes} min` : 'o acesso venceu'
+}
+
+app.get('/app/drive/connect', async (c) => {
+  const refuse = async (notice: string) => {
+    await writeValue('drive.notice', notice)
+    return c.redirect('/app')
+  }
+  if (!GOOGLE_CLIENT_ID) return refuse('falta preencher VITE_GOOGLE_CLIENT_ID no .env e rodar pnpm manual de novo')
+  const key = await sessionKey()
+  if (!key) return refuse('destranque o cofre antes de conectar')
+  // Só a renovação indica a conta: conectar de novo continua permitindo trocá-la.
+  const silent = c.req.query('silent') === '1'
+  const savedAccount = silent ? await readValue<Encrypted>('drive.account') : undefined
+  const account = savedAccount && (await decrypt(key, savedAccount))
+  const state = crypto.randomUUID()
+  await writeValue('drive.state', state)
+  return c.redirect(authorizationUrl({ clientId: GOOGLE_CLIENT_ID, redirectUri: location.origin + '/drive', state, silent, account }))
+})
+app.get('/drive', (c) => {
+  c.header('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'")
+  c.header('Cache-Control', 'no-store')
+  c.header('Referrer-Policy', 'no-referrer')
+  return c.html(html`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Conectando…</title><link rel="icon" href="/icon.svg"><script type="module" src="/assets/drive-callback.js"></script></head><body><p>Conectando ao Google Drive…</p></body></html>`)
+})
+app.post('/app/drive/token', async (c) => {
+  const answer = new URLSearchParams(await c.req.text())
+  const expectedState = await readValue<string>('drive.state')
+  await deleteValue('drive.state')
+  const finish = async (notice: string) => {
+    await writeValue('drive.notice', notice)
+    return c.body(null, 204)
+  }
+  if (!expectedState || answer.get('state') !== expectedState) return finish('resposta do Google recusada: ela não corresponde ao pedido deste app')
+  if (answer.has('error')) return finish(`o Google não liberou o acesso (${answer.get('error')})`)
+  const token = answer.get('access_token')
+  const key = await sessionKey()
+  if (!token || !key) return finish('o cofre trancou durante o login; destranque e conecte de novo')
+  if (!answer.get('scope')?.split(' ').includes(DRIVE_SCOPE)) return finish('a permissão do Drive não foi marcada na tela do Google')
+  // Um minuto de folga, para o acesso não vencer no meio de um envio.
+  const expiresAt = Date.now() + (Number(answer.get('expires_in')) - 60) * 1000
+  await writeValue('drive.access', { token: await encrypt(key, token), expiresAt } satisfies DriveAccess)
+  await deleteValue('drive.notice')
+  // Sem o e-mail a conexão vale do mesmo jeito; só a renovação pode pedir a escolha da conta.
+  const account = await accountEmail(token).catch(() => undefined)
+  if (account) await writeValue('drive.account', await encrypt(key, account))
+  else await deleteValue('drive.account')
+  return c.body(null, 204)
+})
+
+async function* writeToDrive(token: string) {
+  const key = await sessionKey()
+  const salt = await vaultSalt()
+  if (!key || !salt) throw new Error(DRIVE_LOCKED)
+  const device = (await readValue<string>('device.id')) ?? crypto.randomUUID().slice(0, 8)
+  await writeValue('device.id', device)
+  const folderId = await ensureFolder(token)
+  yield 'Pasta pronta'
+  const name = `${device}-${String(await increment('drive.sequence')).padStart(6, '0')}.enc`
+  const content = sealFile(salt, await encrypt(key, JSON.stringify(fakeEvents(1000))))
+  const startedAt = performance.now()
+  const sent = await uploadEventFile(token, folderId, name, content)
+  yield `${name}: ${Math.round(content.length / 1024)} KB enviados em ${Math.round(performance.now() - startedAt)} ms`
+  const files = await listEventFiles(token)
+  yield `${files.length} arquivo(s) no Drive; o novo ${files.some((f) => f.id === sent.id) ? 'já aparece' : 'ainda não aparece'} na lista`
+  const received = await downloadFile(token, sent.id)
+  if (received.length !== content.length || received.some((byte, i) => byte !== content[i])) throw new Error('O arquivo voltou diferente do enviado')
+  yield 'O arquivo voltou idêntico'
+}
+async function* readFromDrive(token: string, password: string) {
+  const files = await listEventFiles(token)
+  yield `${files.length} arquivo(s) no Drive`
+  for (const file of files.slice(-5)) {
+    const text = await openSealedFile(password, await downloadFile(token, file.id)).catch((error) => {
+      if (error instanceof DOMException && error.name === 'OperationError') throw new Error(`${file.name}: senha incorreta ou arquivo adulterado`)
+      throw error
+    })
+    yield `${file.name}: aberto, com ${(JSON.parse(text) as unknown[]).length} eventos`
+  }
+}
+app.post('/app/drive/write', async (c) => {
+  const token = await driveToken()
+  if (!token) return c.html(html`<ul id="drive-log"><li class="error">${DRIVE_LOCKED}</li></ul>`)
+  return streamLog('drive-log', writeToDrive(token))
+})
+app.post('/app/drive/read', async (c) => {
+  const password = String((await c.req.formData()).get('drivePassword') ?? '')
+  const token = await driveToken()
+  if (!token) return c.html(html`<ul id="drive-log"><li class="error">${DRIVE_LOCKED}</li></ul>`)
+  return streamLog('drive-log', readFromDrive(token, password))
 })
 
 // Rotas de medição, chamadas só por limits.mjs.
@@ -215,6 +340,6 @@ const respond = handle(app)
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (url.origin !== location.origin) return
-  if (url.pathname === '/app' || url.pathname.startsWith('/app/')) return void respond(event)
+  if (url.pathname === '/app' || url.pathname.startsWith('/app/') || url.pathname === '/drive') return void respond(event)
   if (event.request.method === 'GET') event.respondWith(caches.match(url.pathname).then((cached) => cached ?? fetch(event.request)))
 })

@@ -21,6 +21,11 @@ Copie `.env.example` para `.env`, preencha e rode `pnpm manual`. O botão **Usar
 .env** cria ou abre o cofre e guarda a credencial do Pluggy. Só o servidor local lê os
 segredos; eles não entram no `dist/`. Mudou o `.env`? Rode `pnpm manual` de novo.
 
+## Google Drive
+
+Preencha `VITE_GOOGLE_CLIENT_ID` no `.env`. No console do Google, a origem é
+`http://localhost:4173` e o redirecionamento, `http://localhost:4173/drive`.
+
 ## O que se mediu
 
 Chromium 155 de desktop, sem interface, em Linux.
@@ -39,6 +44,10 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Pluggy chamado do service worker | sandbox lido do login às transações |
 | Datas do Pluggy no sandbox | quase todas às 03:00 UTC, meia-noite de Brasília |
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
+| Login e gravação no Google Drive de verdade | passou, em teste manual |
+| Arquivo aberto em outro perfil do navegador, só com a senha de quem gravou | passou, no Drive de verdade |
+| Renovar o acesso com `prompt=none`, com várias contas abertas | recusado: `interaction_required` |
+| O mesmo, indicando a conta em `login_hint` | renovou sem tela |
 | Armazenamento persistente | não concedido neste ambiente |
 
 Tempo por volume, na faixa das execuções feitas:
@@ -56,7 +65,7 @@ Os eventos são inventados e repetitivos, então dados reais devem comprimir men
 - Pluggy com bancos reais: frequência de atualização no uso pessoal, horário das
   datas e presença do `providerId`.
 - Paginação com muitas transações contra a API de verdade.
-- Google Drive: login, gravação, leitura e renovação do acesso.
+- Renovação do acesso ao Drive no celular e depois de dias sem uso.
 - iPhone e Android reais, com o app instalado.
 - Firefox.
 - Troca de versão do service worker com o app aberto.

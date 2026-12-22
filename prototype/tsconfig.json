@@ -13,7 +13,9 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
-    "types": []
+    "types": [
+      "vite/client"
+    ]
   },
   "include": [
     "src"

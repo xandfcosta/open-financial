@@ -240,6 +240,44 @@ try {
     await waitForText('#pluggy-log', 'O Pluggy respondeu', 30_000)
     return 'credencial falsa: ' + (await textOf('#pluggy-log .error'))
   })
+  await limit('login do Drive guarda o acesso cifrado e limpa a URL', async () => {
+    let request
+    let answer = {}
+    await context.route('https://accounts.google.com/**', (route) => {
+      request = new URL(route.request().url()).searchParams
+      const hash = new URLSearchParams({ access_token: 'token-inventado', expires_in: '3599', scope: request.get('scope'), state: request.get('state'), ...answer })
+      return route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(request.get('redirect_uri') + '#' + hash)})</script>` })
+    })
+    const connect = async (selector, expected) => {
+      await page.click(selector)
+      await page.waitForURL('**/app')
+      await waitForText('#drive-status', expected)
+    }
+    answer = { state: 'forjado' }
+    await connect('#connect-drive', 'recusada')
+    answer = { scope: 'openid' }
+    await connect('#connect-drive', 'não foi marcada')
+    answer = { error: 'interaction_required' }
+    await connect('#renew-drive', 'interaction_required')
+    expect(request.get('prompt') === 'none', 'a renovação não pediu prompt=none')
+    answer = {}
+    await connect('#connect-drive', 'conectado')
+    expect(request.get('scope') === 'https://www.googleapis.com/auth/drive.file', 'permissão larga demais: ' + request.get('scope'))
+    expect(!page.url().includes('token'), 'o token ficou na URL')
+    const readable = await page.evaluate(async () => {
+      const db = await new Promise((resolve) => { const r = indexedDB.open('prototype'); r.onsuccess = () => resolve(r.result) })
+      const access = await new Promise((resolve) => { const r = db.transaction('values').objectStore('values').get('drive.access'); r.onsuccess = () => resolve(r.result) })
+      db.close()
+      return new TextDecoder().decode(access.token.data).includes('token-inventado')
+    })
+    expect(!readable, 'o token está legível')
+    return 'recusou resposta forjada e permissão ausente'
+  })
+  await limit('Drive recusa token inválido com mensagem clara', async () => {
+    await page.click('#write-drive')
+    await waitForText('#drive-log', 'Conecte de novo', 30_000)
+    return textOf('#drive-log .error')
+  })
   await limit('recarregar ignorando o cache', async () => {
     const cdp = await context.newCDPSession(page)
     await cdp.send('Page.reload', { ignoreCache: true })

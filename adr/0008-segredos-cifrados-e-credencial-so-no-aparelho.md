@@ -13,6 +13,8 @@ bancários do dono, e os arquivos do Drive ficam numa conta de terceiros.
 - Uma senha do dono gera a chave que cifra a credencial e tudo o que vai ao Drive.
 - A chave é não exportável. Desbloqueado, o app a guarda no IndexedDB até o dono
   bloquear ou o prazo vencer, porque a memória do service worker não dura.
+- O arquivo que vai ao Drive leva junto o sal da sua chave, que não é segredo. Cada
+  aparelho sorteia o seu, e sem ele a mesma senha não abriria o arquivo do outro.
 - A credencial do Pluggy não vai ao Drive, nem cifrada. Ela é digitada uma vez em
   cada aparelho.
 - Transações locais não têm cifra própria: quem as protege é o bloqueio do

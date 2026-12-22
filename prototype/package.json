@@ -8,7 +8,7 @@
     "manual": "vite build && node serve.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test src/",
-    "limits": "vite build --outDir dist-limits && node limits.mjs"
+    "limits": "VITE_GOOGLE_CLIENT_ID=client-id-de-teste vite build --outDir dist-limits && node limits.mjs"
   },
   "dependencies": {
     "@hono/service-worker": "^1.0.1",
