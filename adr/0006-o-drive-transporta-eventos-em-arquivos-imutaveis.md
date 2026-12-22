@@ -20,7 +20,8 @@ alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-ap
   não pelo nome do arquivo.
 - O app acha seus arquivos por uma marca nos metadados, não pela pasta: dois
   aparelhos podem criar a pasta ao mesmo tempo.
-- A permissão pedida é `drive.file`. O Client ID vai no código gerado, porque não
+- A permissão pedida é `drive.file`: o Google só deixa o app mexer nos arquivos que
+  ele mesmo criou. O Client ID vai no código gerado, porque não
   é segredo; o Client Secret não é usado.
 - O Drive é opcional e fica atrás de uma porta do domínio.
 - A leitura do app é sempre local. O Drive nunca atende uma tela.
@@ -38,6 +39,9 @@ alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-ap
 
 ## Caminhos não tomados
 
+- **Permissão ampla (`drive`)**: daria ao app o Drive inteiro do dono.
+- **Pasta oculta de app (`appDataFolder`)**: isolamento parecido, mas o dono não
+  veria nem copiaria os próprios arquivos.
 - **Um arquivo único compartilhado**: a última gravação apagaria a outra.
 - **Ler e gravar direto no Drive**: perderia o offline.
 - **WebDAV ou pasta local**: a porta permite, mas não entram na primeira versão.
