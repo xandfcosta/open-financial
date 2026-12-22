@@ -22,6 +22,9 @@ O código do service worker tem três camadas:
 `app` e `data` dependem de `domain`; `domain` não depende de ninguém. `app`
 não importa `data`: quem liga os dois é a entrada do service worker.
 
+A direção é conferida pelo Biome, em `biome.json`: `pnpm check` falha quando uma
+camada importa o que não deve ou quando `domain` usa `fetch`, IndexedDB e afins.
+
 ## Consequências
 
 - A regra financeira se testa sem navegador.

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Corrige com o Biome o que vai no commit. O que ele não souber corrigir barra o commit.
+set -euo pipefail
+
+whole=()
+partial=()
+while IFS= read -r -d '' file; do
+  if git diff --quiet -- "$file"; then whole+=("$file"); else partial+=("$file"); fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+biome() { pnpm exec biome check --error-on-warnings --no-errors-on-unmatched "$@"; }
+
+if ((${#whole[@]})); then
+  biome --write "${whole[@]}"
+  git add -- "${whole[@]}"
+fi
+
+# Arquivo só em parte no commit: corrigir e adicionar levaria junto o que ficou de fora.
+if ((${#partial[@]})) && ! biome "${partial[@]}"; then
+  echo 'Corrija com "pnpm fix" e escolha de novo o que entra no commit.' >&2
+  exit 1
+fi
