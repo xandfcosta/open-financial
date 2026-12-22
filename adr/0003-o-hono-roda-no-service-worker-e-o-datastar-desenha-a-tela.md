@@ -27,6 +27,11 @@ o Datastar aplica as respostas na tela.
 - Recarregar ignorando o cache pula o service worker, e a hospedagem precisa
   devolver essa mesma página para qualquer rota.
 - Depurar é mais difícil do que num servidor comum.
+- Se o service worker morre no meio de uma resposta, o Datastar repete a
+  requisição desde o início. O [0011](0011-todo-comando-traz-o-proprio-id.md)
+  trata dos comandos.
+- Provado no Chromium de desktop, inclusive offline e com a CSP restrita. Falta
+  provar no Safari do iPhone, no Android e no Firefox.
 
 ## Caminhos não tomados
 

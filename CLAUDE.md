@@ -29,6 +29,8 @@ A entrada do service worker liga `data` a `app`.
 - Nada que importe vive só em variável global: ele morre a qualquer momento.
 - Tarefa longa grava cada etapa e retoma de onde parou.
 - Prefira HTML curto. SSE é para progresso.
+- O Datastar repete requisição interrompida. Todo comando que grava traz o próprio
+  ID ([0011](adr/0011-todo-comando-traz-o-proprio-id.md)).
 
 **Eventos** ([0005](adr/0005-o-estado-se-projeta-de-eventos-imutaveis.md))
 - Evento gravado não muda nem some. Formato novo é versão nova, e a antiga
@@ -39,12 +41,18 @@ A entrada do service worker liga `data` a `app`.
 
 **Dinheiro e datas**
 - Dinheiro é inteiro em centavos, com a moeda junto. Nunca some ponto flutuante.
-- A data de uma transação é o dia informado pelo banco. Não a converta de fuso sem
-  necessidade.
+- O Pluggy manda a data em UTC, e a meia-noite de Brasília chega como 03:00. O dia da
+  transação é calculado em `America/Sao_Paulo`, nunca cortando o texto da data.
+  Falta conferir com bancos reais se algum manda 00:00 UTC, que cairia no dia
+  anterior.
 
 **Pluggy**
 - O ID do Pluggy não é permanente
   ([0009](adr/0009-a-identidade-da-transacao-e-previsivel.md)).
+- Lista longa usa os endpoints `/v2`, com cursor. O `/transactions` por página está
+  sendo removido.
+- No cartão, compra vem com valor positivo e pagamento com negativo; na conta é o
+  contrário. Normalize o sinal na entrada.
 - Reaproveite a API key enquanto valer e respeite o `429`.
 - Falha de sincronização nunca apaga dado local.
 
