@@ -1,9 +1,11 @@
 import { type Context, Hono } from 'hono'
 import { html } from 'hono/html'
 import { dayOf } from '../domain/day.ts'
+import type { Drive } from '../domain/ports.ts'
 import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
 import { disconnectDrive, driveStatus, finishLogin, startLogin } from './drive.ts'
+import { publishEvents } from './publish.ts'
 import { type Fragment, streamFragments, withLock } from './stream.ts'
 import { syncAll } from './sync.ts'
 import { driveCallback, driveSettings } from './views/drive.ts'
@@ -16,7 +18,7 @@ const SYNC_EVERY_MS = 15 * 60_000
 const SAVED = 'Guardado. Abra o Resumo para sincronizar.'
 
 export function createApp(deps: Deps) {
-  const { bank, drive, ledger, secrets, reports, now, readDevCredential } = deps
+  const { bank, drive, driveReports, ledger, secrets, reports, now, readDevCredential } = deps
   const app = new Hono()
 
   function page(c: Context, title: string, section: Section, content: Fragment, status: 200 | 404 = 200) {
@@ -40,11 +42,13 @@ export function createApp(deps: Deps) {
     const syncOnOpen = now() - (report?.attemptedAt ?? 0) > SYNC_EVERY_MS
     return overview({ accounts, recent, report, hasCredential: connected, syncOnOpen })
   }
+  const publish = (to: Drive) => withLock('drive', publishEvents({ ...deps, drive: to }))
+  const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
   async function renderSettings(message?: string) {
     const [connected, persistent, driveState] = await Promise.all([
       hasCredential(secrets),
       deps.isStoragePersistent(),
-      drive && driveStatus(deps),
+      drive && renderDrive(),
     ])
     return settings({
       hasCredential: connected,
@@ -70,6 +74,7 @@ export function createApp(deps: Deps) {
     streamFragments(
       (async function* () {
         for await (const text of withLock('sync', syncAll(deps))) yield syncProgress(text)
+        if (drive) for await (const text of publish(drive)) yield syncProgress(text)
         yield renderOverview()
       })(),
     ),
@@ -105,8 +110,12 @@ export function createApp(deps: Deps) {
       return problem ? c.text(problem, 400) : c.body(null, 204)
     })
     app.post('/drive/disconnect', async (c) => {
-      await disconnectDrive(secrets)
-      return c.html(driveSettings({ connected: false }))
+      await disconnectDrive(secrets, driveReports)
+      return c.html(await renderDrive())
+    })
+    app.post('/drive/publish', async (c) => {
+      for await (const _ of publish(drive));
+      return c.html(await renderDrive())
     })
   }
 

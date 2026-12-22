@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Drive, DriveLogin, Secrets } from '../domain/ports.ts'
+import type { Drive, DriveLogin, DriveReport, Secrets } from '../domain/ports.ts'
 import { disconnectDrive, driveStatus, finishLogin, startLogin } from './drive.ts'
 
 function setup() {
@@ -12,16 +12,29 @@ function setup() {
     forget: async (name) => void saved.delete(name),
   }
   const clock = { now: 0 }
+  let report: DriveReport | undefined = {
+    finishedAt: 1,
+    problem: 'x',
+  }
+  const reports = {
+    last: async () => report,
+    save: async (next: DriveReport) => {
+      report = next
+    },
+  }
   // O endereço e a resposta são o próprio pedido em JSON, para o teste ler e montar.
   const drive: Drive = {
     loginUrl: (request) => JSON.stringify(request),
     readLogin: (answer) => JSON.parse(answer) as DriveLogin,
     accountEmail: async () => 'pessoa@example.com',
+    openFolder: async () => 'p',
+    listEventFiles: async () => [],
+    createEventFile: async () => {},
   }
   const deps = { drive, secrets, now: () => clock.now }
   const start = async (silent = false) => JSON.parse(await startLogin(deps, silent))
   const finish = (answer: object) => finishLogin(deps, JSON.stringify(answer))
-  return { deps, saved, clock, start, finish }
+  return { deps, reports, saved, clock, start, finish }
 }
 const granted = { token: 't', lifetimeMs: 3_600_000 }
 
@@ -61,9 +74,10 @@ test('sem o e-mail a conexão ainda vale', async () => {
 })
 
 test('desconectar não deixa nada para trás', async () => {
-  const { deps, saved, start, finish } = setup()
+  const { deps, reports, saved, start, finish } = setup()
   await finish({ ...granted, state: (await start()).state })
   await start()
-  await disconnectDrive(deps.secrets)
+  await disconnectDrive(deps.secrets, reports)
   assert.equal(saved.size, 0)
+  assert.deepEqual(await reports.last(), {})
 })

@@ -14,8 +14,11 @@ podem se sobrescrever. Event sourcing sozinho não muda isso.
 Cada aparelho publica seus eventos novos em arquivos JSON próprios, nunca
 alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-aparelho.md)). Nenhum aparelho escreve em arquivo de outro.
 
-- O nome identifica o aparelho e a sequência. A sequência revela arquivo que
-  ainda não chegou.
+- O nome diz o aparelho e o trecho do histórico que o arquivo cobre:
+  `aparelho-000100-000103.json` traz tudo depois do evento 100 até o 103. Cada arquivo
+  começa onde o anterior termina, então um salto nos nomes é um arquivo que falta.
+- Para enviar, o aparelho compara os nomes com o próprio histórico e cria só o que
+  falta. Novidade, arquivo apagado, pasta apagada e conta trocada são o mesmo caso.
 - O Drive aceita nomes repetidos, então a repetição se resolve pelo ID do evento,
   não pelo nome do arquivo.
 - O app acha seus arquivos por uma marca nos metadados, não pela pasta: dois
@@ -35,6 +38,10 @@ alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-ap
   quando o app indica a conta, cujo e-mail fica guardado cifrado. Se o Google
   recusar, a renovação pede um toque.
 - A mudança chega ao outro aparelho só depois que os dois sincronizam.
+- Arquivo apagado volta sozinho enquanto algum aparelho tiver aqueles eventos. Por isso,
+  apagar no Drive não remove dados: antes é preciso desconectar os aparelhos.
+- Um aparelho novo não percebe que falta o último arquivo de outro. As transações ele
+  recebe do banco; o que só existe no app espera o arquivo voltar.
 - Os arquivos se acumulam; juntá-los fica para quando o volume incomodar.
 - Sincronizar não é backup: uma exclusão errada também se propaga, e se desfaz
   pelo histórico de eventos.
@@ -48,4 +55,7 @@ alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-ap
 - **Ler e gravar direto no Drive**: perderia o offline.
 - **Revogar a permissão ao desconectar**: ela é do app inteiro, então derrubaria também
   os outros aparelhos.
+- **Anotar no aparelho o que já foi enviado**: não perceberia um arquivo apagado.
+- **Compactar ou trocar o JSON**: o gzip reduz cerca de 8 vezes, mas o dono deixaria de
+  abrir e ler os próprios arquivos. Pode entrar depois, em arquivos novos.
 - **WebDAV ou pasta local**: a porta permite, mas não entram na primeira versão.

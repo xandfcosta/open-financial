@@ -1,13 +1,13 @@
 import { html } from 'hono/html'
-import type { DriveStatus } from '../drive.ts'
-import { driveSettings } from './drive.ts'
+import type { Fragment } from '../stream.ts'
 import { mainClass } from './layout.ts'
 
 export type SettingsData = {
   hasCredential: boolean
   persistent: boolean
   hasDevCredential: boolean
-  drive?: DriveStatus
+  /** A seção do Google Drive, quando o app a oferece. */
+  drive?: Fragment
   message?: string
 }
 
@@ -37,7 +37,7 @@ ${credentialForm(data)}
 ${
   drive
     ? html`<section class="${block}"><h2 class="font-semibold">Google Drive</h2>
-${driveSettings(drive)}
+${drive}
 </section>`
     : ''
 }

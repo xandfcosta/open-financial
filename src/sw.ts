@@ -2,7 +2,7 @@ import { handle } from '@hono/service-worker'
 import { parseItemIds } from './app/credential.ts'
 import { createApp } from './app/routes.ts'
 import { createGoogleDrive } from './data/google-drive.ts'
-import { ledger, syncReports } from './data/ledger.ts'
+import { driveReports, ledger, syncReports } from './data/ledger.ts'
 import { createPluggy } from './data/pluggy.ts'
 import { secrets } from './data/secrets.ts'
 
@@ -46,6 +46,7 @@ const app = createApp({
   secrets,
   bank: createPluggy({ apiUrl: import.meta.env.VITE_PLUGGY_URL || 'https://api.pluggy.ai', secrets }),
   drive,
+  driveReports,
   reports: syncReports,
   now: Date.now,
   isStoragePersistent: () => navigator.storage.persisted(),

@@ -1,10 +1,11 @@
-import type { Bank, BankCredential, Drive, Ledger, Secrets, SyncReports } from '../domain/ports.ts'
+import type { Bank, BankCredential, Drive, DriveReports, Ledger, Secrets, SyncReports } from '../domain/ports.ts'
 
 export type Deps = {
   ledger: Ledger
   bank: Bank
   /** Ausente quando o app foi gerado sem o Client ID do Google. */
   drive?: Drive
+  driveReports: DriveReports
   secrets: Secrets
   reports: SyncReports
   now: () => number

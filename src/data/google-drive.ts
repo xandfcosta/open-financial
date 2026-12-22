@@ -1,4 +1,4 @@
-import type { Drive } from '../domain/ports.ts'
+import { type Drive, DriveAccessRefused } from '../domain/ports.ts'
 
 // Só alcança os arquivos que o próprio app criou (ADR 0006).
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
@@ -9,9 +9,26 @@ const REFUSALS: Record<string, string> = {
   consent_required: 'O Google pediu que você autorize o app de novo.',
 }
 
+// Marcam o que é do app. O protótipo usou outras, e os arquivos de teste dele não podem entrar aqui.
+const FOLDER_MARK = 'ledger-folder'
+const EVENTS_MARK = 'ledger-events'
+
 type Options = { clientId: string; redirectUri: string; loginUrl: string; apiUrl: string }
 
 export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: Options): Drive {
+  async function request(step: string, token: string, path: string, init: RequestInit = {}) {
+    const headers = { ...init.headers, Authorization: 'Bearer ' + token }
+    const response = await fetch(apiUrl + path, { ...init, headers, signal: AbortSignal.timeout(60_000) }).catch(() => {
+      throw new Error('Não foi possível falar com o Google Drive; confira a internet.')
+    })
+    if (response.ok) return response
+    if (response.status === 401) throw new DriveAccessRefused('O Google recusou o acesso. Renove em Ajustes.')
+    const body = await response.json().catch(() => null)
+    const reason = body?.error?.errors?.[0]?.reason
+    if (reason === 'storageQuotaExceeded') throw new Error('Seu Google Drive está sem espaço.')
+    throw new Error(`O Drive respondeu ${response.status} em ${step}${reason ? ` (${reason})` : ''}.`)
+  }
+
   return {
     loginUrl({ state, silent, account }) {
       const query = new URLSearchParams({
@@ -41,12 +58,61 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
     },
 
     async accountEmail(token) {
-      const response = await fetch(apiUrl + '/drive/v3/about?fields=user(emailAddress)', {
-        headers: { Authorization: 'Bearer ' + token },
-        signal: AbortSignal.timeout(30_000),
-      })
-      if (!response.ok) throw new Error(`o Drive respondeu ${response.status} na identificação da conta`)
+      const response = await request('identificação da conta', token, '/drive/v3/about?fields=user(emailAddress)')
       return ((await response.json()) as { user?: { emailAddress?: string } }).user?.emailAddress
+    },
+
+    async openFolder(token) {
+      const query = new URLSearchParams({
+        q: `appProperties has { key='openFinancial' and value='${FOLDER_MARK}' } and trashed = false`,
+        fields: 'files(id)',
+        // Dois aparelhos podem criar a pasta juntos: todos ficam com a mais antiga.
+        orderBy: 'createdTime',
+        pageSize: '1',
+      })
+      const found = await request('busca da pasta', token, '/drive/v3/files?' + query)
+      const [folder] = ((await found.json()) as { files: { id: string }[] }).files
+      if (folder) return folder.id
+      const created = await request('criação da pasta', token, '/drive/v3/files?fields=id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'open-financial',
+          mimeType: 'application/vnd.google-apps.folder',
+          appProperties: { openFinancial: FOLDER_MARK },
+        }),
+      })
+      return ((await created.json()) as { id: string }).id
+    },
+
+    async listEventFiles(token) {
+      const names: string[] = []
+      let pageToken: string | undefined
+      do {
+        const query = new URLSearchParams({
+          q: `appProperties has { key='openFinancial' and value='${EVENTS_MARK}' } and trashed = false`,
+          fields: 'nextPageToken,files(name)',
+          pageSize: '1000',
+        })
+        if (pageToken) query.set('pageToken', pageToken)
+        const response = await request('listagem', token, '/drive/v3/files?' + query)
+        const page = (await response.json()) as { files: { name: string }[]; nextPageToken?: string }
+        names.push(...page.files.map((file) => file.name))
+        pageToken = page.nextPageToken
+      } while (pageToken)
+      return names
+    },
+
+    async createEventFile(token, folderId, name, json) {
+      const boundary = 'of-' + crypto.randomUUID()
+      const metadata = JSON.stringify({ name, parents: [folderId], appProperties: { openFinancial: EVENTS_MARK } })
+      const part = (content: string) =>
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${content}\r\n`
+      await request('envio', token, '/upload/drive/v3/files?uploadType=multipart&fields=id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+        body: part(metadata) + part(json) + `--${boundary}--`,
+      })
     },
   }
 }

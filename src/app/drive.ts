@@ -1,4 +1,4 @@
-import type { Drive, Secrets } from '../domain/ports.ts'
+import type { Drive, DriveReports, Secrets } from '../domain/ports.ts'
 
 const STATE = 'drive.state'
 const ACCESS = 'drive.access'
@@ -16,6 +16,16 @@ export async function driveStatus({ secrets, now }: Omit<DriveDeps, 'drive'>): P
   if (!access) return { connected: false }
   return { connected: true, expired: (JSON.parse(access) as Access).expiresAt <= now(), account }
 }
+
+/** O acesso, se ainda estiver no prazo. */
+export async function readToken({ secrets, now }: Omit<DriveDeps, 'drive'>) {
+  const access = JSON.parse((await secrets.read(ACCESS)) ?? 'null') as Access | null
+  return access && access.expiresAt > now() ? access.token : undefined
+}
+
+/** Trata o acesso como vencido, para o app oferecer a renovação. */
+export const expireAccess = (secrets: Secrets) =>
+  secrets.save(ACCESS, JSON.stringify({ token: '', expiresAt: 0 } satisfies Access))
 
 /** Devolve o endereço do login. Só a renovação indica a conta: conectar de novo permite trocá-la. */
 export async function startLogin({ drive, secrets }: DriveDeps, silent: boolean) {
@@ -42,5 +52,7 @@ export async function finishLogin({ drive, secrets, now }: DriveDeps, answer: st
 }
 
 /** Só neste aparelho: revogar no Google derrubaria também os outros. */
-export const disconnectDrive = (secrets: Secrets) =>
-  Promise.all([STATE, ACCESS, ACCOUNT].map((name) => secrets.forget(name)))
+export async function disconnectDrive(secrets: Secrets, reports: DriveReports) {
+  await Promise.all([STATE, ACCESS, ACCOUNT].map((name) => secrets.forget(name)))
+  await reports.save({})
+}

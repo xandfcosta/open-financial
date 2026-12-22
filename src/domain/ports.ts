@@ -1,3 +1,4 @@
+import type { Span } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import type { Account, Transaction } from './projection.ts'
 import type { AccountSnapshot, AccountState } from './reconcile.ts'
@@ -9,6 +10,10 @@ export interface Ledger {
   recentTransactions(limit: number): Promise<Transaction[]>
   monthTransactions(month: string, accountId?: string): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>
+  /** Este aparelho e o último evento que ele criou. */
+  ownHead(): Promise<{ device: string; clock: number } | undefined>
+  /** Eventos criados neste aparelho dentro do trecho, em ordem. */
+  ownEvents(span: Span, limit: number): Promise<LedgerEvent[]>
 }
 
 export type BankCredential = { clientId: string; clientSecret: string; itemIds: string[] }
@@ -39,6 +44,20 @@ export interface Drive {
   loginUrl(request: { state: string; silent: boolean; account?: string }): string
   readLogin(answer: string): DriveLogin
   accountEmail(token: string): Promise<string | undefined>
+  /** Acha a pasta do app ou a cria, e devolve o ID dela. */
+  openFolder(token: string): Promise<string>
+  /** Nomes dos arquivos de eventos, de todos os aparelhos. */
+  listEventFiles(token: string): Promise<string[]>
+  /** Só cria: nenhum arquivo muda depois de enviado. */
+  createEventFile(token: string, folderId: string, name: string, json: string): Promise<void>
+}
+/** O Drive não aceita mais este acesso, mesmo antes do prazo. */
+export class DriveAccessRefused extends Error {}
+
+export type DriveReport = { finishedAt?: number; problem?: string }
+export interface DriveReports {
+  last(): Promise<DriveReport | undefined>
+  save(report: DriveReport): Promise<void>
 }
 
 export type SyncReport = { attemptedAt: number; finishedAt?: number; problems: string[] }
