@@ -1,6 +1,7 @@
 # 0010 — O protótipo testa limites antes da estrutura
 
-- **Status:** Aceita
+- **Status:** Aceita — concluída; as medições estão em
+  [docs/medicoes.md](../docs/medicoes.md)
 - **Data:** 2026-12-22
 
 ## Contexto

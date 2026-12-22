@@ -1,6 +1,6 @@
 # 0009 — A identidade da transação é previsível
 
-- **Status:** Proposta — o protótipo confirma ou derruba
+- **Status:** Proposta — falta confirmar com bancos reais
 - **Data:** 2026-12-22
 
 ## Contexto

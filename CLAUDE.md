@@ -7,8 +7,8 @@ O porquê de cada regra está em `adr/`. **Leia o ADR antes de contrariar a regr
 ADR em "Proposta" ainda não foi provado: não trate como fato.
 
 **Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
-transações. O Drive só existe em `prototype/`, que não segue as camadas abaixo
-([0010](adr/0010-o-prototipo-testa-limites-antes-da-estrutura.md)).
+transações. O Google Drive foi testado, mas ainda não entrou. O que já se mediu, e o
+que falta provar, está em [docs/medicoes.md](docs/medicoes.md).
 
 ## Arquitetura
 

@@ -1,6 +1,6 @@
 # 0008 — Segredos são cifrados, e a credencial do Pluggy não sai do aparelho
 
-- **Status:** Proposta — o protótipo confirma ou derruba
+- **Status:** Aceita
 - **Data:** 2026-12-22
 
 ## Contexto

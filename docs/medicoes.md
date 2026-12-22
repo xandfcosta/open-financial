@@ -1,30 +1,9 @@
-# Protótipo de limites
+# O que o protótipo mediu
 
-Código descartável que mede se o Hono e o Datastar aguentam viver num service
-worker. O motivo está no
-[ADR 0010](../adr/0010-o-prototipo-testa-limites-antes-da-estrutura.md).
-
-```sh
-pnpm install
-pnpm test                  # convergência dos eventos
-pnpm limits                # bateria no Chromium do sistema
-pnpm limits --slow         # inclui SSE longo; leva vários minutos
-pnpm manual                # abre em http://localhost:4173
-```
-
-O `public/datastar.js` é o pacote oficial v1.0.5, copiado do repositório do
-Datastar porque a versão publicada no npm é um beta antigo.
-
-## Segredos no desenvolvimento
-
-Copie `.env.example` para `.env`, preencha e rode `pnpm manual`. O botão **Usar o
-.env** cria ou abre o cofre e guarda a credencial do Pluggy. Só o servidor local lê os
-segredos; eles não entram no `dist/`. Mudou o `.env`? Rode `pnpm manual` de novo.
-
-## Google Drive
-
-Preencha `VITE_GOOGLE_CLIENT_ID` no `.env`. No console do Google, a origem é
-`http://localhost:4173` e o redirecionamento, `http://localhost:4173/drive`.
+Um protótipo testou os limites da arquitetura antes de o app começar
+([0010](../adr/0010-o-prototipo-testa-limites-antes-da-estrutura.md)). A pasta saiu do
+projeto em 2026-12-22. O código, inclusive o do Google Drive, está no histórico:
+`git show 46188d4:prototype/src/drive.ts`.
 
 ## O que se mediu
 

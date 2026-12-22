@@ -1,6 +1,6 @@
 # 0003 — O Hono roda no service worker e o Datastar desenha a tela
 
-- **Status:** Proposta — o protótipo confirma ou derruba
+- **Status:** Proposta — confirmada no desktop e no Android; faltam iPhone e Firefox
 - **Data:** 2026-12-22
 
 ## Contexto
@@ -30,8 +30,8 @@ o Datastar aplica as respostas na tela.
 - Se o service worker morre no meio de uma resposta, o Datastar repete a
   requisição desde o início. O [0011](0011-todo-comando-traz-o-proprio-id.md)
   trata dos comandos.
-- Provado no Chromium de desktop, inclusive offline e com a CSP restrita. Falta
-  provar no Safari do iPhone, no Android e no Firefox.
+- Provado no Chromium de desktop e no Android, inclusive offline. Falta provar no
+  Safari do iPhone e no Firefox.
 
 ## Caminhos não tomados
 

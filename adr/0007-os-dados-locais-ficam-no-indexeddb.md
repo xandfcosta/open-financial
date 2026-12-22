@@ -1,6 +1,6 @@
 # 0007 — Os dados locais ficam no IndexedDB
 
-- **Status:** Proposta — o protótipo confirma ou derruba
+- **Status:** Aceita
 - **Data:** 2026-12-22
 
 ## Contexto
