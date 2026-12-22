@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict'
+import { afterEach, mock, test } from 'node:test'
+import type { Secrets } from '../domain/ports.ts'
+import { createPluggy, type PluggyAccount, type PluggyTransaction, toTransactions } from './pluggy.ts'
+
+afterEach(() => mock.restoreAll())
+const bank: PluggyAccount = {
+  id: 'a1',
+  type: 'BANK',
+  name: 'Conta',
+  balance: 10.1,
+  currencyCode: 'BRL',
+  updatedAt: '2026-12-20T12:00:00.000Z',
+}
+const card: PluggyAccount = { ...bank, id: 'a2', type: 'CREDIT', name: 'Cartão', balance: 250.55 }
+const raw = (extra: Partial<PluggyTransaction>): PluggyTransaction => ({
+  id: 't1',
+  description: 'Compra',
+  currencyCode: 'BRL',
+  amount: 1,
+  date: '2026-12-01T03:00:00.000Z',
+  ...extra,
+})
+
+test('entrada é positiva e saída é negativa, na conta e no cartão', () => {
+  const cents = (account: PluggyAccount, extra: Partial<PluggyTransaction>) =>
+    toTransactions(account, [raw(extra)])[0].cents
+  assert.equal(cents(bank, { amount: -10.29, type: 'DEBIT' }), -1029)
+  assert.equal(cents(bank, { amount: 10.29, type: 'CREDIT' }), 1029)
+  assert.equal(cents(card, { amount: 10.29, type: 'DEBIT' }), -1029)
+  assert.equal(cents(card, { amount: -10.29, type: 'CREDIT' }), 1029)
+  assert.equal(cents(card, { amount: 10.29 }), -1029)
+  assert.ok(Object.is(cents(card, { amount: 0 }), 0))
+})
+
+test('compra em outra moeda usa o valor na moeda da conta, quando existe', () => {
+  const [converted, original] = toTransactions(card, [
+    raw({ amount: 10, currencyCode: 'USD', amountInAccountCurrency: 55.5, type: 'DEBIT' }),
+    raw({ id: 't2', amount: 10, currencyCode: 'USD', type: 'DEBIT' }),
+  ])
+  assert.deepEqual([converted.cents, converted.currency], [-5550, 'BRL'])
+  assert.deepEqual([original.cents, original.currency], [-1000, 'USD'])
+})
+
+test('providerId identifica a transação, menos quando se repete', () => {
+  const ids = toTransactions(bank, [
+    raw({ id: '1', providerId: 'p' }),
+    raw({ id: '2', providerId: 'q' }),
+    raw({ id: '3', providerId: 'q' }),
+    raw({ id: '4' }),
+  ]).map((t) => t.transactionId)
+  assert.deepEqual(ids, ['a1:p', 'a1:2', 'a1:3', 'a1:4'])
+})
+
+function memorySecrets(): Secrets {
+  const saved = new Map<string, string>()
+  return {
+    has: async (n) => saved.has(n),
+    read: async (n) => saved.get(n),
+    save: async (n, t) => void saved.set(n, t),
+    forget: async (n) => void saved.delete(n),
+  }
+}
+const credential = { clientId: 'id', clientSecret: 'segredo-inventado', itemIds: ['i1'] }
+
+function mockApi(respond: (path: string, key: string | undefined, after: string | null) => Response) {
+  const paths: string[] = []
+  mock.method(globalThis, 'fetch', async (address: string, init: RequestInit) => {
+    const url = new URL(address)
+    paths.push(url.pathname)
+    return respond(url.pathname, (init.headers as Record<string, string>)['X-API-KEY'], url.searchParams.get('after'))
+  })
+  return paths
+}
+
+test('percorre o cursor, inverte o saldo do cartão e reaproveita a API key', async () => {
+  const paths = mockApi((path, _key, after) => {
+    if (path === '/auth') return Response.json({ apiKey: 'k1' })
+    if (path === '/items/i1')
+      return Response.json({
+        status: 'UPDATED',
+        lastUpdatedAt: '2026-12-21T01:00:00.000Z',
+        connector: { name: 'Banco' },
+      })
+    if (path === '/accounts') return Response.json({ results: [card] })
+    return after
+      ? Response.json({ next: null, results: [raw({ id: 't2' })] })
+      : Response.json({ next: '?after=x%2By', results: [raw({ id: 't1' })] })
+  })
+  const pluggy = createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() })
+  for (let round = 0; round < 2; round++) {
+    const connection = await pluggy.open(credential, 'i1')
+    for await (const snapshot of connection.accounts) {
+      assert.deepEqual(snapshot.balance, { day: '2026-12-20', cents: -25055 })
+      assert.deepEqual(
+        snapshot.transactions.map((t) => t.transactionId),
+        ['a2:t1', 'a2:t2'],
+      )
+      assert.equal(snapshot.complete, true)
+    }
+  }
+  assert.equal(paths.filter((path) => path === '/auth').length, 1)
+})
+
+test('API key revogada é trocada uma vez; credencial errada vira erro', async () => {
+  let issued = 0
+  mockApi((path, key) => {
+    if (path === '/auth') return Response.json({ apiKey: 'k' + ++issued })
+    return key === 'k1' ? Response.json({}, { status: 403 }) : Response.json({ status: 'OUTDATED' })
+  })
+  const secrets = memorySecrets()
+  assert.equal((await createPluggy({ apiUrl: 'https://pluggy.test', secrets }).open(credential, 'i1')).healthy, false)
+  assert.equal(issued, 2)
+  mock.restoreAll()
+  mockApi(() => Response.json({ codeDescription: 'CLIENT_KEYS_UNAUTHORIZED' }, { status: 401 }))
+  await assert.rejects(
+    createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() }).open(credential, 'i1'),
+    /401 em autenticação \(CLIENT_KEYS_UNAUTHORIZED\)/,
+  )
+})
+
+test('cursor que não avança vira erro, não histórico incompleto', async () => {
+  mockApi((path) => {
+    if (path === '/auth') return Response.json({ apiKey: 'k' })
+    if (path === '/items/i1') return Response.json({ status: 'UPDATED' })
+    if (path === '/accounts') return Response.json({ results: [bank] })
+    return Response.json({ next: '?after=x', results: [] })
+  })
+  const connection = await createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() }).open(
+    credential,
+    'i1',
+  )
+  await assert.rejects(async () => {
+    for await (const _ of connection.accounts);
+  }, /cursor inválido/)
+})

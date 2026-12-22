@@ -1,0 +1,50 @@
+import type { AccountDetails, Fact, TransactionDetails } from './events.ts'
+import type { Account, Transaction } from './projection.ts'
+
+/** O que o banco mostra de uma conta agora. */
+export type AccountSnapshot = {
+  account: AccountDetails
+  balance: { day: string; cents: number }
+  transactions: TransactionDetails[]
+  /** Falso quando o banco não terminou de atualizar: a ausência de algo não prova nada. */
+  complete: boolean
+}
+export type AccountState = { account?: Account; transactions: Transaction[] }
+
+const ACCOUNT_FIELDS = ['connectionId', 'institution', 'name', 'kind', 'currency'] as const
+const TRANSACTION_FIELDS = ['accountId', 'day', 'cents', 'currency', 'description', 'pending'] as const
+
+/** Compara o que o app sabe com o que o banco mostra e devolve só as diferenças. */
+export function reconcile(current: AccountState, snapshot: AccountSnapshot): Fact[] {
+  const facts: Fact[] = []
+  const { account, balance } = snapshot
+  const localAccount = current.account
+  const accountId = account.accountId
+
+  if (!localAccount || ACCOUNT_FIELDS.some((field) => localAccount[field] !== account[field]))
+    facts.push({ type: 'AccountImported', ...account })
+  const known = localAccount?.balance
+  if (!known || balance.day > known.day || (balance.day === known.day && balance.cents !== known.cents))
+    facts.push({ type: 'BalanceRecorded', accountId, ...balance })
+
+  const local = new Map(current.transactions.map((transaction) => [transaction.transactionId, transaction]))
+  const seen = new Set<string>()
+  let oldestDay: string | undefined
+  for (const transaction of snapshot.transactions) {
+    seen.add(transaction.transactionId)
+    if (!oldestDay || transaction.day < oldestDay) oldestDay = transaction.day
+    const existing = local.get(transaction.transactionId)
+    if (!existing || existing.removed || TRANSACTION_FIELDS.some((field) => existing[field] !== transaction[field]))
+      facts.push({ type: 'TransactionImported', ...transaction })
+  }
+
+  // O banco só mostra um período. O que é do primeiro dia dele, ou de antes, saiu da
+  // janela, e não da conta.
+  if (snapshot.complete && oldestDay) {
+    for (const { transactionId, day, removed } of current.transactions) {
+      if (!removed && day > oldestDay && !seen.has(transactionId))
+        facts.push({ type: 'TransactionRemoved', transactionId, accountId })
+    }
+  }
+  return facts
+}

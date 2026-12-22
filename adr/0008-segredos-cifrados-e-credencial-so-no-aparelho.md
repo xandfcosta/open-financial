@@ -10,10 +10,8 @@ bancários do dono, e os arquivos do Drive ficam numa conta de terceiros.
 
 ## Decisão
 
-- Uma senha do dono gera a chave que cifra a credencial do Pluggy e o acesso ao
-  Google, guardados no aparelho.
-- A chave é não exportável. Desbloqueado, o app a guarda no IndexedDB até o dono
-  bloquear ou o prazo vencer, porque a memória do service worker não dura.
+- O app não tem senha. A credencial do Pluggy e o acesso ao Google ficam cifrados no
+  aparelho com uma chave criada pelo navegador, que a usa mas não a exporta.
 - Os arquivos do Drive não têm cifra nossa: quem os protege é a conta Google do
   dono.
 - A credencial do Pluggy não vai ao Drive, nem cifrada. Ela é digitada uma vez em
@@ -27,16 +25,20 @@ bancários do dono, e os arquivos do Drive ficam numa conta de terceiros.
 
 - Quem entrar na conta Google lê as transações, mas não a credencial. A conta
   precisa de verificação em duas etapas.
-- Perder a senha não perde dados: basta criar outra e digitar a credencial de novo.
-- Enquanto está desbloqueado, código malicioso na página conseguiria usar a chave.
+- O app sincroniza sozinho ao abrir, sem pedir nada.
+- A chave fica no mesmo perfil do navegador que os segredos. A cifra evita que
+  apareçam numa leitura casual, mas não detém um programa que copie o perfil, nem
+  código malicioso na página. Nesse caso, o dono troca o Client Secret no Pluggy.
 
 ## Caminhos não tomados
 
 - **Cifrar os arquivos do Drive**: funcionou no protótipo, e o dono recusou. Exigiria
   a senha de cada aparelho para ler o que ele gravou, e perdê-la perderia o
   histórico.
-- **Chave só na memória**: pediria a senha sempre que o navegador encerrasse o
-  service worker.
+- **Senha do dono gerando a chave**: funcionou, e o dono recusou. Pedia a senha a
+  quase toda sincronização e não escondia as transações, que já aparecem sem ela.
+- **Digital ou PIN**: serviria para esconder o app de quem pega o aparelho. Pode
+  entrar depois, como bloqueio de tela.
 - **Cifrar também as transações locais**: encareceria toda leitura contra quem já
   tem o aparelho desbloqueado. Pode ser revisto.
 - **Credencial cifrada no Drive**: pouparia uma digitação e aumentaria o estrago

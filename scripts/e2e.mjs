@@ -1,0 +1,340 @@
+// Usa o app num Chromium real, contra um Pluggy de mentira. Uso: pnpm e2e [pasta para capturas]
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+import { serve } from './serve.mjs'
+
+const BASE = 'http://localhost:4199'
+const screenshots = process.argv[2]
+const today = new Date()
+const daysAgo = (days) =>
+  new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - days, 15)).toISOString()
+
+const transaction = (id, accountId, days, amount, type, description, extra = {}) => ({
+  id,
+  accountId,
+  date: daysAgo(days),
+  amount,
+  type,
+  description,
+  currencyCode: 'BRL',
+  status: 'POSTED',
+  ...extra,
+})
+const bank = {
+  down: false,
+  authCalls: 0,
+  accounts: [
+    {
+      id: 'checking',
+      type: 'BANK',
+      name: 'Conta corrente',
+      balance: 4321.09,
+      currencyCode: 'BRL',
+      updatedAt: daysAgo(0),
+    },
+    { id: 'card', type: 'CREDIT', name: 'Cartão Black', balance: 980.4, currencyCode: 'BRL', updatedAt: daysAgo(0) },
+  ],
+  transactions: [
+    transaction('t1', 'checking', 0, 5200, 'CREDIT', 'Salário'),
+    transaction('t2', 'checking', 0, -37.9, 'DEBIT', '<img src=x onerror=alert(1)>'),
+    transaction('t3', 'checking', 1, -1450, 'DEBIT', 'Aluguel'),
+    transaction('t4', 'checking', 40, -89.9, 'DEBIT', 'Internet'),
+    transaction('c1', 'card', 0, 212.35, 'DEBIT', 'Supermercado', { status: 'PENDING' }),
+    transaction('c2', 'card', 1, 48, 'DEBIT', 'Farmácia'),
+    transaction('c3', 'card', 41, 19.9, 'DEBIT', 'Assinatura de streaming'),
+  ],
+}
+const pluggy = createServer((req, res) => {
+  const url = new URL(req.url, 'http://x')
+  const send = (status, body) => {
+    res.writeHead(status, {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': '*',
+    })
+    res.end(JSON.stringify(body))
+  }
+  if (req.method === 'OPTIONS') return send(200, {})
+  if (bank.down) return send(500, {})
+  if (url.pathname === '/auth') {
+    bank.authCalls++
+    return send(200, { apiKey: 'chave-inventada' })
+  }
+  if (url.pathname.startsWith('/items/'))
+    return send(200, { status: 'UPDATED', lastUpdatedAt: daysAgo(0), connector: { name: 'Banco Inventado' } })
+  if (url.pathname === '/accounts') return send(200, { results: bank.accounts })
+  // Uma transação por página, para o cursor ser usado de verdade.
+  const all = bank.transactions.filter((t) => t.accountId === url.searchParams.get('accountId'))
+  const index = Number(url.searchParams.get('after') ?? 0)
+  send(200, { results: all.slice(index, index + 1), next: index + 1 < all.length ? '?after=' + (index + 1) : null })
+})
+await new Promise((resolve) => pluggy.listen(4198, '127.0.0.1', resolve))
+const app = await serve(4199, 'dist-e2e', {
+  PLUGGY_CLIENT_ID: 'id-inventado',
+  PLUGGY_CLIENT_SECRET: 'segredo-inventado',
+  PLUGGY_ITEM_ID: 'item-inventado',
+})
+
+const profile = await mkdtemp(join(tmpdir(), 'of-e2e-'))
+const problems = []
+let failures = 0
+let context
+let page
+function expect(condition, message) {
+  if (!condition) throw new Error(message)
+}
+async function check(name, run) {
+  try {
+    await run()
+    console.log('OK    ' + name)
+  } catch (error) {
+    failures++
+    console.log('FALHA ' + name + ': ' + error.message.split('\n')[0])
+  }
+}
+async function openBrowser() {
+  context = await chromium.launchPersistentContext(profile, {
+    executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
+    headless: true,
+    viewport: { width: 390, height: 844 },
+  })
+  page = context.pages()[0]
+  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()))
+  page.on('pageerror', (error) => problems.push(error.message))
+}
+const visible = (selector, text) => page.locator(selector, { hasText: text }).first().waitFor({ timeout: 8000 })
+const events = () =>
+  page.evaluate(() =>
+    fetch('/export')
+      .then((r) => r.json())
+      .then((body) => body.events),
+  )
+async function sync() {
+  await page.goto(BASE + '/')
+  const before = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const r = indexedDB.open('open-financial')
+        r.onsuccess = () => {
+          const g = r.result.transaction('values').objectStore('values').get('sync.last')
+          g.onsuccess = () => {
+            r.result.close()
+            resolve(g.result?.attemptedAt ?? 0)
+          }
+        }
+      }),
+  )
+  await page.click('#sync')
+  await page.waitForFunction(
+    (previous) =>
+      new Promise((resolve) => {
+        const r = indexedDB.open('open-financial')
+        r.onsuccess = () => {
+          const g = r.result.transaction('values').objectStore('values').get('sync.last')
+          g.onsuccess = () => {
+            r.result.close()
+            resolve(g.result?.attemptedAt > previous)
+          }
+        }
+      }),
+    before,
+  )
+  await page.locator('#sync:not([disabled])').waitFor()
+  await page.waitForTimeout(400)
+}
+
+try {
+  await openBrowser()
+  await check('primeiro acesso instala o app', async () => {
+    await page.goto(BASE + '/')
+    await visible('h1', 'Saldo em contas')
+    await visible('#sync-panel', 'Conectar ao Pluggy')
+  })
+  await check('conectado, o app sincroniza sozinho ao abrir', async () => {
+    await page.goto(BASE + '/settings')
+    await page.click('#dev-credential')
+    await visible('#credential-form', 'Guardado')
+    await page.goto(BASE + '/')
+    await visible('.total', '4.321,09')
+    await visible('#sync-progress', 'Atualizado em')
+    await visible('#overview', '−R$ 980,40'.replace(' ', String.fromCharCode(160)))
+  })
+  await check('texto do banco aparece como texto', async () => {
+    await visible('.transaction', '<img src=x')
+    expect((await page.locator('main img').count()) === 0, 'o HTML foi interpretado')
+  })
+  await check('sincronizar de novo não cria eventos nem pede outra chave', async () => {
+    const before = (await events()).length
+    expect(before === 11, 'esperava 11 eventos, havia ' + before)
+    await sync()
+    expect((await events()).length === before, 'surgiram eventos repetidos')
+    expect(bank.authCalls === 1, 'pediu a chave ' + bank.authCalls + ' vezes')
+  })
+  await check('só as mudanças do banco viram eventos', async () => {
+    const before = (await events()).length
+    bank.transactions.find((t) => t.id === 'c1').status = 'POSTED'
+    bank.transactions = bank.transactions.filter((t) => t.id !== 't3')
+    await sync()
+    const added = (await events())
+      .sort((a, b) => a.clock - b.clock)
+      .slice(before)
+      .map((event) => event.type)
+      .sort()
+    expect(added.join() === 'TransactionImported,TransactionRemoved', added.join())
+    expect(
+      (await page.locator('.transaction', { hasText: 'Aluguel' }).count()) === 0,
+      'a transação removida ainda aparece',
+    )
+  })
+  await check('falha do Pluggy avisa e não apaga nada', async () => {
+    bank.down = true
+    const before = (await events()).length
+    await sync()
+    await visible('.problem', 'o Pluggy respondeu 500')
+    await visible('.total', '4.321,09')
+    expect((await events()).length === before, 'o histórico mudou')
+    bank.down = false
+    await sync()
+    expect((await page.locator('.problem').count()) === 0, 'o aviso ficou depois de resolver')
+  })
+  await check('duas abas sincronizando juntas não duplicam', async () => {
+    const before = (await events()).length
+    bank.transactions.push(transaction('t9', 'checking', 0, -5, 'DEBIT', 'Café'))
+    await page.evaluate(() =>
+      Promise.all([1, 2, 3].map(() => fetch('/sync', { method: 'POST' }).then((r) => r.text()))),
+    )
+    expect((await events()).length === before + 1, 'esperava um evento novo')
+  })
+  await check('filtro por conta e navegação por mês', async () => {
+    await page.goto(BASE + '/')
+    await page.click('#overview a:has-text("Cartão Black")')
+    await visible('.transaction', 'Supermercado')
+    expect((await page.locator('.transaction', { hasText: 'Salário' }).count()) === 0, 'mostrou outra conta')
+    const month = await page.locator('#month').textContent()
+    let found = 0
+    for (let i = 0; i < 2 && !found; i++) {
+      await page.click('[aria-label="Mês anterior"]')
+      await page.waitForFunction((previous) => document.querySelector('#month').textContent !== previous, month)
+      found = await page.locator('.transaction', { hasText: 'streaming' }).count()
+    }
+    expect(found === 1, 'não achou a transação antiga')
+  })
+  await check('voltar ao app depois de um tempo sincroniza de novo', async () => {
+    const other = await context.newPage()
+    await other.clock.install()
+    await other.goto(BASE + '/settings')
+    const show = () => other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await other.evaluate(() => (window.sameDocument = true))
+    await show()
+    await page.waitForTimeout(300)
+    expect(await other.evaluate(() => window.sameDocument), 'recarregou cedo demais')
+    await other.clock.fastForward('16:00')
+    await show().catch(() => {})
+    await page.waitForTimeout(800)
+    expect(!(await other.evaluate(() => window.sameDocument)), 'não recarregou')
+    await other.close()
+  })
+  await check('desconectar apaga o acesso e mantém os dados', async () => {
+    await page.goto(BASE + '/settings')
+    await page.click('#disconnect')
+    await visible('#credential-form', 'Desconectado')
+    await page.goto(BASE + '/')
+    await visible('#sync-panel', 'Conectar ao Pluggy')
+    await visible('.total', '4.321,09')
+  })
+  await check('credencial digitada fica cifrada, e a chave não se exporta', async () => {
+    await page.goto(BASE + '/settings')
+    await page.fill('[name=clientId]', 'id-inventado')
+    await page.fill('[name=clientSecret]', 'segredo-inventado')
+    await page.fill('[name=itemIds]', 'item-inventado')
+    await page.click('#credential-form .button')
+    await visible('#credential-form', 'Guardado')
+    await sync()
+    const readable = await page.evaluate(async () => {
+      const db = await new Promise((resolve) => {
+        const r = indexedDB.open('open-financial')
+        r.onsuccess = () => resolve(r.result)
+      })
+      const all = await new Promise((resolve) => {
+        const r = db.transaction('values').objectStore('values').getAll()
+        r.onsuccess = () => resolve(r.result)
+      })
+      db.close()
+      const key = all.find((value) => value instanceof CryptoKey)
+      if (
+        await crypto.subtle.exportKey('raw', key).then(
+          () => true,
+          () => false,
+        )
+      )
+        return true
+      return all.some((value) =>
+        (value?.data ? new TextDecoder().decode(value.data) : (JSON.stringify(value) ?? '')).match(
+          /segredo-inventado|chave-inventada/,
+        ),
+      )
+    })
+    expect(!readable, 'há segredo legível no banco local')
+    await page.goto(BASE + '/settings')
+  })
+  await check('exportar baixa o histórico, sem segredos', async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')])
+    const text = await readFile(await download.path(), 'utf8')
+    expect(JSON.parse(text).events.length > 10 && !/segredo-inventado|chave-inventada/.test(text), 'exportação errada')
+  })
+  await check('CSP sem unsafe e página desconhecida', async () => {
+    const [csp, status] = await page.evaluate(async () => [
+      (await fetch('/')).headers.get('content-security-policy'),
+      (await fetch('/nada')).status,
+    ])
+    expect(csp && !csp.includes('unsafe') && status === 404, csp + ' ' + status)
+  })
+  if (screenshots) {
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme })
+      for (const [name, width, height, path] of [
+        ['mobile', 390, 844, '/'],
+        ['mobile-transactions', 390, 844, '/transactions'],
+        ['desktop', 1280, 860, '/'],
+        ['mobile-settings', 390, 844, '/settings'],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await page.goto(BASE + path)
+        await page.waitForTimeout(300)
+        await page.screenshot({ path: join(screenshots, name + '-' + scheme + '.png') })
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+  }
+  await check('nenhum erro inesperado no console', async () => {
+    const unexpected = problems.filter((text) => !/status of (404|500)/.test(text))
+    expect(!unexpected.length, [...new Set(unexpected)].join(' || '))
+  })
+  // Fica por último: derruba a hospedagem, o Pluggy e a rede.
+  await check('offline, tudo continua visível, até reabrindo o navegador', async () => {
+    app.closeAllConnections()
+    await new Promise((resolve) => app.close(resolve))
+    await context.close()
+    await openBrowser()
+    await context.setOffline(true)
+    await page.goto(BASE + '/')
+    await visible('.total', '4.321,09')
+    expect(
+      (await page.evaluate(() => getComputedStyle(document.querySelector('header')).backgroundColor)) !==
+        'rgba(0, 0, 0, 0)',
+      'sem estilos',
+    )
+    await page.goto(BASE + '/transactions')
+    await visible('.transaction', 'Supermercado')
+  })
+} finally {
+  await context?.close().catch(() => {})
+  app.close()
+  pluggy.close()
+  await rm(profile, { recursive: true, force: true })
+}
+console.log(failures ? failures + ' falharam' : 'tudo passou')
+process.exitCode = failures ? 1 : 0

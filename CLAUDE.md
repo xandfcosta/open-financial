@@ -6,8 +6,9 @@ pertencem ao dono. Não existe servidor nosso.
 O porquê de cada regra está em `adr/`. **Leia o ADR antes de contrariar a regra.**
 ADR em "Proposta" ainda não foi provado: não trate como fato.
 
-**Estado atual:** só existe o protótipo de limites. As camadas abaixo valem para o
-app, não para `prototype/` ([0010](adr/0010-o-prototipo-testa-limites-antes-da-estrutura.md)).
+**Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
+transações. O Drive só existe em `prototype/`, que não segue as camadas abaixo
+([0010](adr/0010-o-prototipo-testa-limites-antes-da-estrutura.md)).
 
 ## Arquitetura
 
@@ -21,7 +22,8 @@ em três camadas ([0004](adr/0004-o-hono-se-divide-em-app-dominio-e-data.md)):
 | `src/domain` | eventos, projeções, regras, portas | nada |
 | `src/data` | IndexedDB, Pluggy, Drive, cifra | `domain` |
 
-A entrada do service worker liga `data` a `app`.
+A entrada do service worker liga `data` a `app`. O Biome barra importação na direção
+errada; não contorne a regra com `biome-ignore`.
 
 ## Regras
 
@@ -53,10 +55,23 @@ A entrada do service worker liga `data` a `app`.
   ([0009](adr/0009-a-identidade-da-transacao-e-previsivel.md)).
 - Lista longa usa os endpoints `/v2`, com cursor. O `/transactions` por página está
   sendo removido.
-- No cartão, compra vem com valor positivo e pagamento com negativo; na conta é o
-  contrário. Normalize o sinal na entrada.
+- O campo `type` diz se o dinheiro entrou (`CREDIT`) ou saiu (`DEBIT`). O sinal do
+  valor não serve: no cartão ele vem invertido. Normalize na entrada.
+- Transação só é dada como removida quando o banco terminou de atualizar e ela está
+  dentro do período que ele mostrou.
 - Reaproveite a API key enquanto valer e respeite o `429`.
 - Falha de sincronização nunca apaga dado local.
+
+**Google Drive** ([0006](adr/0006-o-drive-transporta-eventos-em-arquivos-imutaveis.md))
+- Só a permissão `drive.file`. Arquivo de eventos nunca é alterado nem apagado.
+
+**Visual** ([0013](adr/0013-o-visual-usa-tailwind.md))
+- `src/assets` vai como está para a raiz do site. O `datastar.js` ali é o pacote
+  oficial v1.0.5, copiado do repositório porque o do npm é um beta antigo.
+- Tailwind, com as cores do tema em `src/app/styles.css`. Nome de classe aparece
+  inteiro no código.
+- `style="…"` no HTML é barrado pela CSP. Isso inclui o `display:none` que o
+  `data-show` costuma pedir.
 
 **Segurança** ([0008](adr/0008-segredos-cifrados-e-credencial-so-no-aparelho.md))
 - Credencial, token, senha ou dado bancário real não entra em log, URL, teste,
@@ -76,8 +91,23 @@ A entrada do service worker liga `data` a `app`.
 - **Português:** tela, mensagem de erro, comentário, descrição de teste,
   documentação e commit.
 
+## Comandos
+
+```sh
+pnpm dev         # gera e abre em http://localhost:4173
+pnpm check       # Biome (estilo, erros e direção das camadas) e tipos
+pnpm fix         # corrige o que o Biome sabe corrigir
+pnpm test        # domínio e Pluggy
+pnpm e2e         # Chromium real contra um Pluggy de mentira
+pnpm verify      # tudo acima, sem o fix
+```
+
+O `pnpm install` liga o hook que corrige com o Biome os arquivos de cada commit.
+
 ## Trabalho
 
+- **Rode `pnpm verify` antes de qualquer merge na `main`.** Falhou, não mergeia.
+  O GitHub roda o mesmo comando em cada pull request.
 - Regra de domínio nasce com teste. Projeção também é testada com eventos
   repetidos e fora de ordem.
 - Mudança em service worker, offline ou cifra se prova no navegador, não só em
