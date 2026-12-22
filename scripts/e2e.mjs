@@ -72,8 +72,8 @@ const pluggy = createServer((req, res) => {
   send(200, { results: all.slice(index, index + 1), next: index + 1 < all.length ? '?after=' + (index + 1) : null })
 })
 await new Promise((resolve) => pluggy.listen(4198, '127.0.0.1', resolve))
-const google = { answer: {}, lastLogin: undefined }
-const googleServer = createServer((req, res) => {
+const google = { answer: {}, lastLogin: undefined, down: false, folders: [], files: [] }
+const googleServer = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
   if (url.pathname === '/login') {
     google.lastLogin = url.searchParams
@@ -86,12 +86,31 @@ const googleServer = createServer((req, res) => {
     })
     return res.writeHead(302, { Location: url.searchParams.get('redirect_uri') + '#' + answer }).end()
   }
-  res.writeHead(200, {
-    'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization',
-  })
-  res.end(JSON.stringify({ user: { emailAddress: 'pessoa@example.com' } }))
+  const send = (body, status = 200) => {
+    res.writeHead(status, {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'authorization, content-type',
+    })
+    res.end(JSON.stringify(body))
+  }
+  if (req.method === 'OPTIONS') return send({})
+  let body = ''
+  for await (const chunk of req.setEncoding('utf8')) body += chunk
+  if (url.pathname === '/drive/v3/about') return send({ user: { emailAddress: 'pessoa@example.com' } })
+  if (google.down) return send({}, 500)
+  if (url.pathname.startsWith('/upload/')) {
+    const [metadata, content] = body
+      .split('\r\n\r\n')
+      .slice(1)
+      .map((part) => JSON.parse(part.split('\r\n--')[0]))
+    google.files.push({ ...metadata, content })
+    return send({ id: 'arquivo' })
+  }
+  if (url.searchParams.get('q')?.includes('ledger-events'))
+    return send({ files: google.files.map(({ name }) => ({ name })) })
+  if (req.method === 'POST') google.folders.push({ id: 'pasta' })
+  send(req.method === 'POST' ? google.folders[0] : { files: google.folders })
 })
 await new Promise((resolve) => googleServer.listen(4197, '127.0.0.1', resolve))
 const app = await serve(4199, 'dist-e2e', {
@@ -281,6 +300,47 @@ try {
     await page.click('#drive-retry .button')
     await visible('#disconnect-drive', 'Desconectar')
     expect((await page.locator('#renew-drive').count()) === 0, 'o acesso novo já nasceu vencido')
+  })
+  await check('o histórico vai ao Drive uma vez só, sem segredos', async () => {
+    const publish = async () => {
+      const done = page.waitForResponse((response) => response.url().endsWith('/drive/publish'))
+      await page.click('#publish-drive')
+      await (await done).finished()
+      await page.locator('#publish-drive:not([disabled])').waitFor()
+    }
+    await publish()
+    await visible('#drive-settings', 'Tudo enviado até')
+    await publish()
+    expect(google.folders.length === 1 && google.files.length === 1, google.files.length + ' arquivos')
+    const [sent] = google.files
+    expect(/^[0-9a-f-]{36}-000000-0000\d\d\.json$/.test(sent.name) && sent.parents[0] === 'pasta', sent.name)
+    const ids = (list) => JSON.stringify(list.map((event) => event.id).sort())
+    expect(ids(sent.content.events) === ids(await events()), 'faltou ou sobrou evento')
+    expect(!/(id|segredo|chave|token)-inventad/.test(JSON.stringify(sent)), 'há segredo no arquivo')
+  })
+  await check('falha do Drive não atrapalha o banco, e a novidade vai na próxima', async () => {
+    const before = (await events()).length
+    bank.transactions.push(transaction('t10', 'checking', 0, -8, 'DEBIT', 'Pastel'))
+    google.down = true
+    await sync()
+    await visible('.transaction', 'Pastel')
+    expect((await events()).length === before + 1, 'o banco não sincronizou')
+    await page.goto(BASE + '/settings')
+    await visible('#drive-problem', 'respondeu 500')
+    google.down = false
+    await sync()
+    expect(google.files.length === 2, google.files.length + ' arquivos')
+    const [first, second] = google.files.map((sent) => sent.content)
+    expect(second.after === first.through && second.events.length === 1, 'enviou mais do que a novidade')
+    await page.goto(BASE + '/settings')
+    await visible('#drive-settings', 'Tudo enviado até')
+    expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
+  })
+  await check('arquivo apagado do Drive volta sozinho na próxima sincronização', async () => {
+    const [lost] = google.files.splice(0, 1)
+    await sync()
+    expect(google.files.length === 2, google.files.length + ' arquivos')
+    expect(JSON.stringify(google.files[1].content) === JSON.stringify(lost.content), 'voltou diferente')
   })
   await check('resposta do Google que o app não pediu é recusada', async () => {
     google.answer = { state: 'forjado' }

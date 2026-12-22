@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { afterEach, mock, test } from 'node:test'
+import { DriveAccessRefused } from '../domain/ports.ts'
 import { createGoogleDrive } from './google-drive.ts'
 
+afterEach(() => mock.restoreAll())
 const drive = createGoogleDrive({
   clientId: 'cliente',
   redirectUri: 'http://localhost/drive',
@@ -29,4 +31,48 @@ test('só uma resposta completa e com a permissão marcada libera o acesso', () 
   assert.deepEqual(answer(complete), { state: 's', token: 't', lifetimeMs: 3_599_000 })
   for (const change of [{ scope: 'email' }, { access_token: '' }, { expires_in: 'x' }, { error: 'access_denied' }])
     assert.ok('refusal' in answer({ ...complete, ...change }), JSON.stringify(change))
+})
+
+test('a pasta existente é reaproveitada, e só se cria quando falta', async () => {
+  const methods: string[] = []
+  let files = [{ id: 'antiga' }]
+  mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    methods.push(init.method ?? 'GET')
+    return Response.json(init.method === 'POST' ? { id: 'nova' } : { files })
+  })
+  assert.equal(await drive.openFolder('t'), 'antiga')
+  files = []
+  assert.equal(await drive.openFolder('t'), 'nova')
+  assert.deepEqual(methods, ['GET', 'GET', 'POST'])
+})
+
+test('o arquivo vai inteiro, com acentos, na pasta do app', async () => {
+  let sent: RequestInit = {}
+  mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    sent = init
+    return Response.json({ id: 'f' })
+  })
+  await drive.createEventFile('t', 'pasta', 'a-000000-000001.json', '{"note":"pão"}')
+  const [, boundary] = (sent.headers as Record<string, string>)['Content-Type'].split('boundary=')
+  const [, metadata, content, end] = (sent.body as string).split('--' + boundary)
+  const json = (part: string) => JSON.parse(part.split('\r\n\r\n')[1])
+  assert.deepEqual(json(metadata).parents, ['pasta'])
+  assert.deepEqual(json(content), { note: 'pão' })
+  assert.equal(end, '--')
+})
+
+test('acesso recusado se distingue das outras falhas', async () => {
+  let status = 401
+  mock.method(globalThis, 'fetch', async () => Response.json({}, { status }))
+  await assert.rejects(drive.openFolder('t'), DriveAccessRefused)
+  status = 500
+  await assert.rejects(drive.openFolder('t'), (error) => !(error instanceof DriveAccessRefused))
+})
+
+test('a lista de arquivos percorre todas as páginas', async () => {
+  mock.method(globalThis, 'fetch', async (address: string) => {
+    const page = new URL(address).searchParams.get('pageToken')
+    return Response.json(page ? { files: [{ name: 'b' }] } : { files: [{ name: 'a' }], nextPageToken: '2' })
+  })
+  assert.deepEqual(await drive.listEventFiles('t'), ['a', 'b'])
 })

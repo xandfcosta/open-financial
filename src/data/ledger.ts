@@ -1,7 +1,18 @@
 import type { LedgerEvent } from '../domain/events.ts'
-import type { Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
+import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
 import { applyToAccount, applyToTransaction, type Transaction } from '../domain/projection.ts'
 import { database, readValue, writeValue } from './db.ts'
+
+/** Os números dos eventos criados neste aparelho, em ordem. Lê só as chaves, que são leves. */
+async function ownClocks() {
+  const device = await readValue<string>('device.id')
+  if (!device) return { clocks: [] }
+  // O ponto e vírgula vem logo depois dos dois-pontos: o intervalo pega só as chaves deste aparelho.
+  const keys = await (await database()).getAllKeys('events', IDBKeyRange.bound(device + ':', device + ';'))
+  // A chave é texto e ordenaria 10 antes de 9.
+  const clocks = keys.map((key) => Number(key.slice(device.length + 1))).sort((a, b) => a - b)
+  return { device, clocks }
+}
 
 export const ledger: Ledger = {
   async record(accountId, decide) {
@@ -57,9 +68,28 @@ export const ledger: Ledger = {
   },
 
   events: async () => (await database()).getAll('events'),
+
+  async ownHead() {
+    const { device, clocks } = await ownClocks()
+    const clock = clocks.at(-1)
+    return device && clock ? { device, clock } : undefined
+  },
+
+  async ownEvents({ after, through }, limit) {
+    const { device, clocks } = await ownClocks()
+    const wanted = clocks.filter((clock) => clock > after && clock <= through).slice(0, limit)
+    const { store } = (await database()).transaction('events')
+    const found = await Promise.all(wanted.map((clock) => store.get(device + ':' + clock)))
+    return found.filter((event) => event !== undefined)
+  },
 }
 
 export const syncReports: SyncReports = {
   last: () => readValue<SyncReport>('sync.last'),
   save: (report) => writeValue('sync.last', report),
+}
+
+export const driveReports: DriveReports = {
+  last: () => readValue<DriveReport>('drive.last'),
+  save: (report) => writeValue('drive.last', report),
 }
