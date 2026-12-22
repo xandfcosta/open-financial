@@ -14,13 +14,16 @@ O código do service worker tem três camadas:
 
 - **`app`**: rotas do Hono, casos de uso e HTML. Traduz requisição em comando ou
   leitura.
-- **`dominio`**: eventos, projeções e regras. TypeScript puro, sem Hono,
+- **`domain`**: eventos, projeções e regras. TypeScript puro, sem Hono,
   IndexedDB, `fetch` nem relógio do sistema. Declara as portas de que precisa.
 - **`data`**: implementa as portas com IndexedDB, Pluggy, Google Drive e Web
   Crypto.
 
-`app` e `data` dependem de `dominio`; `dominio` não depende de ninguém. `app`
+`app` e `data` dependem de `domain`; `domain` não depende de ninguém. `app`
 não importa `data`: quem liga os dois é a entrada do service worker.
+
+A direção é conferida pelo Biome, em `biome.json`: `pnpm check` falha quando uma
+camada importa o que não deve ou quando `domain` usa `fetch`, IndexedDB e afins.
 
 ## Consequências
 

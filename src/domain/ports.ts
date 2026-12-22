@@ -1,0 +1,39 @@
+import type { Fact, LedgerEvent } from './events.ts'
+import type { Account, Transaction } from './projection.ts'
+import type { AccountSnapshot, AccountState } from './reconcile.ts'
+
+export interface Ledger {
+  /** Lê a conta, decide e grava eventos e projeção numa transação só. Devolve quantos eventos gravou. */
+  record(accountId: string, decide: (current: AccountState) => Fact[]): Promise<number>
+  accounts(): Promise<Account[]>
+  recentTransactions(limit: number): Promise<Transaction[]>
+  monthTransactions(month: string, accountId?: string): Promise<Transaction[]>
+  events(): Promise<LedgerEvent[]>
+}
+
+export type BankCredential = { clientId: string; clientSecret: string; itemIds: string[] }
+export type Connection = {
+  institution: string
+  /** Falso quando o banco não terminou a última atualização. */
+  healthy: boolean
+  accounts: AsyncIterable<AccountSnapshot>
+}
+export interface Bank {
+  open(credential: BankCredential, connectionId: string): Promise<Connection>
+  /** Apaga o que guardou para não se autenticar a cada pedido. */
+  forgetSession(): Promise<void>
+}
+
+/** Guarda segredos cifrados neste aparelho. */
+export interface Secrets {
+  has(name: string): Promise<boolean>
+  read(name: string): Promise<string | undefined>
+  save(name: string, text: string): Promise<void>
+  forget(name: string): Promise<void>
+}
+
+export type SyncReport = { attemptedAt: number; finishedAt?: number; problems: string[] }
+export interface SyncReports {
+  last(): Promise<SyncReport | undefined>
+  save(report: SyncReport): Promise<void>
+}

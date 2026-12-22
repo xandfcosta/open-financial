@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-limits/
 .env*
+!.env.example
 *.local
-*.enc
+dist-e2e/

@@ -1,6 +1,6 @@
 # 0007 — Os dados locais ficam no IndexedDB
 
-- **Status:** Proposta — o protótipo confirma ou derruba
+- **Status:** Aceita
 - **Data:** 2026-12-22
 
 ## Contexto
@@ -19,6 +19,8 @@ A exportação oferece JSON, com todos os eventos, e CSV, com o estado atual.
 
 - O service worker acessa os dados diretamente, sem outro worker no meio.
 - Não há SQL: total e filtro saem de projeções e índices preparados.
+- Gravar muitos eventos de uma vez é lento, enquanto ler e projetar é rápido. A
+  carga inicial precisa ser em lotes, com progresso; o uso diário grava poucos.
 - O navegador pode apagar tudo. O app pede armazenamento persistente e avisa
   quando ele não é concedido.
 

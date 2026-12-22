@@ -1,0 +1,127 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["**", "!src/assets", "!**/*.md"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "asNeeded"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    },
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+  "linter": {
+    "rules": {
+      "suspicious": {
+        "noImportCycles": "error"
+      },
+      "style": {
+        "useTemplate": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/domain/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!./**"],
+                    "message": "O domínio não depende de ninguém: importe só de src/domain. Se precisa de algo de fora, declare uma porta em ports.ts (ADR 0004)."
+                  }
+                ]
+              }
+            },
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "O domínio é TypeScript puro: receba isso por uma porta em ports.ts (ADR 0004).",
+                  "indexedDB": "O domínio é TypeScript puro: receba isso por uma porta em ports.ts (ADR 0004).",
+                  "caches": "O domínio é TypeScript puro: receba isso por uma porta em ports.ts (ADR 0004).",
+                  "navigator": "O domínio é TypeScript puro: receba isso por uma porta em ports.ts (ADR 0004).",
+                  "crypto": "O domínio é TypeScript puro: receba isso por uma porta em ports.ts (ADR 0004).",
+                  "localStorage": "O domínio é TypeScript puro: receba isso por uma porta em ports.ts (ADR 0004).",
+                  "document": "O domínio é TypeScript puro: receba isso por uma porta em ports.ts (ADR 0004).",
+                  "location": "O domínio é TypeScript puro: receba isso por uma porta em ports.ts (ADR 0004)."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/app/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/data/**", "**/sw.ts", "idb"],
+                    "message": "app não importa data: use a porta de src/domain/ports.ts. Quem liga as duas é src/sw.ts (ADR 0004)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/data/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/app/**", "**/sw.ts", "hono", "hono/**", "@hono/**"],
+                    "message": "data não importa app nem Hono: só implementa as portas de src/domain (ADR 0004)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "off"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -6,8 +6,9 @@ pertencem ao dono. Não existe servidor nosso.
 O porquê de cada regra está em `adr/`. **Leia o ADR antes de contrariar a regra.**
 ADR em "Proposta" ainda não foi provado: não trate como fato.
 
-**Estado atual:** só existe o protótipo de limites. As camadas abaixo valem para o
-app, não para `prototipo/` ([0010](adr/0010-o-prototipo-testa-limites-antes-da-estrutura.md)).
+**Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
+transações. O Google Drive foi testado, mas ainda não entrou. O que já se mediu, e o
+que falta provar, está em [docs/medicoes.md](docs/medicoes.md).
 
 ## Arquitetura
 
@@ -17,11 +18,12 @@ em três camadas ([0004](adr/0004-o-hono-se-divide-em-app-dominio-e-data.md)):
 
 | Camada | Contém | Pode importar |
 |---|---|---|
-| `src/app` | rotas, casos de uso, HTML | `dominio` |
-| `src/dominio` | eventos, projeções, regras, portas | nada |
-| `src/data` | IndexedDB, Pluggy, Drive, cifra | `dominio` |
+| `src/app` | rotas, casos de uso, HTML | `domain` |
+| `src/domain` | eventos, projeções, regras, portas | nada |
+| `src/data` | IndexedDB, Pluggy, Drive, cifra | `domain` |
 
-A entrada do service worker liga `data` a `app`.
+A entrada do service worker liga `data` a `app`. O Biome barra importação na direção
+errada; não contorne a regra com `biome-ignore`.
 
 ## Regras
 
@@ -29,24 +31,47 @@ A entrada do service worker liga `data` a `app`.
 - Nada que importe vive só em variável global: ele morre a qualquer momento.
 - Tarefa longa grava cada etapa e retoma de onde parou.
 - Prefira HTML curto. SSE é para progresso.
+- O Datastar corta o `@get` quando a tela some e o refaz do zero quando ela volta. Se
+  isso atrapalhar, use `openWhenHidden: true`.
+- O Datastar repete requisição interrompida. Todo comando que grava traz o próprio
+  ID ([0011](adr/0011-todo-comando-traz-o-proprio-id.md)).
 
 **Eventos** ([0005](adr/0005-o-estado-se-projeta-de-eventos-imutaveis.md))
 - Evento gravado não muda nem some. Formato novo é versão nova, e a antiga
   continua sendo lida.
 - Evento e projeção são gravados na mesma transação do IndexedDB.
 - Projeção é função pura: sem relógio, sorteio ou rede.
-- O nome diz o que aconteceu: `CategoriaDefinida`, não `DefinirCategoria`.
+- O tipo diz o que aconteceu, no particípio: `CategorySet`, não `SetCategory`.
 
 **Dinheiro e datas**
 - Dinheiro é inteiro em centavos, com a moeda junto. Nunca some ponto flutuante.
-- A data de uma transação é o dia informado pelo banco. Não a converta de fuso sem
-  necessidade.
+- O Pluggy manda a data em UTC, e a meia-noite de Brasília chega como 03:00. O dia da
+  transação é calculado em `America/Sao_Paulo`, nunca cortando o texto da data.
+  Falta conferir com bancos reais se algum manda 00:00 UTC, que cairia no dia
+  anterior.
 
 **Pluggy**
 - O ID do Pluggy não é permanente
   ([0009](adr/0009-a-identidade-da-transacao-e-previsivel.md)).
+- Lista longa usa os endpoints `/v2`, com cursor. O `/transactions` por página está
+  sendo removido.
+- O campo `type` diz se o dinheiro entrou (`CREDIT`) ou saiu (`DEBIT`). O sinal do
+  valor não serve: no cartão ele vem invertido. Normalize na entrada.
+- Transação só é dada como removida quando o banco terminou de atualizar e ela está
+  dentro do período que ele mostrou.
 - Reaproveite a API key enquanto valer e respeite o `429`.
 - Falha de sincronização nunca apaga dado local.
+
+**Google Drive** ([0006](adr/0006-o-drive-transporta-eventos-em-arquivos-imutaveis.md))
+- Só a permissão `drive.file`. Arquivo de eventos nunca é alterado nem apagado.
+
+**Visual** ([0013](adr/0013-o-visual-usa-tailwind.md))
+- `src/assets` vai como está para a raiz do site. O `datastar.js` ali é o pacote
+  oficial v1.0.5, copiado do repositório porque o do npm é um beta antigo.
+- Tailwind, com as cores do tema em `src/app/styles.css`. Nome de classe aparece
+  inteiro no código.
+- `style="…"` no HTML é barrado pela CSP. Isso inclui o `display:none` que o
+  `data-show` costuma pedir.
 
 **Segurança** ([0008](adr/0008-segredos-cifrados-e-credencial-so-no-aparelho.md))
 - Credencial, token, senha ou dado bancário real não entra em log, URL, teste,
@@ -56,9 +81,33 @@ A entrada do service worker liga `data` a `app`.
 - Texto vindo do banco é entrada não confiável: sempre escapado, nunca dentro de
   uma expressão do Datastar.
 
+## Idioma
+
+**Identificador em inglês, texto que uma pessoa lê em português**
+([0012](adr/0012-identificador-em-ingles-texto-em-portugues.md)).
+
+- **Inglês:** variável, função, tipo, campo, arquivo, tipo de evento, chave gravada,
+  rota, id, classe CSS e sinal do Datastar, este em `snake_case`.
+- **Português:** tela, mensagem de erro, comentário, descrição de teste,
+  documentação e commit.
+
+## Comandos
+
+```sh
+pnpm dev         # gera e abre em http://localhost:4173
+pnpm check       # Biome (estilo, erros e direção das camadas) e tipos
+pnpm fix         # corrige o que o Biome sabe corrigir
+pnpm test        # domínio e Pluggy
+pnpm e2e         # Chromium real contra um Pluggy de mentira
+pnpm verify      # tudo acima, sem o fix
+```
+
+O `pnpm install` liga o hook que corrige com o Biome os arquivos de cada commit.
+
 ## Trabalho
 
-- Domínio, eventos e rotas em português; termo técnico consagrado fica como é.
+- **Rode `pnpm verify` antes de qualquer merge na `main`.** Falhou, não mergeia.
+  O GitHub roda o mesmo comando em cada pull request.
 - Regra de domínio nasce com teste. Projeção também é testada com eventos
   repetidos e fora de ordem.
 - Mudança em service worker, offline ou cifra se prova no navegador, não só em
