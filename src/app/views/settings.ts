@@ -1,10 +1,13 @@
 import { html } from 'hono/html'
+import type { DriveStatus } from '../drive.ts'
+import { driveSettings } from './drive.ts'
 import { mainClass } from './layout.ts'
 
 export type SettingsData = {
   hasCredential: boolean
   persistent: boolean
   hasDevCredential: boolean
+  drive?: DriveStatus
   message?: string
 }
 
@@ -24,13 +27,20 @@ ${hasCredential ? html`<button type="button" id="disconnect" class="button-quiet
 </form>`
 
 export function settings(data: SettingsData) {
-  const { persistent } = data
+  const { persistent, drive } = data
   const block = 'mt-8 space-y-3 rounded-xl border border-line bg-panel p-4'
   return html`<main id="settings" class="${mainClass}">
 <h1 class="text-2xl font-semibold tracking-tight">Ajustes</h1>
 <section class="${block}"><h2 class="font-semibold">Acesso ao Pluggy</h2>
 ${credentialForm(data)}
 </section>
+${
+  drive
+    ? html`<section class="${block}"><h2 class="font-semibold">Google Drive</h2>
+${driveSettings(drive)}
+</section>`
+    : ''
+}
 <section class="${block}"><h2 class="font-semibold">Seus dados</h2>
 <p class="text-sm text-muted">O arquivo traz o histórico completo em JSON, sem as credenciais.</p>
 <a id="export" class="button-quiet" href="/export">Exportar tudo</a>

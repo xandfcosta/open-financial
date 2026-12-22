@@ -1,4 +1,4 @@
-// Usa o app num Chromium real, contra um Pluggy de mentira. Uso: pnpm e2e [pasta para capturas]
+// Usa o app num Chromium real, contra um Pluggy e um Google de mentira. Uso: pnpm e2e [pasta para capturas]
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -72,6 +72,28 @@ const pluggy = createServer((req, res) => {
   send(200, { results: all.slice(index, index + 1), next: index + 1 < all.length ? '?after=' + (index + 1) : null })
 })
 await new Promise((resolve) => pluggy.listen(4198, '127.0.0.1', resolve))
+const google = { answer: {}, lastLogin: undefined }
+const googleServer = createServer((req, res) => {
+  const url = new URL(req.url, 'http://x')
+  if (url.pathname === '/login') {
+    google.lastLogin = url.searchParams
+    const answer = new URLSearchParams({
+      state: url.searchParams.get('state'),
+      access_token: 'token-inventado',
+      expires_in: '3599',
+      scope: url.searchParams.get('scope'),
+      ...google.answer,
+    })
+    return res.writeHead(302, { Location: url.searchParams.get('redirect_uri') + '#' + answer }).end()
+  }
+  res.writeHead(200, {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'authorization',
+  })
+  res.end(JSON.stringify({ user: { emailAddress: 'pessoa@example.com' } }))
+})
+await new Promise((resolve) => googleServer.listen(4197, '127.0.0.1', resolve))
 const app = await serve(4199, 'dist-e2e', {
   PLUGGY_CLIENT_ID: 'id-inventado',
   PLUGGY_CLIENT_SECRET: 'segredo-inventado',
@@ -237,6 +259,56 @@ try {
     expect(!(await other.evaluate(() => window.sameDocument)), 'não recarregou')
     await other.close()
   })
+  await check('conectar o Drive volta aos Ajustes, sem o acesso no endereço', async () => {
+    google.answer = { expires_in: '30' }
+    await page.goto(BASE + '/settings')
+    await page.click('#connect-drive')
+    await visible('#drive-settings', 'pessoa@example.com')
+    expect(page.url() === BASE + '/settings', page.url())
+    expect(!google.lastLogin.has('prompt'), 'conectar não deveria ser silencioso')
+  })
+  await check('acesso vencido se renova sem tela, na mesma conta', async () => {
+    await page.click('#renew-drive')
+    await visible('#drive-settings', 'pessoa@example.com')
+    expect(google.lastLogin.get('prompt') === 'none', 'a renovação mostraria uma tela')
+    expect(google.lastLogin.get('login_hint') === 'pessoa@example.com', 'a conta não foi indicada')
+  })
+  await check('renovação recusada pede um toque', async () => {
+    google.answer = { error: 'interaction_required' }
+    await page.click('#renew-drive')
+    await visible('#drive-message', 'confirme a conta')
+    google.answer = {}
+    await page.click('#drive-retry .button')
+    await visible('#disconnect-drive', 'Desconectar')
+    expect((await page.locator('#renew-drive').count()) === 0, 'o acesso novo já nasceu vencido')
+  })
+  await check('resposta do Google que o app não pediu é recusada', async () => {
+    google.answer = { state: 'forjado' }
+    await page.goto(BASE + '/drive/connect')
+    await visible('#drive-message', 'não corresponde')
+  })
+  await check('segredos do Drive ficam cifrados, e desconectar os apaga', async () => {
+    const read = () =>
+      page.evaluate(async () => {
+        const db = await new Promise((resolve) => {
+          const r = indexedDB.open('open-financial')
+          r.onsuccess = () => resolve(r.result)
+        })
+        const store = db.transaction('values').objectStore('values')
+        const get = (method) => new Promise((resolve) => (store[method]().onsuccess = (e) => resolve(e.target.result)))
+        const [keys, values] = await Promise.all([get('getAllKeys'), get('getAll')])
+        db.close()
+        const text = values.map((v) => (v?.data ? new TextDecoder().decode(v.data) : (JSON.stringify(v) ?? '')))
+        return { keys: keys.filter((key) => key.startsWith('secrets.drive')), text: text.join() }
+      })
+    const before = await read()
+    expect(before.keys.length === 2, before.keys.join())
+    expect(!/token-inventado|pessoa@example/.test(before.text), 'há segredo do Drive legível')
+    await page.goto(BASE + '/settings')
+    await page.click('#disconnect-drive')
+    await visible('#connect-drive', 'Conectar')
+    expect((await read()).keys.length === 0, 'sobrou segredo do Drive')
+  })
   await check('desconectar apaga o acesso e mantém os dados', async () => {
     await page.goto(BASE + '/settings')
     await page.click('#disconnect')
@@ -310,7 +382,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 })
   }
   await check('nenhum erro inesperado no console', async () => {
-    const unexpected = problems.filter((text) => !/status of (404|500)/.test(text))
+    const unexpected = problems.filter((text) => !/status of (400|404|500)/.test(text))
     expect(!unexpected.length, [...new Set(unexpected)].join(' || '))
   })
   // Fica por último: derruba a hospedagem, o Pluggy e a rede.
@@ -334,6 +406,7 @@ try {
   await context?.close().catch(() => {})
   app.close()
   pluggy.close()
+  googleServer.close()
   await rm(profile, { recursive: true, force: true })
 }
 console.log(failures ? failures + ' falharam' : 'tudo passou')

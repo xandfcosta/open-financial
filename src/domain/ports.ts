@@ -32,6 +32,15 @@ export interface Secrets {
   forget(name: string): Promise<void>
 }
 
+/** Resposta do login no Drive. `state` diz a qual pedido ela responde. */
+export type DriveLogin = { state: string | null } & ({ token: string; lifetimeMs: number } | { refusal: string })
+export interface Drive {
+  /** Endereço da tela de login. `silent` pede para renovar sem mostrar nada. */
+  loginUrl(request: { state: string; silent: boolean; account?: string }): string
+  readLogin(answer: string): DriveLogin
+  accountEmail(token: string): Promise<string | undefined>
+}
+
 export type SyncReport = { attemptedAt: number; finishedAt?: number; problems: string[] }
 export interface SyncReports {
   last(): Promise<SyncReport | undefined>

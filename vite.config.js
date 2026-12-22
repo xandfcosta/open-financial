@@ -11,7 +11,13 @@ export default defineConfig({
     target: 'es2022',
     modulePreload: false,
     rollupOptions: {
-      input: { index: 'index.html', sw: 'src/sw.ts', client: 'src/client.ts', styles: 'src/app/styles.css' },
+      input: {
+        index: 'index.html',
+        sw: 'src/sw.ts',
+        client: 'src/client.ts',
+        'drive-callback': 'src/drive-callback.ts',
+        styles: 'src/app/styles.css',
+      },
       output: {
         // O service worker precisa sair na raiz, com nome fixo, para controlar o site inteiro.
         entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name].js'),
