@@ -10,7 +10,7 @@ conhecido. Estruturar o app antes de prová-la arrisca refazer tudo.
 
 ## Decisão
 
-O primeiro código é um protótipo descartável em `prototipo/`. Ele mede limites e
+O primeiro código é um protótipo descartável em `prototype/`. Ele mede limites e
 não segue as camadas do [0004](0004-o-hono-se-divide-em-app-dominio-e-data.md).
 
 Cada ADR em "Proposta" só vira "Aceita" depois que o protótipo provar o que ela

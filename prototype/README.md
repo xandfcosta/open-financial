@@ -6,9 +6,9 @@ worker. O motivo está no
 
 ```sh
 pnpm install
-pnpm testes                # convergência dos eventos
-pnpm limites               # bateria no Chromium do sistema
-pnpm limites --demorado    # inclui SSE longo; leva vários minutos
+pnpm test                  # convergência dos eventos
+pnpm limits                # bateria no Chromium do sistema
+pnpm limits --slow         # inclui SSE longo; leva vários minutos
 pnpm manual                # abre em http://localhost:4173
 ```
 
@@ -35,13 +35,13 @@ Chromium 155 de desktop, sem interface, em Linux.
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
 | Armazenamento persistente | não concedido neste ambiente |
 
-Tempo por volume, na ordem de grandeza de duas execuções:
+Tempo por volume, na faixa das execuções feitas:
 
 | Eventos | Gravar tudo | Ler | Projetar | Cifrado |
 |---|---|---|---|---|
-| 10 mil | menos de 1 s | 0,1 a 0,2 s | menos de 0,1 s | 156 KB |
-| 50 mil | 4 a 5 s | 0,6 a 0,9 s | 0,1 s | 775 KB |
-| 100 mil | 13 a 17 s | 1,7 a 2,7 s | 0,2 s | 1,5 MB |
+| 10 mil | menos de 1 s | até 0,2 s | menos de 0,1 s | 156 KB |
+| 50 mil | 3 a 7 s | 0,3 a 0,9 s | 0,1 s | 775 KB |
+| 100 mil | 6 a 17 s | 0,6 a 2,7 s | 0,2 s | 1,5 MB |
 
 Os eventos são inventados e repetitivos, então dados reais devem comprimir menos.
 

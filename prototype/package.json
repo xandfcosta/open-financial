@@ -1,14 +1,14 @@
 {
-  "name": "open-financial-prototipo",
+  "name": "open-financial-prototype",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "servir": "node servir.mjs",
-    "manual": "vite build && node servir.mjs",
-    "tipos": "tsc --noEmit",
-    "testes": "node --test src/",
-    "limites": "vite build && node limites.mjs"
+    "serve": "node serve.mjs",
+    "manual": "vite build && node serve.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/",
+    "limits": "vite build --outDir dist-limits && node limits.mjs"
   },
   "dependencies": {
     "@hono/service-worker": "^1.0.1",

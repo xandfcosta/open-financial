@@ -7,7 +7,7 @@ O porquê de cada regra está em `adr/`. **Leia o ADR antes de contrariar a regr
 ADR em "Proposta" ainda não foi provado: não trate como fato.
 
 **Estado atual:** só existe o protótipo de limites. As camadas abaixo valem para o
-app, não para `prototipo/` ([0010](adr/0010-o-prototipo-testa-limites-antes-da-estrutura.md)).
+app, não para `prototype/` ([0010](adr/0010-o-prototipo-testa-limites-antes-da-estrutura.md)).
 
 ## Arquitetura
 
@@ -17,9 +17,9 @@ em três camadas ([0004](adr/0004-o-hono-se-divide-em-app-dominio-e-data.md)):
 
 | Camada | Contém | Pode importar |
 |---|---|---|
-| `src/app` | rotas, casos de uso, HTML | `dominio` |
-| `src/dominio` | eventos, projeções, regras, portas | nada |
-| `src/data` | IndexedDB, Pluggy, Drive, cifra | `dominio` |
+| `src/app` | rotas, casos de uso, HTML | `domain` |
+| `src/domain` | eventos, projeções, regras, portas | nada |
+| `src/data` | IndexedDB, Pluggy, Drive, cifra | `domain` |
 
 A entrada do service worker liga `data` a `app`.
 
@@ -37,7 +37,7 @@ A entrada do service worker liga `data` a `app`.
   continua sendo lida.
 - Evento e projeção são gravados na mesma transação do IndexedDB.
 - Projeção é função pura: sem relógio, sorteio ou rede.
-- O nome diz o que aconteceu: `CategoriaDefinida`, não `DefinirCategoria`.
+- O tipo diz o que aconteceu, no particípio: `CategorySet`, não `SetCategory`.
 
 **Dinheiro e datas**
 - Dinheiro é inteiro em centavos, com a moeda junto. Nunca some ponto flutuante.
@@ -64,9 +64,18 @@ A entrada do service worker liga `data` a `app`.
 - Texto vindo do banco é entrada não confiável: sempre escapado, nunca dentro de
   uma expressão do Datastar.
 
+## Idioma
+
+**Identificador em inglês, texto que uma pessoa lê em português**
+([0012](adr/0012-identificador-em-ingles-texto-em-portugues.md)).
+
+- **Inglês:** variável, função, tipo, campo, arquivo, tipo de evento, chave gravada,
+  rota, id, classe CSS e sinal do Datastar, este em `snake_case`.
+- **Português:** tela, mensagem de erro, comentário, descrição de teste,
+  documentação e commit.
+
 ## Trabalho
 
-- Domínio, eventos e rotas em português; termo técnico consagrado fica como é.
 - Regra de domínio nasce com teste. Projeção também é testada com eventos
   repetidos e fora de ordem.
 - Mudança em service worker, offline ou cifra se prova no navegador, não só em
