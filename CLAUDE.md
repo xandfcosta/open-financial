@@ -7,9 +7,9 @@ O porquê de cada regra está em `adr/`. **Leia o ADR antes de contrariar a regr
 ADR em "Proposta" ainda não foi provado: não trate como fato.
 
 **Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
-transações. O app também envia os eventos ao Google Drive, mas ainda não recebe os de
-outros aparelhos. O que já se mediu, e o
-que falta provar, está em [docs/medicoes.md](docs/medicoes.md).
+transações. Os aparelhos trocam eventos pelo Google Drive quando o acesso está no
+prazo; renovar sozinho ao abrir ainda não existe. O que já se mediu, e o que falta
+provar, está em [docs/medicoes.md](docs/medicoes.md).
 
 ## Arquitetura
 
@@ -65,6 +65,7 @@ errada; não contorne a regra com `biome-ignore`.
 
 **Google Drive** ([0006](adr/0006-o-drive-transporta-eventos-em-arquivos-imutaveis.md))
 - Só a permissão `drive.file`. Arquivo de eventos nunca é alterado nem apagado.
+- Evento recebido pode ser anterior aos daqui: refaça a projeção, não aplique por cima.
 
 **Visual** ([0013](adr/0013-o-visual-usa-tailwind.md))
 - `src/assets` vai como está para a raiz do site. O `datastar.js` ali é o pacote

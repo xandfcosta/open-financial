@@ -3,20 +3,22 @@ import { test } from 'node:test'
 import type { Span } from '../domain/event-file.ts'
 import type { LedgerEvent } from '../domain/events.ts'
 import { DriveAccessRefused, type DriveReport } from '../domain/ports.ts'
-import { type PublishDeps, publishEvents } from './publish.ts'
+import type { ExchangeDeps } from './drive.ts'
+import { publishEvents } from './publish.ts'
 
 function setup(total: number) {
-  const make = (clock: number): LedgerEvent => ({
+  const make = (clock: number, device = 'phone'): LedgerEvent => ({
     type: 'BalanceRecorded',
     accountId: 'a1',
     day: '2026-12-01',
     cents: clock,
-    id: 'phone:' + clock,
-    device: 'phone',
+    id: device + ':' + clock,
+    device,
     clock,
     version: 1,
   })
   const events = Array.from({ length: total }, (_, i) => make(i + 1))
+  const received = new Map<string, Span[]>()
   const state = {
     access: JSON.stringify({ token: 't', expiresAt: 100 }),
     report: undefined as DriveReport | undefined,
@@ -26,9 +28,11 @@ function setup(total: number) {
   const deps = {
     now: () => 50,
     ledger: {
-      ownHead: async () => (events.length ? { device: 'phone', clock: events.length } : undefined),
-      ownEvents: async ({ after, through }: Span, limit: number) =>
-        events.filter(({ clock }) => clock > after && clock <= through).slice(0, limit),
+      heldSpans: async () => new Map([...received, ['phone', [{ after: 0, through: events.length }]]]),
+      eventsOf: async (device: string, { after, through }: Span, limit: number) => {
+        const held = device === 'phone' ? events : [make(3, device), make(7, device)]
+        return held.filter(({ clock }) => clock > after && clock <= through).slice(0, limit)
+      },
     },
     secrets: {
       read: async () => state.access,
@@ -39,24 +43,25 @@ function setup(total: number) {
     driveReports: {
       last: async () => state.report,
       save: async (report: DriveReport) => {
-        state.report = report
+        // Como o IndexedDB, guarda uma cópia; aqui, sem os campos vazios.
+        state.report = JSON.parse(JSON.stringify(report))
       },
     },
     drive: {
       openFolder: async () => 'pasta',
-      listEventFiles: async () => state.files.map((file) => file.name),
+      listEventFiles: async () => state.files.map(({ name }) => ({ id: name, name })),
       createEventFile: async (_token: string, _folderId: string, name: string, json: string) => {
         if (state.failure) throw state.failure
         state.files.push({ name, clocks: JSON.parse(json).events.map((event: LedgerEvent) => event.clock) })
       },
     },
-  } as unknown as PublishDeps
+  } as unknown as ExchangeDeps
   const publish = async () => {
     for await (const _ of publishEvents(deps));
   }
   const grow = () => events.push(make(events.length + 1))
   const names = () => state.files.map((file) => file.name)
-  return { state, publish, grow, names }
+  return { state, publish, grow, names, received }
 }
 
 test('cada envio leva só o que falta, em arquivos de tamanho limitado', async () => {
@@ -88,6 +93,17 @@ test('arquivos de outro aparelho não contam como deste', async () => {
   state.files.push({ name: 'desktop-000000-000009.json', clocks: [] })
   await publish()
   assert.deepEqual(names(), ['desktop-000000-000009.json', 'phone-000000-000001.json'])
+})
+
+test('arquivo perdido de outro aparelho é refeito, só no trecho que este tem por inteiro', async () => {
+  const { state, publish, names, received } = setup(1)
+  received.set('desktop', [{ after: 0, through: 7 }])
+  state.files.push({ name: 'phone-000000-000001.json', clocks: [1] })
+  state.files.push({ name: 'desktop-000005-000007.json', clocks: [7] })
+  state.files.push({ name: 'desktop-000009-000012.json', clocks: [12] })
+  await publish()
+  assert.equal(names().length, 4)
+  assert.deepEqual(state.files[3], { name: 'desktop-000000-000005.json', clocks: [3] })
 })
 
 test('falha é avisada sem esquecer o último envio, e a tentativa seguinte resolve', async () => {

@@ -1,17 +1,20 @@
+import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { LedgerEvent } from '../domain/events.ts'
 import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
-import { applyToAccount, applyToTransaction, type Transaction } from '../domain/projection.ts'
+import { applyToAccount, applyToTransaction, project, type Transaction } from '../domain/projection.ts'
 import { database, readValue, writeValue } from './db.ts'
 
-/** Os números dos eventos criados neste aparelho, em ordem. Lê só as chaves, que são leves. */
-async function ownClocks() {
-  const device = await readValue<string>('device.id')
-  if (!device) return { clocks: [] }
-  // O ponto e vírgula vem logo depois dos dois-pontos: o intervalo pega só as chaves deste aparelho.
+// O que já chegou dos outros. Os números de um aparelho saltam quando ele recebe eventos, então
+// um salto entre eventos guardados não diz se falta algo: só o trecho do arquivo diz.
+const RECEIVED = 'drive.received'
+type ReceivedSpans = Record<string, Span[]>
+
+/** Os números dos eventos que o aparelho criou, em ordem. Lê só as chaves, que são leves. */
+async function clocksOf(device: string) {
+  // O ponto e vírgula vem logo depois dos dois-pontos: o intervalo pega só as chaves do aparelho.
   const keys = await (await database()).getAllKeys('events', IDBKeyRange.bound(device + ':', device + ';'))
   // A chave é texto e ordenaria 10 antes de 9.
-  const clocks = keys.map((key) => Number(key.slice(device.length + 1))).sort((a, b) => a - b)
-  return { device, clocks }
+  return keys.map((key) => Number(key.slice(device.length + 1))).sort((a, b) => a - b)
 }
 
 export const ledger: Ledger = {
@@ -69,18 +72,57 @@ export const ledger: Ledger = {
 
   events: async () => (await database()).getAll('events'),
 
-  async ownHead() {
-    const { device, clocks } = await ownClocks()
-    const clock = clocks.at(-1)
-    return device && clock ? { device, clock } : undefined
+  async heldSpans() {
+    const held = new Map(Object.entries((await readValue<ReceivedSpans>(RECEIVED)) ?? {}))
+    const device = await readValue<string>('device.id')
+    const through = device && (await clocksOf(device)).at(-1)
+    if (device && through) held.set(device, [{ after: 0, through }])
+    return held
   },
 
-  async ownEvents({ after, through }, limit) {
-    const { device, clocks } = await ownClocks()
-    const wanted = clocks.filter((clock) => clock > after && clock <= through).slice(0, limit)
+  async eventsOf(device, { after, through }, limit) {
+    const wanted = (await clocksOf(device)).filter((clock) => clock > after && clock <= through).slice(0, limit)
     const { store } = (await database()).transaction('events')
     const found = await Promise.all(wanted.map((clock) => store.get(device + ':' + clock)))
     return found.filter((event) => event !== undefined)
+  },
+
+  async receive(files) {
+    // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
+    const tx = (await database()).transaction(['values', 'events', 'accounts', 'transactions'], 'readwrite')
+    const values = tx.objectStore('values')
+    const events = tx.objectStore('events')
+    const history = new Map((await events.getAll()).map((event) => [event.id, event]))
+    const received = ((await values.get(RECEIVED)) as ReceivedSpans | undefined) ?? {}
+    let clock = ((await values.get('clock')) as number | undefined) ?? 0
+
+    const fresh: LedgerEvent[] = []
+    for (const { device, span, events: incoming } of files) {
+      received[device] = joinSpans([...(received[device] ?? []), span])
+      for (const event of incoming) {
+        if (history.has(event.id)) continue
+        history.set(event.id, event)
+        fresh.push(event)
+        events.add(event)
+        // O próximo evento daqui vem depois de tudo o que este aparelho já viu.
+        clock = Math.max(clock, event.clock)
+      }
+    }
+    if (fresh.length) {
+      // Um evento recebido pode ser anterior aos daqui, então não basta aplicá-lo por cima.
+      const { accounts, transactions } = project(history.values())
+      for (const id of new Set(fresh.map((event) => event.accountId))) {
+        const account = accounts.get(id)
+        if (account) tx.objectStore('accounts').put(account)
+      }
+      for (const id of new Set(fresh.flatMap((event) => ('transactionId' in event ? [event.transactionId] : [])))) {
+        const transaction = transactions.get(id)
+        if (transaction) tx.objectStore('transactions').put(transaction)
+      }
+      values.put(clock, 'clock')
+    }
+    values.put(received, RECEIVED)
+    await tx.done
   },
 }
 

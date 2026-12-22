@@ -12,13 +12,23 @@ podem se sobrescrever. Event sourcing sozinho não muda isso.
 ## Decisão
 
 Cada aparelho publica seus eventos novos em arquivos JSON próprios, nunca
-alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-aparelho.md)). Nenhum aparelho escreve em arquivo de outro.
+alterados e sem cifra nossa ([0008](0008-segredos-cifrados-e-credencial-so-no-aparelho.md)). Nenhum aparelho altera arquivo
+de outro; só recria o que sumiu.
 
 - O nome diz o aparelho e o trecho do histórico que o arquivo cobre:
   `aparelho-000100-000103.json` traz tudo depois do evento 100 até o 103. Cada arquivo
   começa onde o anterior termina, então um salto nos nomes é um arquivo que falta.
 - Para enviar, o aparelho compara os nomes com o próprio histórico e cria só o que
   falta. Novidade, arquivo apagado, pasta apagada e conta trocada são o mesmo caso.
+- Cada aparelho anota os trechos que já recebeu dos outros e baixa só os arquivos com
+  trechos que não tem. Olhar os eventos guardados não basta: os números saltam
+  ([0005](0005-o-estado-se-projeta-de-eventos-imutaveis.md)), e um salto não diz se falta algo.
+- Quem tem um trecho por inteiro recria o arquivo dele que sumiu, mesmo que seja de
+  outro aparelho. Um buraco não impede de usar os outros arquivos.
+- Ao sincronizar, a ordem é receber do Drive, ler o banco e enviar. Assim, o que outro
+  aparelho já leu do banco não vira evento de novo.
+- Arquivo recebido é conferido por inteiro antes de entrar. Um evento errado, ou de uma
+  versão que o app não conhece, recusa o arquivo todo, com aviso.
 - O Drive aceita nomes repetidos, então a repetição se resolve pelo ID do evento,
   não pelo nome do arquivo.
 - O app acha seus arquivos por uma marca nos metadados, não pela pasta: dois

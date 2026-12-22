@@ -6,6 +6,7 @@ import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredenti
 import type { Deps } from './deps.ts'
 import { disconnectDrive, driveStatus, finishLogin, startLogin } from './drive.ts'
 import { publishEvents } from './publish.ts'
+import { receiveEvents } from './receive.ts'
 import { type Fragment, streamFragments, withLock } from './stream.ts'
 import { syncAll } from './sync.ts'
 import { driveCallback, driveSettings } from './views/drive.ts'
@@ -42,6 +43,7 @@ export function createApp(deps: Deps) {
     const syncOnOpen = now() - (report?.attemptedAt ?? 0) > SYNC_EVERY_MS
     return overview({ accounts, recent, report, hasCredential: connected, syncOnOpen })
   }
+  const receive = (from: Drive) => withLock('drive', receiveEvents({ ...deps, drive: from }))
   const publish = (to: Drive) => withLock('drive', publishEvents({ ...deps, drive: to }))
   const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
   async function renderSettings(message?: string) {
@@ -73,6 +75,8 @@ export function createApp(deps: Deps) {
   app.post('/sync', () =>
     streamFragments(
       (async function* () {
+        // Primeiro o Drive: o que outro aparelho já leu do banco não vira evento de novo aqui.
+        if (drive) for await (const text of receive(drive)) yield syncProgress(text)
         for await (const text of withLock('sync', syncAll(deps))) yield syncProgress(text)
         if (drive) for await (const text of publish(drive)) yield syncProgress(text)
         yield renderOverview()
@@ -113,7 +117,8 @@ export function createApp(deps: Deps) {
       await disconnectDrive(secrets, driveReports)
       return c.html(await renderDrive())
     })
-    app.post('/drive/publish', async (c) => {
+    app.post('/drive/sync', async (c) => {
+      for await (const _ of receive(drive));
       for await (const _ of publish(drive));
       return c.html(await renderDrive())
     })
