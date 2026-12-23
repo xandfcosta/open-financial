@@ -75,7 +75,7 @@ ${
 }
 </section>
 ${syncActions(data)}
-<div class="mt-4 grid items-start gap-4 lg:grid-cols-2">${accountGroup('Contas', bank)}
+<div class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">${accountGroup('Contas', bank)}
 ${accountGroup('Cartões', cards)}</div>
 ${recentSection(data.recent, accounts, data.tags)}
 </main>`

@@ -36,7 +36,7 @@ const bank = {
     {
       id: 'checking',
       type: 'BANK',
-      name: 'Conta corrente',
+      name: 'Conta corrente inventada com um nome comprido como os que os bancos mandam',
       balance: 4321.09,
       currencyCode: 'BRL',
       updatedAt: daysAgo(0),
