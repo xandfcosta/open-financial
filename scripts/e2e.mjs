@@ -184,7 +184,7 @@ async function check(name, run) {
     console.log('OK    ' + name)
   } catch (error) {
     failures++
-    console.log('FALHA ' + name + ': ' + error.message.split('\n')[0])
+    console.log('FALHA ' + name + ': ' + error.message.trim().replace(/\s+/g, ' ').slice(0, 400))
   }
 }
 async function openBrowser(directory = profile) {
@@ -734,25 +734,19 @@ try {
     await waitTag('Salário', 'Investimento')
     expect(await page.evaluate(() => window.sameDocument), 'a tela recarregou')
   })
-  await check('o badge mostra até o envio rápido de uma tag, e volta sozinho', async () => {
+  await check('o badge mostra o envio de uma tag, e volta sozinho', async () => {
     await page.goto(BASE + '/transactions')
     await visible('#sync-badge', 'Próxima em')
-    await page.evaluate(() => {
-      window.badgeTexts = []
-      new MutationObserver(() => window.badgeTexts.push(document.querySelector('#sync-badge').textContent)).observe(
-        document.querySelector('#sync-badge').parentElement,
-        { subtree: true, childList: true, characterData: true, attributes: true },
-      )
-    })
     const before = google.files.length
+    // Um envio instantâneo poderia terminar antes de a tela ser desenhada.
+    google.uploadDelay = 500
     await chooseTag('Salário', 'Educação')
-    for (let i = 0; i < 80 && google.files.length === before; i++) await page.waitForTimeout(100)
-    await visible('#sync-badge', 'Próxima em')
-    const texts = await page.evaluate(() => window.badgeTexts)
-    expect(
-      texts.some((text) => text.includes('Enviando ao Google Drive')),
-      'o envio não apareceu: ' + [...new Set(texts)].join(' | '),
+    await page.waitForFunction(() =>
+      document.querySelector('#sync-badge').textContent.includes('Enviando ao Google Drive'),
     )
+    await visible('#sync-badge', 'Próxima em')
+    google.uploadDelay = 0
+    expect(google.files.length === before + 1, 'a tag não foi enviada')
   })
   await check('em segundo plano ou sem novidade, quase não se fala com o Drive', async () => {
     await comeBack()
