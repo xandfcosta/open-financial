@@ -23,6 +23,9 @@ export type Fact =
   | { type: 'BalanceRecorded'; accountId: string; day: string; cents: number }
   | ({ type: 'TransactionImported' } & TransactionDetails)
   | { type: 'TransactionRemoved'; transactionId: string; accountId: string }
+  | { type: 'TagCreated'; tagId: string; name: string }
+  /** `tagId` nulo tira a tag. */
+  | { type: 'TagSet'; transactionId: string; accountId: string; tagId: string | null }
 
 export type LedgerEvent = Fact & { id: string; device: string; clock: number; version: 1 }
 

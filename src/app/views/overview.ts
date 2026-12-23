@@ -1,6 +1,7 @@
 import { html } from 'hono/html'
 import type { DriveReport, SyncReport } from '../../domain/ports.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
+import type { Tag } from '../../domain/tags.ts'
 import type { ConnectedDrive } from '../drive.ts'
 import { instantLabel, money } from '../format.ts'
 import { driveOverview } from './drive.ts'
@@ -10,6 +11,7 @@ import { transactionList } from './transaction-list.ts'
 export type OverviewData = {
   accounts: Account[]
   recent: Transaction[]
+  tags: Tag[]
   report?: SyncReport
   hasCredential: boolean
   /** Ausente quando este aparelho não está conectado ao Drive. */
@@ -55,10 +57,10 @@ const accountGroup = (title: string, accounts: Account[]) =>
     ? html`<section class="mt-8"><h2 class="font-semibold">${title}</h2><ul class="mt-2">${accounts.map(accountRow)}</ul></section>`
     : ''
 
-const recentSection = (recent: Transaction[], accounts: Account[]) =>
+const recentSection = (recent: Transaction[], accounts: Account[], tags: Tag[]) =>
   recent.length
     ? html`<section class="mt-8"><div class="flex items-baseline justify-between"><h2 class="font-semibold">Últimas transações</h2><a class="text-sm font-medium text-accent hover:underline" href="/transactions">Ver todas</a></div>
-${transactionList(recent, accounts)}</section>`
+${transactionList(recent, accounts, tags)}</section>`
     : ''
 
 export function overview(data: OverviewData) {
@@ -82,6 +84,6 @@ ${
 ${syncPanel(data)}
 ${accountGroup('Contas', bank)}
 ${accountGroup('Cartões', cards)}
-${recentSection(data.recent, accounts)}
+${recentSection(data.recent, accounts, data.tags)}
 </main>`
 }

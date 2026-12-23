@@ -2,10 +2,21 @@ import type { EventFile, Span } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import type { Account, Transaction } from './projection.ts'
 import type { AccountSnapshot, AccountState } from './reconcile.ts'
+import type { Tag } from './tags.ts'
 
 export interface Ledger {
   /** Lê a conta, decide e grava eventos e projeção numa transação só. Devolve quantos eventos gravou. */
   record(accountId: string, decide: (current: AccountState) => Fact[]): Promise<number>
+  /**
+   * Grava o que o dono mudou. Um comando repetido não grava de novo. Falso quando não havia o que mudar.
+   */
+  perform(
+    command: { commandId: string; transactionId?: string },
+    decide: (current: { transaction?: Transaction; tags: Tag[] }) => Fact[],
+  ): Promise<boolean>
+  /** As iniciais e as que o dono criou, em ordem alfabética. */
+  tags(): Promise<Tag[]>
+  transaction(transactionId: string): Promise<Transaction | undefined>
   accounts(): Promise<Account[]>
   recentTransactions(limit: number): Promise<Transaction[]>
   monthTransactions(month: string, accountId?: string): Promise<Transaction[]>

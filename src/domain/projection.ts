@@ -1,7 +1,8 @@
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
+import type { Tag } from './tags.ts'
 
 export type Account = AccountDetails & { balance?: { day: string; cents: number } }
-export type Transaction = TransactionDetails & { removed: boolean }
+export type Transaction = TransactionDetails & { removed: boolean; tagId?: string }
 
 export function applyToAccount(current: Account | undefined, fact: Fact): Account | undefined {
   if (fact.type === 'AccountImported') {
@@ -20,7 +21,14 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
     return { ...current, transactionId, accountId, day, cents, currency, description, pending, removed: false }
   }
   if (fact.type === 'TransactionRemoved' && current) return { ...current, removed: true }
+  if (fact.type === 'TagSet' && current) return { ...current, tagId: fact.tagId ?? undefined }
   return current
+}
+
+/** Só as tags que o dono criou. */
+export function applyToTags(current: Tag[], fact: Fact): Tag[] {
+  if (fact.type !== 'TagCreated' || current.some((tag) => tag.tagId === fact.tagId)) return current
+  return [...current, { tagId: fact.tagId, name: fact.name }]
 }
 
 /** Refaz o estado do zero. A ordem de chegada e a repetição de eventos não importam. */
@@ -29,14 +37,17 @@ export function project(events: Iterable<LedgerEvent>) {
   for (const event of events) unique.set(event.id, event)
   const accounts = new Map<string, Account>()
   const transactions = new Map<string, Transaction>()
+  let tags: Tag[] = []
   for (const event of [...unique.values()].sort(byClock)) {
-    if (event.type === 'AccountImported' || event.type === 'BalanceRecorded') {
-      const account = applyToAccount(accounts.get(event.accountId), event)
-      if (account) accounts.set(event.accountId, account)
-    } else {
+    if (event.type === 'TagCreated') {
+      tags = applyToTags(tags, event)
+    } else if ('transactionId' in event) {
       const transaction = applyToTransaction(transactions.get(event.transactionId), event)
       if (transaction) transactions.set(event.transactionId, transaction)
+    } else {
+      const account = applyToAccount(accounts.get(event.accountId), event)
+      if (account) accounts.set(event.accountId, account)
     }
   }
-  return { accounts, transactions }
+  return { accounts, transactions, tags }
 }

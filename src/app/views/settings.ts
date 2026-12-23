@@ -1,7 +1,9 @@
 import { html } from 'hono/html'
+import type { Tag } from '../../domain/tags.ts'
 import type { AppVersion } from '../deps.ts'
 import type { Fragment } from '../stream.ts'
 import { mainClass } from './layout.ts'
+import { tagSettings } from './tags.ts'
 import { versionSettings } from './version.ts'
 
 export type SettingsData = {
@@ -12,6 +14,7 @@ export type SettingsData = {
   drive?: Fragment
   message?: string
   eraseMessage?: string
+  tags: Tag[]
   version: AppVersion
 }
 
@@ -46,6 +49,9 @@ ${drive}
 </section>`
     : ''
 }
+<section class="${block}"><h2 class="font-semibold">Tags</h2>
+${tagSettings(data.tags)}
+</section>
 <section class="${block}"><h2 class="font-semibold">Seus dados</h2>
 <p class="text-sm text-muted">O arquivo traz o histórico completo em JSON, sem as credenciais.</p>
 <a id="export" class="button-quiet" href="/export">Exportar tudo</a>

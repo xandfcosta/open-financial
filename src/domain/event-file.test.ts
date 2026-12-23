@@ -59,7 +59,7 @@ test('um só evento errado recusa o arquivo inteiro', () => {
     { cents: 1.5 },
     { cents: '100' },
     { day: '01/12/2026' },
-    { type: 'constructor' },
+    { type: undefined },
     { accountId: undefined },
     { clock: 10, id: 'phone:10' },
     { clock: 2, id: 'phone:2' },
@@ -84,6 +84,9 @@ test('um só evento errado recusa o arquivo inteiro', () => {
 test('arquivo de uma versão mais nova pede para atualizar', () => {
   assert.match(refusal(content([], { version: 2 })), /versão mais nova/)
   assert.match(refusal(content([{ ...event, type: 'Novo', version: 2 }])), /versão mais nova/)
+  // Um tipo que este app não conhece só pode ter vindo de um app mais novo.
+  for (const type of ['Novo', 'constructor'])
+    assert.match(refusal(content([{ ...event, type }])), /versão mais nova/, type)
 })
 
 function refusal(text: string) {

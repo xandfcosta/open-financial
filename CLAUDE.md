@@ -7,7 +7,7 @@ O porquê de cada regra está em `adr/`. **Leia o ADR antes de contrariar a regr
 ADR em "Proposta" ainda não foi provado: não trate como fato.
 
 **Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
-transações. Ao abrir, os aparelhos também trocam eventos pelo Google Drive. O que já se
+transações, que o dono marca com tags. Ao abrir, os aparelhos também trocam eventos pelo Google Drive. O que já se
 mediu, e o que falta provar, está em [docs/medicoes.md](docs/medicoes.md).
 
 ## Arquitetura
@@ -41,7 +41,7 @@ errada; não contorne a regra com `biome-ignore`.
   continua sendo lida.
 - Evento e projeção são gravados na mesma transação do IndexedDB.
 - Projeção é função pura: sem relógio, sorteio ou rede.
-- O tipo diz o que aconteceu, no particípio: `CategorySet`, não `SetCategory`.
+- O tipo diz o que aconteceu, no particípio: `TagSet`, não `SetTag`.
 
 **Dinheiro e datas**
 - Dinheiro é inteiro em centavos, com a moeda junto. Nunca some ponto flutuante.

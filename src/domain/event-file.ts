@@ -69,6 +69,8 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
     pending: (value) => typeof value === 'boolean',
   },
   TransactionRemoved: { transactionId: isText, accountId: isText },
+  TagCreated: { tagId: isText, name: isText },
+  TagSet: { transactionId: isText, accountId: isText, tagId: (value) => value === null || isText(value) },
 }
 
 function isEvent(value: unknown, device: string, { after, through }: Span): value is LedgerEvent {
@@ -93,7 +95,9 @@ export function parseEventFile(name: string, content: string): EventFile | { pro
     return invalid
   }
   if (file?.format !== 'open-financial' || !Array.isArray(file.events)) return invalid
-  if ([file, ...file.events].some((part) => Number(part?.version) > 1))
+  const isNewer = (part: Record<string, unknown>) =>
+    Number(part?.version) > 1 || (typeof part?.type === 'string' && !Object.hasOwn(FIELDS, part.type))
+  if ([file, ...file.events].some(isNewer))
     return { problem: `O arquivo ${name} do Drive veio de uma versão mais nova do app. Atualize este aparelho.` }
   const { version, after, through, events } = file
   if (version !== 1 || file.device !== device || after !== span.after || through !== span.through) return invalid
