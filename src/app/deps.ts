@@ -1,5 +1,8 @@
 import type { Bank, BankCredential, Drive, DriveReports, Ledger, Secrets, SyncReports } from '../domain/ports.ts'
 
+/** De qual build o app saiu. O id muda a cada build, mesmo no mesmo commit. */
+export type AppVersion = { id: string; builtAt: number; commit: string }
+
 export type Deps = {
   ledger: Ledger
   bank: Bank
@@ -15,6 +18,12 @@ export type Deps = {
   isStoragePersistent: () => Promise<boolean>
   /** Apaga deste aparelho os dados, os acessos e a identidade dele. */
   eraseDevice: () => Promise<void>
+  /** A versão que está rodando. */
+  version: AppVersion
+  /** A versão publicada no site. Ausente quando ele não responde. */
+  latestVersion: () => Promise<AppVersion | undefined>
+  /** Busca a versão publicada. Quando ela assume, a página recarrega sozinha. */
+  updateApp: () => Promise<unknown>
   /** Só existe em desenvolvimento: lê o .env pelo servidor local. */
   readDevCredential?: () => Promise<BankCredential | undefined>
 }

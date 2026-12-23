@@ -1,12 +1,34 @@
+import { execFileSync } from 'node:child_process'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
+const builtAt = Date.now()
+// O id muda a cada build: é o que faz o service worker trocar os arquivos em cache.
+const version = { id: builtAt.toString(36), builtAt, commit: currentCommit() }
+
+function currentCommit() {
+  try {
+    return execFileSync('git', ['describe', '--always', '--exclude=*', '--dirty= com mudanças'], {
+      encoding: 'utf8',
+    }).trim()
+  } catch {
+    return 'commit desconhecido'
+  }
+}
+
+/** Publica a versão ao lado do app, para o que está instalado saber se ficou para trás. */
+const publishVersion = {
+  name: 'publish-version',
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(version) })
+  },
+}
+
 export default defineConfig({
-  plugins: [tailwindcss()],
+  plugins: [tailwindcss(), publishVersion],
   // Copiados como estão para a raiz do site.
   publicDir: 'src/assets',
-  // Nome novo a cada build: é o que faz o service worker trocar os arquivos em cache.
-  define: { BUILD_ID: JSON.stringify(Date.now().toString(36)) },
+  define: { APP_VERSION: JSON.stringify(version) },
   build: {
     target: 'es2022',
     modulePreload: false,

@@ -1,5 +1,5 @@
 // Usa o app num Chromium real, contra um Pluggy e um Google de mentira. Uso: pnpm e2e [pasta para capturas]
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -128,6 +128,11 @@ const googleServer = createServer(async (req, res) => {
   send(req.method === 'POST' ? google.folders[0] : { files: google.folders })
 })
 await new Promise((resolve) => googleServer.listen(4197, '127.0.0.1', resolve))
+const built = Object.fromEntries(
+  await Promise.all(
+    ['dist-e2e/version.json', 'dist-e2e/sw.js'].map(async (path) => [path, await readFile(path, 'utf8')]),
+  ),
+)
 const app = await serve(4199, 'dist-e2e', {
   PLUGGY_CLIENT_ID: 'id-inventado',
   PLUGGY_CLIENT_SECRET: 'segredo-inventado',
@@ -712,6 +717,26 @@ try {
     const text = await readFile(await download.path(), 'utf8')
     expect(JSON.parse(text).events.length > 10 && !/segredo-inventado|chave-inventada/.test(text), 'exportação errada')
   })
+  await check('os Ajustes dizem se a versão é a mais recente, e um toque atualiza sem perder dados', async () => {
+    const versionFile = 'dist-e2e/version.json'
+    const current = JSON.parse(built[versionFile])
+    await page.goto(BASE + '/settings')
+    await visible('#app-version', current.commit)
+    await visible('#version-status', 'está na versão mais recente')
+    // O site anuncia uma versão nova, e o service worker dela só chega depois.
+    const next = { id: 'versao-nova', builtAt: current.builtAt + 60_000, commit: 'commit-novo' }
+    await writeFile(versionFile, JSON.stringify(next))
+    await page.goto(BASE + '/settings')
+    await visible('#version-status', 'commit-novo')
+    const changed = built['dist-e2e/sw.js'].replaceAll(current.id, next.id).replaceAll(current.commit, next.commit)
+    expect(changed.includes(next.id) && changed.includes(next.commit), 'não achou a versão no service worker')
+    await writeFile('dist-e2e/sw.js', changed)
+    await page.click('#update-app')
+    await visible('#app-version', 'commit-novo')
+    await visible('#version-status', 'está na versão mais recente')
+    await page.goto(BASE + '/')
+    await visible('.total', '4.321,09')
+  })
   await check('CSP sem unsafe e página desconhecida', async () => {
     const [csp, status] = await page.evaluate(async () => [
       (await fetch('/')).headers.get('content-security-policy'),
@@ -756,12 +781,17 @@ try {
     )
     await page.goto(BASE + '/transactions')
     await visible('.transaction', 'Supermercado')
+    await page.goto(BASE + '/settings')
+    await visible('#app-version', 'Versão de')
+    await visible('#version-status', 'Não deu para conferir')
   })
 } finally {
   await context?.close().catch(() => {})
   app.close()
   pluggy.close()
   googleServer.close()
+  // O teste da versão troca estes arquivos; sem devolver, a próxima execução começaria deles.
+  for (const [path, content] of Object.entries(built)) await writeFile(path, content)
   for (const directory of [profile, otherProfile]) await rm(directory, { recursive: true, force: true })
 }
 console.log(failures ? failures + ' falharam' : 'tudo passou')

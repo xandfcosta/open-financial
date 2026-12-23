@@ -1,6 +1,8 @@
 import { html } from 'hono/html'
+import type { AppVersion } from '../deps.ts'
 import type { Fragment } from '../stream.ts'
 import { mainClass } from './layout.ts'
+import { versionSettings } from './version.ts'
 
 export type SettingsData = {
   hasCredential: boolean
@@ -10,6 +12,7 @@ export type SettingsData = {
   drive?: Fragment
   message?: string
   eraseMessage?: string
+  version: AppVersion
 }
 
 const credentialForm = ({
@@ -29,7 +32,7 @@ ${hasCredential ? html`<button type="button" id="disconnect" class="button-quiet
 </form>`
 
 export function settings(data: SettingsData) {
-  const { persistent, drive, eraseMessage } = data
+  const { persistent, drive, eraseMessage, version } = data
   const block = 'mt-8 space-y-3 rounded-xl border border-line bg-panel p-4'
   return html`<main id="settings" class="${mainClass}">
 <h1 class="text-2xl font-semibold tracking-tight">Ajustes</h1>
@@ -55,6 +58,9 @@ ${eraseMessage ? html`<p id="erase-message" role="status" class="text-sm font-me
 <p class="text-sm font-medium text-warning">Não dá para desfazer. O que ainda não foi para o Google Drive se perde: se quiser guardar, exporte antes.</p>
 <p class="text-sm text-muted">O que já está no Drive continua lá e volta para cá se você conectar o Drive de novo.</p>
 <button type="button" id="confirm-erase" class="button" data-on:click="@post('/erase')" data-indicator:erasing data-attr:disabled="$erasing">Apagar tudo deste aparelho</button></details>
+</section>
+<section class="${block}"><h2 class="font-semibold">Versão do app</h2>
+${versionSettings(version)}
 </section>
 </main>`
 }
