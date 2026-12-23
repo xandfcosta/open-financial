@@ -58,7 +58,7 @@ export async function startLogin(
 
 /** Guarda o acesso que o Google devolveu. Se não der, devolve o motivo e mantém o que havia. */
 export async function finishLogin(
-  { drive, secrets, now }: DriveDeps,
+  { drive, driveReports, secrets, now }: Omit<ExchangeDeps, 'ledger'>,
   answer: string,
 ): Promise<{ fromOverview: boolean; problem?: string }> {
   const login = drive.readLogin(answer)
@@ -76,6 +76,8 @@ export async function finishLogin(
   // Sem o e-mail a conexão vale do mesmo jeito; só a renovação pode pedir a escolha da conta.
   const account = await drive.accountEmail(login.token).catch(() => undefined)
   await (account ? secrets.save(ACCOUNT, account) : secrets.forget(ACCOUNT))
+  // A conta pode ser outra, e aí o que se viu do Drive não vale mais.
+  await driveReports.save({ ...(await driveReports.last()), settled: undefined, pause: undefined })
   return { fromOverview }
 }
 

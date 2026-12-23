@@ -113,6 +113,7 @@ export const ledger: Ledger = {
   },
 
   events: async () => (await database()).getAll('events'),
+  size: async () => (await database()).count('events'),
 
   async heldSpans() {
     const held = new Map(Object.entries((await readValue<ReceivedSpans>(RECEIVED)) ?? {}))

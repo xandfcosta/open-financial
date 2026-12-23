@@ -32,6 +32,8 @@ function setup() {
     listEventFiles: async () => [],
     readEventFile: async () => '',
     createEventFile: async () => {},
+    newsMarker: async () => '1',
+    hasNews: async () => false,
   }
   const deps = { drive, driveReports: reports, secrets, ledger: {} as Ledger, now: () => clock.now }
   const start = async (silent = false, fromOverview = false) =>

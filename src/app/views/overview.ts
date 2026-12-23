@@ -6,6 +6,7 @@ import type { ConnectedDrive } from '../drive.ts'
 import { instantLabel, money } from '../format.ts'
 import { driveOverview } from './drive.ts'
 import { mainClass } from './layout.ts'
+import { liveAttributes } from './live.ts'
 import { transactionList } from './transaction-list.ts'
 
 export type OverviewData = {
@@ -17,6 +18,8 @@ export type OverviewData = {
   /** Ausente quando este aparelho não está conectado ao Drive. */
   drive?: { status: ConnectedDrive; report: DriveReport }
   syncOnOpen: boolean
+  /** Ausente quando não há outros aparelhos para acompanhar. */
+  revision?: number
 }
 
 export const syncProgress = (text: string) =>
@@ -69,7 +72,7 @@ export function overview(data: OverviewData) {
   )
   const bank = accounts.filter((account) => account.kind === 'bank')
   const cards = accounts.filter((account) => account.kind === 'credit')
-  return html`<main id="overview" class="${mainClass}">
+  return html`<main id="overview" class="${mainClass}" ${liveAttributes(data.revision)}>
 <header class="rounded-2xl bg-brand p-6 text-white">
 <h1 class="text-sm font-medium text-white/80">Saldo em contas</h1>
 ${

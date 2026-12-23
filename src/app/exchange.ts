@@ -6,7 +6,7 @@ import {
   type Span,
   writeEventFile,
 } from '../domain/event-file.ts'
-import { DriveAccessRefused } from '../domain/ports.ts'
+import { DriveAccessRefused, DriveOverloaded } from '../domain/ports.ts'
 import { type ExchangeDeps, expireAccess, readToken } from './drive.ts'
 import { whenFree } from './locks.ts'
 
@@ -15,6 +15,10 @@ const LOCK = 'drive'
 const FILES_PER_BATCH = 20
 // Mantém o arquivo bem abaixo dos 5 MB que o Drive aceita num envio simples.
 const EVENTS_PER_FILE = 5000
+// Junta num arquivo só as escolhas feitas em seguida.
+const SEND_AFTER_MS = 3000
+const FIRST_PAUSE_MS = 60_000
+const LONGEST_PAUSE_MS = 15 * 60_000
 
 export type ShowProgress = (text: string) => unknown
 type DriveFile = { id: string; name: string }
@@ -25,51 +29,123 @@ export type Exchange = {
    * relatório da troca. Só quem começa a rodada acompanha o andamento.
    */
   run(show?: ShowProgress): Promise<void>
+  /**
+   * Troca só se algo mudou aqui ou no Drive. É o app que pede, e não o dono: uma falha não vira
+   * aviso, porque a próxima consulta tenta de novo.
+   */
+  check(): Promise<void>
+  /** Como `check`, alguns segundos depois. Chame a cada mudança do dono. */
+  checkSoon(): Promise<void>
   /** Espera a troca em andamento e segura as próximas até `work` terminar. */
   whenIdle<T>(work: () => Promise<T>): Promise<T>
 }
 
-export function createExchange(deps: ExchangeDeps): Exchange {
+export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS): Exchange {
   // A rodada em andamento pode já ter passado da mudança que motivou o pedido, então ele espera
   // a próxima, e todos esperam a mesma. Se o app morrer, nada se perde: a troca seguinte compara
   // o Drive com o histórico e acha o que falta.
   let next: Promise<void> | undefined
+  let nextIsQuiet = true
+  let soon: Promise<void> | undefined
+
+  function run(show: ShowProgress, isQuiet: boolean) {
+    // Basta um pedido do dono para a rodada avisar o que der errado.
+    nextIsQuiet &&= isQuiet
+    // O `then` garante que `next` já esteja anotado quando a rodada começar e o limpar.
+    next ??= Promise.resolve().then(() =>
+      whenFree(LOCK, () => {
+        const quiet = nextIsQuiet
+        next = undefined
+        nextIsQuiet = true
+        return exchangeOnce(deps, show, quiet)
+      }),
+    )
+    return next
+  }
+
+  async function check() {
+    const { drive, driveReports, ledger, now } = deps
+    const token = await readToken(deps)
+    if (!token) return
+    const { settled, pause } = (await driveReports.last()) ?? {}
+    if (pause && pause.until > now()) return
+    if (settled && settled.held === asText(await ledger.heldSpans())) {
+      try {
+        if (!(await drive.hasNews(token, settled.marker))) return
+      } catch (error) {
+        return whenFree(LOCK, () => reportFailure(deps, token, error as Error, { quiet: true }))
+      }
+    }
+    await run(() => {}, true)
+  }
+
   return {
-    run(show = () => {}) {
-      // O `then` garante que `next` já esteja anotado quando a rodada começar e o limpar.
-      next ??= Promise.resolve().then(() =>
-        whenFree(LOCK, () => {
-          next = undefined
-          return exchangeOnce(deps, show)
-        }),
-      )
-      return next
+    run: (show = () => {}) => run(show, false),
+    check,
+    checkSoon() {
+      soon ??= new Promise((resolve) => setTimeout(resolve, sendAfterMs)).then(() => {
+        soon = undefined
+        return check()
+      })
+      return soon
     },
     whenIdle: (work) => whenFree(LOCK, work),
   }
 }
 
-async function exchangeOnce(deps: ExchangeDeps, show: ShowProgress) {
-  const { drive, driveReports, secrets, now } = deps
+const asText = (held: Map<string, Span[]>) => JSON.stringify([...held])
+
+async function exchangeOnce(deps: ExchangeDeps, show: ShowProgress, quiet: boolean) {
+  const { drive, driveReports, ledger, now } = deps
   const token = await readToken(deps)
   if (!token) return
   const problems: string[] = []
   try {
+    // Antes da lista: o que chegar ao Drive depois dela aparece na próxima consulta.
+    const marker = await drive.newsMarker(token)
     const files = await drive.listEventFiles(token)
-    problems.push(...(await receive(deps, token, files, show)))
-    await send(deps, token, files, show)
+    const received = await receive(deps, token, files, show)
+    problems.push(...received.problems)
+    // Não receber não impede de enviar.
+    const held = await ledger.heldSpans()
+    await send(deps, { token, files, held }, show)
+    if (received.failure) throw received.failure
     const finishedAt = problems.length ? (await driveReports.last())?.finishedAt : now()
-    await driveReports.save({ finishedAt, problem: problems.join(' ') || undefined })
+    const settled = { marker, held: asText(held) }
+    await driveReports.save({ finishedAt, problem: problems.join(' ') || undefined, settled })
   } catch (error) {
-    if (error instanceof DriveAccessRefused) await expireAccess(secrets, token)
-    // Sem internet, receber e enviar falham pelo mesmo motivo: basta dizer uma vez.
-    const problem = [...new Set([...problems, (error as Error).message])].join(' ')
-    await driveReports.save({ ...(await driveReports.last()), problem })
+    await reportFailure(deps, token, error as Error, { quiet, problems })
   }
 }
 
-/** Baixa só os arquivos com trechos que este aparelho não tem, e devolve o que deu errado. */
-async function receive({ drive, ledger }: ExchangeDeps, token: string, files: DriveFile[], show: ShowProgress) {
+async function reportFailure(
+  { driveReports, secrets, now }: ExchangeDeps,
+  token: string,
+  error: Error,
+  { quiet, problems = [] }: { quiet: boolean; problems?: string[] },
+) {
+  if (error instanceof DriveAccessRefused) await expireAccess(secrets, token)
+  const last = (await driveReports.last()) ?? {}
+  let pause = last.pause
+  if (error instanceof DriveOverloaded) {
+    const ms = pause ? Math.min(pause.ms * 2, LONGEST_PAUSE_MS) : FIRST_PAUSE_MS
+    pause = { until: now() + ms, ms }
+  }
+  const problem = quiet ? last.problem : [...problems, error.message].join(' ')
+  // Sem `settled`, a próxima consulta refaz a troca inteira.
+  await driveReports.save({ ...last, problem, pause, settled: undefined })
+}
+
+/**
+ * Baixa só os arquivos com trechos que este aparelho não tem. `problems` fala dos arquivos
+ * recusados, e `failure` é o que interrompeu os downloads.
+ */
+async function receive(
+  { drive, ledger }: ExchangeDeps,
+  token: string,
+  files: DriveFile[],
+  show: ShowProgress,
+): Promise<{ problems: string[]; failure?: Error }> {
   const held = await ledger.heldSpans()
   const wanted = files.filter(({ name }) => {
     const file = parseEventFileName(name)
@@ -91,11 +167,10 @@ async function receive({ drive, ledger }: ExchangeDeps, token: string, files: Dr
       await ledger.receive(valid)
     }
   } catch (error) {
-    if (error instanceof DriveAccessRefused) throw error
-    // Não receber não impede de enviar.
-    problems.push((error as Error).message)
+    if (error instanceof DriveAccessRefused || error instanceof DriveOverloaded) throw error
+    return { problems, failure: error as Error }
   }
-  return problems
+  return { problems }
 }
 
 /**
@@ -103,23 +178,25 @@ async function receive({ drive, ledger }: ExchangeDeps, token: string, files: Dr
  * falta. Novidade, arquivo apagado, pasta apagada e conta trocada são o mesmo caso, e
  * vale também para o que veio de outros aparelhos.
  */
-async function send(deps: ExchangeDeps, token: string, files: DriveFile[], show: ShowProgress) {
-  const { drive, ledger } = deps
+async function send(
+  deps: ExchangeDeps,
+  { token, files, held }: { token: string; files: DriveFile[]; held: Map<string, Span[]> },
+  show: ShowProgress,
+) {
   const inDrive = files.map(({ name }) => parseEventFileName(name))
-  const missing = [...(await ledger.heldSpans())].flatMap(([device, spans]) => {
+  const missing = [...held].flatMap(([device, spans]) => {
     const covered = inDrive.flatMap((file) => (file?.device === device ? [file.span] : []))
     return missingSpans(covered, spans).map((span) => ({ device, span }))
   })
-  if (!missing.length) return
-  await show('Enviando ao Google Drive…')
-  const folderId = await drive.openFolder(token)
-  for (const { device, span } of missing) await sendSpan(deps, { token, folderId, device, span })
+  if (missing.length) await show('Enviando ao Google Drive…')
+  for (const { device, span } of missing) await sendSpan(deps, { token, device, span })
 }
 
 async function sendSpan(
   { drive, ledger }: ExchangeDeps,
-  { token, folderId, device, span }: { token: string; folderId: string; device: string; span: Span },
+  { token, device, span }: { token: string; device: string; span: Span },
 ) {
+  const folderId = await drive.openFolder(token, device)
   let { after } = span
   while (after < span.through) {
     const events = await ledger.eventsOf(device, { after, through: span.through }, EVENTS_PER_FILE)
