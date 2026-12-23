@@ -1,6 +1,9 @@
 import { html } from 'hono/html'
 import { countdownLabel, durationLabel, instantLabel } from '../format.ts'
+import type { PendingChanges } from '../pending.ts'
 import { SYNC_EVERY_MS } from '../sync.ts'
+import { pendingList } from './changes.ts'
+import { googleLink } from './feedback.ts'
 
 export type SyncBadgeData = {
   isRunning: boolean
@@ -17,6 +20,9 @@ export type SyncBadgeData = {
     isExpired: boolean
     /** Para onde voltar depois de renovar. */
     screen: string
+    /** Quando o app volta a tentar sozinho, depois de uma falha do Drive. */
+    retryAt?: number
+    changes?: PendingChanges
   }
   problems: string[]
   isOnline: boolean
@@ -57,16 +63,18 @@ function lines(data: SyncBadgeData): { first: string; second: string; isWarning?
 }
 
 function expiredDrive(screen: string, isOnline: boolean) {
-  const link = html` <a id="renew-access" class="button mt-2" href="/drive/connect?from=${encodeURIComponent(screen)}">Renovar acesso</a>`
+  const href = `/drive/connect?from=${encodeURIComponent(screen)}`
+  const link = html` ${googleLink({ id: 'renew-access', href, look: 'button mt-2' }, 'Renovar acesso')}`
   return html`<p class="attention">O acesso ao Google venceu. Suas mudanças ficam só neste aparelho até você renovar.</p>${isOnline ? link : ''}`
 }
 
-function details({ banks, drive, problems, isOnline }: SyncBadgeData) {
+function details({ banks, drive, problems, isOnline, now }: SyncBadgeData) {
   const bankLabel = banks.lastAt ? `lidos em ${instantLabel(banks.lastAt)}` : 'ainda não lidos'
   return html`<p>Bancos: ${banks.isConnected ? bankLabel : 'nenhum conectado neste aparelho'}</p>
 ${drive ? html`<p id="drive-exchange">Google Drive: ${drive.lastAt ? `última troca em ${instantLabel(drive.lastAt)}` : 'nada foi trocado ainda'}</p>` : ''}
 ${drive?.isExpired ? expiredDrive(drive.screen, isOnline) : ''}
-${problems.map((problem) => html`<p class="problem attention break-words">${problem}</p>`)}`
+${problems.map((problem) => html`<p class="problem attention break-words">${problem}</p>`)}
+${drive?.changes ? pendingList(drive.changes, (drive.retryAt ?? 0) - now) : ''}`
 }
 
 /**
@@ -75,7 +83,7 @@ ${problems.map((problem) => html`<p class="problem attention break-words">${prob
  * conexão mandar só o que mudar.
  */
 export function syncBadge(data: SyncBadgeData | undefined, revision = '') {
-  const signals = `{revision: '${revision}'}`
+  const signals = `{revision: '${revision}', changes: '${data?.drive?.changes?.key ?? ''}'}`
   if (!data) return html`<details id="sync-badge" hidden data-signals="${signals}"></details>`
   const { first, second, isWarning } = lines(data)
   // O estado é trocado a cada segundo: sem preservar o `open`, os detalhes se fechariam sozinhos.

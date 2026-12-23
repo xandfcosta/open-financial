@@ -89,6 +89,8 @@ export type DriveReport = {
    * tinha. Se nenhum dos dois mudou, não há o que trocar.
    */
   settled?: { marker: string; held: string }
+  /** Os trechos que o Drive tinha na última vez que se viu. O que está aqui e não neles ainda falta enviar. */
+  delivered?: [device: string, spans: Span[]][]
   /** Até quando as trocas automáticas esperam, depois de o Drive reclamar. */
   pause?: { until: number; ms: number }
 }

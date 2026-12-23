@@ -7,11 +7,14 @@ import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredenti
 import type { Deps } from './deps.ts'
 import { disconnectDrive, driveStatus, finishLogin, shouldRenewAlone, startLogin } from './drive.ts'
 import { createExchange } from './exchange.ts'
+import { createPending } from './pending.ts'
 import { type Fragment, streamFragments } from './stream.ts'
 import { createSync } from './sync.ts'
+import { changeMark } from './views/changes.ts'
 import { driveCallback, driveSettings } from './views/drive.ts'
+import { toast } from './views/feedback.ts'
 import { layout, mainClass, type Section } from './views/layout.ts'
-import { driveRenewal, overview } from './views/overview.ts'
+import { driveRenewal, overview, recentSection } from './views/overview.ts'
 import { type SettingsData, settings } from './views/settings.ts'
 import { liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
 import { tagPicker, tagSettings } from './views/tags.ts'
@@ -45,6 +48,7 @@ export function createApp(deps: Deps) {
   const activity = createActivity()
   const exchange = drive && createExchange({ ...deps, drive, activity })
   const sync = createSync({ ...deps, exchange, activity })
+  const pending = createPending({ ...deps, isSending: () => Boolean(exchange?.isSending()) })
 
   type PageOptions = {
     title: string
@@ -77,7 +81,7 @@ export function createApp(deps: Deps) {
 
   /** Ausente se não há nada para sincronizar. `address` é a tela aberta, para onde a renovação volta. */
   async function readSyncStatus(address: string): Promise<SyncBadgeData | undefined> {
-    const [connected, driveState, report, driveReport, isSyncing, isExchanging, nextAt] = await Promise.all([
+    const [connected, driveState, report, driveReport, isSyncing, isExchanging, nextAt, changes] = await Promise.all([
       hasCredential(secrets),
       drive && driveStatus(deps),
       reports.last(),
@@ -85,6 +89,7 @@ export function createApp(deps: Deps) {
       sync.isRunning(),
       exchange?.isRunning(),
       sync.nextAt(),
+      pending.read(),
     ])
     if (!connected && !driveState?.connected) return
     return {
@@ -94,7 +99,13 @@ export function createApp(deps: Deps) {
       nextAt,
       banks: { isConnected: connected, lastAt: report?.finishedAt },
       drive: driveState?.connected
-        ? { lastAt: driveReport?.finishedAt, isExpired: driveState.expired, screen: screenAt(address) ?? '/' }
+        ? {
+            lastAt: driveReport?.finishedAt,
+            isExpired: driveState.expired,
+            screen: screenAt(address) ?? '/',
+            retryAt: driveReport?.pause?.until,
+            changes,
+          }
         : undefined,
       problems: [
         ...(report?.problems ?? []),
@@ -105,20 +116,26 @@ export function createApp(deps: Deps) {
     }
   }
 
-  async function renderOverview({ opening }: { opening: boolean }) {
-    const [accounts, recent, tags, isDue, connected, driveState, driveReport] = await Promise.all([
-      ledger.accounts(),
+  async function readRecent() {
+    const [transactions, accounts, tags, changes] = await Promise.all([
       ledger.recentTransactions(8),
+      ledger.accounts(),
       ledger.tags(),
+      pending.read(),
+    ])
+    return { transactions, accounts, tags, marks: changes?.marks }
+  }
+  async function renderOverview({ opening }: { opening: boolean }) {
+    const [recent, isDue, connected, driveState, driveReport] = await Promise.all([
+      readRecent(),
       sync.isDue(),
       hasCredential(secrets),
       drive && driveStatus(deps),
       driveReports.last(),
     ])
     return overview({
-      accounts,
+      accounts: recent.accounts,
       recent,
-      tags,
       hasCredential: connected,
       hasDrive: Boolean(driveState?.connected),
       needsConfirmation: Boolean(driveState?.connected && driveState.expired && driveReport?.renewalTried),
@@ -130,11 +147,15 @@ export function createApp(deps: Deps) {
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : dayOf(now()).slice(0, 7)
     const accounts = await ledger.accounts()
     const accountId = accounts.find((account) => account.accountId === c.req.query('account'))?.accountId
-    const [transactions, tags] = await Promise.all([ledger.monthTransactions(month, accountId), ledger.tags()])
-    return transactionsPage({ month, accountId, accounts, transactions, tags })
+    const [transactions, tags, changes] = await Promise.all([
+      ledger.monthTransactions(month, accountId),
+      ledger.tags(),
+      pending.read(),
+    ])
+    return transactionsPage({ month, accountId, accounts, transactions, tags, marks: changes?.marks })
   }
   const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
-  async function renderSettings(messages: Pick<SettingsData, 'message' | 'eraseMessage'> = {}) {
+  async function renderSettings(messages: Pick<SettingsData, 'problem' | 'clearFields' | 'eraseMessage'> = {}) {
     const [connected, tags, persistent, driveState] = await Promise.all([
       hasCredential(secrets),
       ledger.tags(),
@@ -167,16 +188,23 @@ export function createApp(deps: Deps) {
       setTag(tags, transaction, tagId || null),
     )
     sendSoon(c)
-    const [transaction, tags] = await Promise.all([ledger.transaction(transactionId), ledger.tags()])
-    return transaction ? c.html(await tagPicker(transaction, tags)) : c.text('Transação não encontrada.', 404)
+    const [transaction, tags, changes] = await Promise.all([
+      ledger.transaction(transactionId),
+      ledger.tags(),
+      pending.read(),
+    ])
+    if (!transaction) return c.text('Transação não encontrada.', 404)
+    return c.html(html`${tagPicker(transaction, tags)}${changeMark(transactionId, changes?.marks.get(transactionId))}`)
   })
   app.post('/tags', async (c) => {
     const { commandId, name = '' } = await readFields(c)
     if (!commandId) return c.text('Pedido incompleto.', 400)
     const created = await ledger.perform({ commandId }, ({ tags }) => createTag(tags, name))
     sendSoon(c)
-    const message = created ? 'Tag criada.' : 'Escolha outro nome: este está vazio, é longo demais ou já existe.'
-    return c.html(await tagSettings(await ledger.tags(), message))
+    const tags = await ledger.tags()
+    if (!created)
+      return c.html(await tagSettings(tags, 'Escolha outro nome: este está vazio, é longo demais ou já existe.'))
+    return c.html(html`${tagSettings(tags)}${toast('Tag criada.')}`)
   })
 
   app.post('/sync', (c) =>
@@ -195,17 +223,24 @@ export function createApp(deps: Deps) {
     '/': () => renderOverview({ opening: false }),
     '/transactions': renderTransactions,
   }
+  // Só a parte que mostra onde está cada mudança. Pode ser trocada até durante uma sincronização.
+  const liveLists: Record<string, Render> = {
+    '/': async () => recentSection(await readRecent()),
+    '/transactions': renderTransactions,
+  }
   app.post('/live/*', async (c) => {
     const { pathname, search } = new URL(c.req.url)
     const screen = pathname.slice('/live'.length)
     const render = liveScreens[screen]
-    const signals = await c.req.json<{ revision?: string }>()
+    const renderList = liveLists[screen]
+    const signals = await c.req.json<{ revision?: string; changes?: string }>()
     const keepAlive = (work: Promise<void>) => c.executionCtx.waitUntil(work)
     const openedAt = now()
     const canGoOn = () => now() - openedAt < CONNECTION_MS && !deps.isUpdateWaiting()
 
     return streamFragments(async (show, isWatched) => {
       let shownRevision = signals.revision
+      let shownChanges = signals.changes
       let shownBadge = ''
       if (exchange && deps.isOnline() && canGoOn()) keepAlive(exchange.check())
 
@@ -219,10 +254,12 @@ export function createApp(deps: Deps) {
           keepAlive(sync.run())
           status.isRunning = true
         }
+        const changesKey = status?.drive?.changes?.key ?? ''
         if (!status?.isRunning && revision !== shownRevision) {
           if (render) await show(await render(c))
           shownRevision = revision
-        }
+        } else if (changesKey !== shownChanges && renderList) await show(await renderList(c))
+        shownChanges = changesKey
         const badge = await syncBadge(status, shownRevision)
         if (String(badge) !== shownBadge) await show(badge)
         shownBadge = String(badge)
@@ -239,13 +276,13 @@ export function createApp(deps: Deps) {
       clientSecret: field('clientSecret'),
       itemIds: parseItemIds(field('itemIds')),
     }
-    if (!isComplete(credential)) return c.html(await renderSettings({ message: 'Preencha os três campos.' }))
+    if (!isComplete(credential)) return c.html(await renderSettings({ problem: 'Preencha os três campos.' }))
     await saveCredential(secrets, credential)
-    return c.html(await renderSettings({ message: SAVED }))
+    return c.html(html`${renderSettings({ clearFields: true })}${toast(SAVED)}`)
   })
   app.post('/credential/forget', async (c) => {
     await Promise.all([forgetCredential(secrets), bank.forgetSession()])
-    return c.html(await renderSettings({ message: 'Desconectado. Suas contas e transações continuam aqui.' }))
+    return c.html(html`${renderSettings()}${toast('Desconectado. Suas contas e transações continuam aqui.')}`)
   })
 
   app.get('/version', async (c) => c.html(await versionStatus(deps.version, await deps.latestVersion())))
@@ -293,7 +330,8 @@ export function createApp(deps: Deps) {
     })
     app.post('/drive/sync', async (c) => {
       await exchange.run()
-      return c.html(await renderDrive())
+      const hasProblem = (await driveReports.last())?.problem
+      return c.html(html`${renderDrive()}${hasProblem ? '' : toast('Este aparelho e o Drive estão iguais.')}`)
     })
   }
 
@@ -307,9 +345,9 @@ export function createApp(deps: Deps) {
     app.post('/dev/credential', async (c) => {
       const credential = await readDevCredential()
       if (!credential || !isComplete(credential))
-        return c.html(await renderSettings({ message: 'Preencha os dados do Pluggy no .env e rode pnpm dev de novo.' }))
+        return c.html(await renderSettings({ problem: 'Preencha os dados do Pluggy no .env e rode pnpm dev de novo.' }))
       await saveCredential(secrets, credential)
-      return c.html(await renderSettings({ message: SAVED }))
+      return c.html(html`${renderSettings({ clearFields: true })}${toast(SAVED)}`)
     })
   }
 

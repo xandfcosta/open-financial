@@ -1,10 +1,8 @@
 import { html } from 'hono/html'
 import { shiftMonth } from '../../domain/day.ts'
-import type { Account, Transaction } from '../../domain/projection.ts'
-import type { Tag } from '../../domain/tags.ts'
 import { monthLabel } from '../format.ts'
 import { lineIcon, mainClass } from './layout.ts'
-import { transactionList } from './transaction-list.ts'
+import { type TransactionListData, transactionList } from './transaction-list.ts'
 
 function address(month: string, accountId?: string) {
   const query = new URLSearchParams({ month })
@@ -20,16 +18,9 @@ function chip(label: string, href: string, current: boolean) {
 export function transactionsPage({
   month,
   accountId,
-  accounts,
-  transactions,
-  tags,
-}: {
-  month: string
-  accountId?: string
-  accounts: Account[]
-  transactions: Transaction[]
-  tags: Tag[]
-}) {
+  ...list
+}: TransactionListData & { month: string; accountId?: string }) {
+  const { accounts, transactions } = list
   return html`<main id="transactions" class="${mainClass}">
 <h1>Transações</h1>
 <nav aria-label="Conta" class="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
@@ -38,6 +29,6 @@ ${chip('Todas', address(month), !accountId)}${accounts.map((account) => chip(acc
 <a class="button-quiet" href="${address(shiftMonth(month, -1), accountId)}" aria-label="Mês anterior">${lineIcon('m14 6-6 6 6 6')}</a>
 <h2 id="month">${monthLabel(month)}</h2>
 <a class="button-quiet" href="${address(shiftMonth(month, 1), accountId)}" aria-label="Próximo mês">${lineIcon('m10 6 6 6-6 6')}</a></div>
-${transactions.length ? transactionList(transactions, accounts, tags) : html`<p class="mt-10 text-center text-muted">Nenhuma transação neste mês.</p>`}
+${transactions.length ? transactionList(list) : html`<p class="mt-10 text-center text-muted">Nenhuma transação neste mês.</p>`}
 </main>`
 }

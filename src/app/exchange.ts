@@ -1,5 +1,6 @@
 import {
   type EventFile,
+  joinSpans,
   missingSpans,
   parseEventFile,
   parseEventFileName,
@@ -26,6 +27,8 @@ type DriveFile = { id: string; name: string }
 
 export type Exchange = {
   isRunning(): Promise<boolean>
+  /** Há eventos daqui a caminho do Drive agora? */
+  isSending(): boolean
   /**
    * Recebe o que falta aqui e envia o que falta no Drive. Não falha: o resultado vai para o
    * relatório da troca.
@@ -49,6 +52,14 @@ export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS):
   let next: Promise<void> | undefined
   let nextIsQuiet = true
   let soon: Promise<void> | undefined
+  // Como em `activity`: se o navegador encerrar o app, o envio para junto.
+  let sending = false
+  const whileSending = async (work: () => Promise<void>) => {
+    sending = true
+    await work().finally(() => {
+      sending = false
+    })
+  }
 
   function run(isQuiet: boolean) {
     // Basta um pedido do dono para a rodada avisar o que der errado.
@@ -60,7 +71,7 @@ export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS):
         next = undefined
         nextIsQuiet = true
         deps.activity?.report()
-        return exchangeOnce(deps, quiet)
+        return exchangeOnce(deps, { quiet, whileSending })
       }).finally(() => deps.activity?.report()),
     )
     return next
@@ -84,6 +95,7 @@ export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS):
 
   return {
     isRunning: () => isHeld(LOCK),
+    isSending: () => sending,
     run: () => run(false),
     check,
     checkSoon() {
@@ -99,7 +111,20 @@ export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS):
 
 const asText = (held: Map<string, Span[]>) => JSON.stringify([...held])
 
-async function exchangeOnce(deps: ExchangeDeps, quiet: boolean) {
+/** Os trechos que os arquivos do Drive cobrem, de cada aparelho. */
+function spansIn(files: DriveFile[]) {
+  const spans = new Map<string, Span[]>()
+  for (const { name } of files) {
+    const file = parseEventFileName(name)
+    if (file) spans.set(file.device, joinSpans([...(spans.get(file.device) ?? []), file.span]))
+  }
+  return spans
+}
+
+async function exchangeOnce(
+  deps: ExchangeDeps,
+  { quiet, whileSending }: { quiet: boolean; whileSending: (work: () => Promise<void>) => Promise<void> },
+) {
   const { drive, driveReports, ledger, now } = deps
   const token = await readToken(deps)
   if (!token) return
@@ -108,15 +133,18 @@ async function exchangeOnce(deps: ExchangeDeps, quiet: boolean) {
     // Antes da lista: o que chegar ao Drive depois dela aparece na próxima consulta.
     const marker = await drive.newsMarker(token)
     const files = await drive.listEventFiles(token)
+    const inDrive = spansIn(files)
+    // Se o envio falhar, a tela ainda sabe o que falta.
+    await driveReports.save({ ...(await driveReports.last()), delivered: [...inDrive] })
     const received = await receive(deps, token, files)
     problems.push(...received.problems)
     // Não receber não impede de enviar.
     const held = await ledger.heldSpans()
-    await send(deps, { token, files, held })
+    await whileSending(() => send(deps, { token, inDrive, held }))
     if (received.failure) throw received.failure
     const finishedAt = problems.length ? (await driveReports.last())?.finishedAt : now()
     const settled = { marker, held: asText(held) }
-    await driveReports.save({ finishedAt, problem: problems.join(' ') || undefined, settled })
+    await driveReports.save({ finishedAt, problem: problems.join(' ') || undefined, settled, delivered: [...held] })
   } catch (error) {
     await reportFailure(deps, token, error as Error, { quiet, problems })
   }
@@ -183,13 +211,11 @@ async function receive(
  */
 async function send(
   deps: ExchangeDeps,
-  { token, files, held }: { token: string; files: DriveFile[]; held: Map<string, Span[]> },
+  { token, inDrive, held }: { token: string; inDrive: Map<string, Span[]>; held: Map<string, Span[]> },
 ) {
-  const inDrive = files.map(({ name }) => parseEventFileName(name))
-  const missing = [...held].flatMap(([device, spans]) => {
-    const covered = inDrive.flatMap((file) => (file?.device === device ? [file.span] : []))
-    return missingSpans(covered, spans).map((span) => ({ device, span }))
-  })
+  const missing = [...held].flatMap(([device, spans]) =>
+    missingSpans(inDrive.get(device) ?? [], spans).map((span) => ({ device, span })),
+  )
   if (missing.length) deps.activity?.report('Enviando ao Google Drive…')
   for (const { device, span } of missing) await sendSpan(deps, { token, device, span })
 }

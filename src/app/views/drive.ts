@@ -2,6 +2,7 @@ import { html } from 'hono/html'
 import type { DriveReport } from '../../domain/ports.ts'
 import type { ConnectedDrive, DriveStatus } from '../drive.ts'
 import { instantLabel } from '../format.ts'
+import { googleLink, waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
 
 const lastExchange = ({ finishedAt }: DriveReport) =>
@@ -13,10 +14,10 @@ function connected({ expired, account }: ConnectedDrive, report: DriveReport) {
 ${problem ? html`<p id="drive-problem" class="attention text-sm break-words">${problem}</p>` : ''}
 <div class="flex flex-wrap gap-2">${
     expired
-      ? html`<a id="renew-drive" class="button" href="/drive/connect?silent=1">Renovar acesso</a>`
-      : html`<button type="button" id="sync-drive" class="button" data-on:click="@post('/drive/sync')" data-indicator:exchanging data-attr:disabled="$exchanging">Trocar agora</button>`
+      ? googleLink({ id: 'renew-drive', href: '/drive/connect?silent=1', look: 'button' }, 'Renovar acesso')
+      : html`<button type="button" id="sync-drive" class="button" data-on:click="@post('/drive/sync')" data-indicator:_exchanging ${waiting('_exchanging', 'Trocar agora', 'Trocando com o Drive…')}>Trocar agora</button>`
   }
-<button type="button" id="disconnect-drive" class="button-quiet" data-on:click="@post('/drive/disconnect')">Desconectar</button></div>
+<button type="button" id="disconnect-drive" class="button-quiet" data-on:click="@post('/drive/disconnect')" data-indicator:_leaving_drive ${waiting('_leaving_drive', 'Desconectar', 'Desconectando…')}>Desconectar</button></div>
 <p class="text-sm text-muted">Desconectar vale só para este aparelho e não apaga nada do Drive. Para retirar a permissão de todos, use a página de segurança da sua conta Google.</p>`
 }
 
@@ -25,7 +26,7 @@ export const driveSettings = (
   report: DriveReport = {},
 ) => html`<div id="drive-settings" class="space-y-3">
 <p class="text-sm text-muted">Opcional. Seus aparelhos trocam o histórico por uma pasta no seu Drive. O app só alcança os arquivos que ele mesmo criou.</p>
-${status.connected ? connected(status, report) : html`<a id="connect-drive" class="button" href="/drive/connect">Conectar Google Drive</a>`}
+${status.connected ? connected(status, report) : googleLink({ id: 'connect-drive', href: '/drive/connect', look: 'button' }, 'Conectar Google Drive')}
 </div>`
 
 /** Para onde o Google volta. O acesso vem depois do "#", que só a página enxerga. */

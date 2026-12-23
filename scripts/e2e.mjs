@@ -36,7 +36,7 @@ const bank = {
     {
       id: 'checking',
       type: 'BANK',
-      name: 'Conta corrente',
+      name: 'Conta corrente inventada com um nome comprido como os que os bancos mandam',
       balance: 4321.09,
       currencyCode: 'BRL',
       updatedAt: daysAgo(0),
@@ -86,6 +86,8 @@ const google = {
   lastLogin: undefined,
   unreachable: false,
   down: false,
+  /** Quanto cada envio demora, em ms. */
+  uploadDelay: 0,
   downloads: 0,
   /** Pastas e o LEIA-ME. */
   others: [],
@@ -135,6 +137,7 @@ const googleServer = createServer(async (req, res) => {
     return send(google.files.find((sent) => url.pathname.endsWith('/' + sent.id)).content)
   }
   if (url.pathname.startsWith('/upload/')) {
+    await new Promise((resolve) => setTimeout(resolve, google.uploadDelay))
     const [metadata, content] = body
       .split('\r\n\r\n')
       .slice(1)
@@ -275,7 +278,7 @@ try {
   await check('conectado, o app sincroniza sozinho ao abrir', async () => {
     await page.goto(BASE + '/settings')
     await page.click('#dev-credential')
-    await visible('#credential-form', 'Guardado')
+    await visible('#toast', 'Guardado')
     await page.goto(BASE + '/')
     await visible('.total', '4.321,09')
     await visible('#sync-badge', 'Sincronizado agora')
@@ -377,14 +380,16 @@ try {
   })
   await check('criar tag nos Ajustes a oferece na lista, e nome repetido é recusado', async () => {
     await page.goto(BASE + '/settings')
-    const create = async (name, answer) => {
+    const create = async (name, place, answer) => {
+      expect(await page.isDisabled('#tag-settings .button'), 'deixaria criar sem nome')
       await page.fill('#tag-settings [name=name]', name)
       await page.click('#tag-settings .button')
-      await visible('#tag-settings [role=status]', answer)
+      await visible(place, answer)
     }
-    await create('<b>Viagem</b>', 'Tag criada')
+    await create('<b>Viagem</b>', '#toast', 'Tag criada')
     expect((await page.inputValue('#tag-settings [name=name]')) === '', 'o campo não voltou vazio')
-    await create('lazer', 'já existe')
+    await create('lazer', '#tag-settings [role=alert]', 'já existe')
+    expect((await page.inputValue('#tag-settings [name=name]')) === 'lazer', 'a recusa apagou o que foi digitado')
     expect((await page.locator('.tag').count()) === 9, 'esperava 9 tags')
     await page.goto(BASE + '/transactions')
     await chooseTag('Salário', '<b>Viagem</b>')
@@ -701,7 +706,7 @@ try {
     const before = await eventIds()
     await page.goto(BASE + '/settings')
     await page.click('#dev-credential')
-    await visible('#credential-form', 'Guardado')
+    await visible('#toast', 'Guardado')
     await sync()
     expect((await eventIds()) === before, 'surgiram eventos repetidos')
   })
@@ -798,7 +803,7 @@ try {
     expect(before.size === 2, before.size + ' aparelhos no histórico')
     await page.goto(BASE + '/settings')
     await page.click('#dev-credential')
-    await visible('#credential-form', 'Guardado')
+    await visible('#toast', 'Guardado')
     bank.transactions.push(transaction('t15', 'checking', 0, -9, 'DEBIT', 'Padaria'))
     await sync()
     await visible('.transaction', 'Padaria')
@@ -836,7 +841,7 @@ try {
     for (const [how, erase] of Object.entries(erasures)) {
       await page.goto(BASE + '/settings')
       await page.click('#dev-credential')
-      await visible('#credential-form', 'Guardado')
+      await visible('#toast', 'Guardado')
       await erase()
       const response = await page.goto(BASE + '/')
       expect(response.status() === 200, how + ': respondeu ' + response.status())
@@ -936,6 +941,8 @@ try {
     expect(google.files.length === before && google.logins === 0, 'saiu da tela ou trocou sem acesso')
     await openBadge()
     await visible('#sync-badge', 'só neste aparelho')
+    await visible('#pending-changes li', 'Salário')
+    await visible('.transaction', 'Só neste aparelho')
     if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-expired.png') })
     await page.click('#renew-access')
     await page.waitForURL(screen)
@@ -944,6 +951,73 @@ try {
     await visible('#sync-badge', 'Próxima em')
     expect(!(await page.textContent('#sync-badge')).includes('Drive parado'), 'o aviso ficou depois de renovar')
     expect(google.logins === 1 && google.lastLogin.has('login_hint'), 'pediu a conta de novo')
+  })
+  await check('cada mudança mostra se está na fila, sendo enviada ou se chegou, e a folha se esvazia', async () => {
+    await page.goto(BASE + '/transactions')
+    await openBadge()
+    await visible('#pending-changes', 'já estão no Drive')
+    google.uploadDelay = 2500
+    await chooseTag('Salário', 'Lazer')
+    await visible('.transaction', 'Na fila')
+    await visible('#pending-changes', '1 mudança na fila')
+    await visible('#pending-changes li', 'Tag: Lazer')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'pending-waiting.png') })
+    await visible('.transaction', 'Enviando…')
+    await visible('#pending-changes', 'Enviando 1 mudança')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'pending-sending.png') })
+    await visible('.transaction', 'Chegou ao Drive')
+    if (screenshots) {
+      await openBadge()
+      await page.locator('.transaction', { hasText: 'Chegou ao Drive' }).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: join(screenshots, 'pending-arrived.png') })
+      await openBadge()
+    }
+    google.uploadDelay = 0
+    await visible('#pending-changes', 'já estão no Drive')
+    await page.locator('.change', { hasText: 'Chegou ao Drive' }).waitFor({ state: 'detached', timeout: 8000 })
+  })
+  await check(
+    'com o Drive fora do ar, a fila sobrevive ao encerramento do app e diz quando tenta de novo',
+    async () => {
+      google.down = true
+      await chooseTag('Salário', 'Saúde')
+      await visible('#pending-changes', 'tenta de novo em')
+      const cdp = await context.newCDPSession(page)
+      await cdp.send('ServiceWorker.enable')
+      await cdp.send('ServiceWorker.stopAllWorkers')
+      await page.goto(BASE + '/transactions')
+      await visible('.transaction', 'Na fila')
+      await openBadge()
+      await visible('#pending-changes li', 'Tag: Saúde')
+      google.down = false
+      await exchange()
+      await visible('#toast', 'estão iguais')
+      await openBadge()
+      await visible('#pending-changes', 'já estão no Drive')
+    },
+  )
+  await check('a tela que se atualiza não apaga nem tira o foco do que está sendo digitado', async () => {
+    await page.goto(BASE + '/settings')
+    await page.click('#tag-settings [name=name]')
+    await page.keyboard.type('Pres')
+    const shownBefore = await page.textContent('#sync-badge')
+    await page.waitForFunction((text) => document.querySelector('#sync-badge').textContent !== text, shownBefore)
+    await page.keyboard.type('ente')
+    expect((await page.inputValue('#tag-settings [name=name]')) === 'Presente', 'perdeu o texto ou o foco')
+    expect(await page.isEnabled('#tag-settings .button'), 'não deixa criar')
+  })
+  await check('com menos movimento pedido no aparelho, nada gira nem desliza', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const duration = await page.evaluate(() => {
+      const element = document.createElement('p')
+      element.className = 'toast animate-spin'
+      document.body.append(element)
+      const { animationDuration, animationIterationCount } = getComputedStyle(element)
+      element.remove()
+      return [parseFloat(animationDuration), animationIterationCount]
+    })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    expect(duration[0] < 0.001 && duration[1] === '1', duration.join())
   })
   await check('a volta do Google não leva a outro site', async () => {
     for (const from of [
@@ -1045,7 +1119,7 @@ try {
   await check('desconectar apaga o acesso e mantém os dados', async () => {
     await page.goto(BASE + '/settings')
     await page.click('#disconnect')
-    await visible('#credential-form', 'Desconectado')
+    await visible('#toast', 'Desconectado')
     await page.goto(BASE + '/')
     await visible('#sync-actions', 'Conectar ao Pluggy')
     await visible('.total', '4.321,09')
@@ -1056,7 +1130,9 @@ try {
     await page.fill('[name=clientSecret]', 'segredo-inventado')
     await page.fill('[name=itemIds]', 'item-inventado')
     await page.click('#credential-form .button')
-    await visible('#credential-form', 'Guardado')
+    await visible('#toast', 'Guardado')
+    expect((await page.inputValue('[name=clientSecret]')) === '', 'o segredo continuou na tela')
+    expect(await page.isDisabled('#credential-form .button'), 'guardaria campos vazios')
     await sync()
     const readable = await page.evaluate(async () => {
       const db = await new Promise((resolve) => {
