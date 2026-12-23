@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { eventFileName, joinSpans, missingSpans, parseEventFile, parseEventFileName, type Span } from './event-file.ts'
+import {
+  eventFileName,
+  joinSpans,
+  missingSpans,
+  parseEventFile,
+  parseEventFileName,
+  type Span,
+  writeEventFile,
+} from './event-file.ts'
+import type { Fact, LedgerEvent } from './events.ts'
 
 const span = (after: number, through: number): Span => ({ after, through })
 
@@ -52,6 +61,27 @@ const content = (events: unknown[], extra = {}) =>
 
 test('arquivo válido é aceito, mesmo com saltos nos números', () => {
   assert.deepEqual(parseEventFile(name, content([event])), { device: 'phone', span: span(2, 9), events: [event] })
+})
+
+test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
+  const account = { accountId: 'a1', connectionId: 'i1', institution: 'Banco', name: 'Conta', currency: 'BRL' }
+  const transaction = { transactionId: 'a1:t1', accountId: 'a1', day: '2026-12-01', cents: -500, currency: 'BRL' }
+  // Um tipo novo sem exemplo aqui não compila.
+  const facts: { [T in Fact['type']]: Extract<Fact, { type: T }> } = {
+    AccountImported: { type: 'AccountImported', ...account, kind: 'bank' },
+    BalanceRecorded: { type: 'BalanceRecorded', accountId: 'a1', day: '2026-12-01', cents: 100 },
+    TransactionImported: { type: 'TransactionImported', ...transaction, description: 'Pão "doce"', pending: false },
+    TransactionRemoved: { type: 'TransactionRemoved', transactionId: 'a1:t1', accountId: 'a1' },
+    TagCreated: { type: 'TagCreated', tagId: 'custom:viagem', name: 'Viagem' },
+    TagSet: { type: 'TagSet', transactionId: 'a1:t1', accountId: 'a1', tagId: null },
+  }
+  const events = Object.values(facts).map((fact, i): LedgerEvent => {
+    const clock = i + 1
+    return { ...fact, id: 'phone:' + clock, device: 'phone', clock, version: 1 }
+  })
+  const file = { device: 'phone', span: span(0, events.length), events }
+  const written = writeEventFile(file)
+  assert.deepEqual(parseEventFile(written.name, written.content), file)
 })
 
 test('um só evento errado recusa o arquivo inteiro', () => {

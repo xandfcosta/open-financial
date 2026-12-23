@@ -1,5 +1,6 @@
 import { html } from 'hono/html'
 import type { Fragment } from '../stream.ts'
+import { SYNC_EVERY_MS } from '../sync.ts'
 
 export type Section = 'overview' | 'transactions' | 'settings'
 const LINKS: { section: Section; href: string; label: string; icon: string }[] = [
@@ -32,7 +33,7 @@ export const layout = ({
 }) => html`<!doctype html>
 <html lang="pt-BR" data-nonce="${nonce}">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="sync-every-ms" content="${SYNC_EVERY_MS}">
 <title>${title} · Open Financial</title>
 <link rel="stylesheet" href="/assets/styles.css"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg">
 <script type="module" src="/datastar.js" nonce="${nonce}"></script>

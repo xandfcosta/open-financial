@@ -25,8 +25,10 @@ de outro; só recria o que sumiu.
   ([0005](0005-o-estado-se-projeta-de-eventos-imutaveis.md)), e um salto não diz se falta algo.
 - Quem tem um trecho por inteiro recria o arquivo dele que sumiu, mesmo que seja de
   outro aparelho. Um buraco não impede de usar os outros arquivos.
-- Ao sincronizar, a ordem é receber do Drive, ler o banco e enviar. Assim, o que outro
-  aparelho já leu do banco não vira evento de novo.
+- Uma troca recebe e depois envia, e só uma roda por vez. Um pedido feito durante outra
+  gera mais uma rodada no fim: a que está em andamento pode já ter passado da mudança.
+- Sincronizar é trocar, ler o banco e trocar de novo. Assim, o que outro aparelho já leu do
+  banco não vira evento de novo.
 - Arquivo recebido é conferido por inteiro antes de entrar. Um evento errado, ou de uma
   versão que o app não conhece, recusa o arquivo todo, com aviso.
 - O Drive aceita nomes repetidos, então a repetição se resolve pelo ID do evento,

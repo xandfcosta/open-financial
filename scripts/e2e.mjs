@@ -25,6 +25,10 @@ const transaction = (id, accountId, days, amount, type, description, extra = {})
 })
 const bank = {
   down: false,
+  /** Quanto demora cada página de transações, em ms. */
+  delay: 0,
+  /** Quantas vezes o app leu o banco. */
+  reads: 0,
   authCalls: 0,
   accounts: [
     {
@@ -47,7 +51,7 @@ const bank = {
     transaction('c3', 'card', 41, 19.9, 'DEBIT', 'Assinatura de streaming'),
   ],
 }
-const pluggy = createServer((req, res) => {
+const pluggy = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
   const send = (status, body) => {
     res.writeHead(status, {
@@ -65,7 +69,9 @@ const pluggy = createServer((req, res) => {
   }
   if (url.pathname.startsWith('/items/'))
     return send(200, { status: 'UPDATED', lastUpdatedAt: daysAgo(0), connector: { name: 'Banco Inventado' } })
+  if (url.pathname === '/accounts') bank.reads++
   if (url.pathname === '/accounts') return send(200, { results: bank.accounts })
+  if (bank.delay) await new Promise((resolve) => setTimeout(resolve, bank.delay))
   // Uma transação por página, para o cursor ser usado de verdade.
   const all = bank.transactions.filter((t) => t.accountId === url.searchParams.get('accountId'))
   const index = Number(url.searchParams.get('after') ?? 0)
@@ -462,11 +468,47 @@ try {
     await visible('#drive-settings', 'Última troca em')
     expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
   })
+  await check('sair do Resumo no meio não interrompe, e voltar espera o resultado', async () => {
+    const sent = google.files.length
+    bank.transactions.push(transaction('c9', 'card', 0, 21, 'DEBIT', 'Padaria Nova'))
+    bank.delay = 300
+    const reads = bank.reads
+    await page.goto(BASE + '/')
+    await page.click('#sync')
+    await visible('#sync-progress', 'Lendo')
+    await page.goto(BASE + '/transactions')
+    await page.goto(BASE + '/')
+    await visible('.transaction', 'Padaria Nova')
+    expect(google.files.length === sent + 1, 'a novidade não foi ao Drive')
+    expect(bank.reads === reads + 1, 'leu o banco ' + (bank.reads - reads) + ' vezes')
+    bank.delay = 0
+  })
+  await check('app encerrado no meio da sincronização recomeça ao abrir', async () => {
+    bank.transactions.push(transaction('c10', 'card', 0, 22, 'DEBIT', 'Quitanda'))
+    bank.delay = 300
+    await page.goto(BASE + '/')
+    await page.click('#sync')
+    await visible('#sync-progress', 'Lendo')
+    await page.goto('about:blank')
+    const other = await context.newPage()
+    const cdp = await context.newCDPSession(other)
+    await cdp.send('ServiceWorker.enable')
+    await cdp.send('ServiceWorker.stopAllWorkers')
+    await other.close()
+    bank.delay = 0
+    await page.waitForTimeout(500)
+    await page.goto(BASE + '/transactions')
+    expect((await page.locator('.transaction', { hasText: 'Quitanda' }).count()) === 0, 'o app não foi encerrado')
+    await page.goto(BASE + '/')
+    await visible('.transaction', 'Quitanda')
+    await visible('#sync-progress', 'Atualizado em')
+  })
   await check('arquivo apagado do Drive volta sozinho na próxima sincronização', async () => {
+    const total = google.files.length
     const [lost] = google.files.splice(0, 1)
     await sync()
-    expect(google.files.length === 2, google.files.length + ' arquivos')
-    expect(JSON.stringify(google.files[1].content) === JSON.stringify(lost.content), 'voltou diferente')
+    expect(google.files.length === total, google.files.length + ' arquivos')
+    expect(JSON.stringify(google.files.at(-1).content) === JSON.stringify(lost.content), 'voltou diferente')
   })
   const first = { context, page }
   await openBrowser(otherProfile)
@@ -575,7 +617,7 @@ try {
     await page.evaluate(
       () =>
         new Promise((ready) => {
-          navigator.locks.request('drive', () => {
+          navigator.locks.request('sync', () => {
             ready()
             return new Promise((release) => (window.finishSync = release))
           })

@@ -4,7 +4,8 @@ PWA de controle financeiro pessoal. Os dados vêm do Pluggy, ficam no aparelho e
 pertencem ao dono. Não existe servidor nosso.
 
 O porquê de cada regra está em `adr/`. **Leia o ADR antes de contrariar a regra.**
-ADR em "Proposta" ainda não foi provado: não trate como fato.
+ADR em "Proposta" ainda não foi provado: não trate como fato. Os termos do projeto estão no
+[CONTEXT.md](CONTEXT.md).
 
 **Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
 transações, que o dono marca com tags. Ao abrir, os aparelhos também trocam eventos pelo Google Drive. O que já se
@@ -29,7 +30,8 @@ errada; não contorne a regra com `biome-ignore`.
 
 **Service worker**
 - Nada que importe vive só em variável global: ele morre a qualquer momento.
-- Tarefa longa grava cada etapa e retoma de onde parou.
+- Tarefa longa grava cada etapa e retoma de onde parou. Ela não depende da tela que a pediu:
+  sair da tela cancela a resposta, e não o trabalho (`streamFragments`).
 - Prefira HTML curto. SSE é para progresso.
 - O Datastar corta o `@get` quando a tela some e o refaz do zero quando ela volta. Se
   isso atrapalhar, use `openWhenHidden: true`.

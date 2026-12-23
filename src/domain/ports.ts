@@ -71,11 +71,10 @@ export interface Drive {
 export class DriveAccessRefused extends Error {}
 
 export type DriveReport = {
-  /** Fim da última troca que deu certo. */
+  /** Fim da última troca em que receber e enviar deram certo. */
   finishedAt?: number
   problem?: string
-  receiveProblem?: string
-  /** O app já tentou renovar o acesso sozinho desde a última troca. De novo, só com um toque. */
+  /** O app já tentou renovar o acesso sozinho desde que o Drive o aceitou. De novo, só com um toque. */
   renewalTried?: boolean
 }
 export interface DriveReports {
@@ -83,7 +82,13 @@ export interface DriveReports {
   save(report: DriveReport): Promise<void>
 }
 
-export type SyncReport = { attemptedAt: number; finishedAt?: number; problems: string[] }
+export type SyncReport = {
+  attemptedAt: number
+  finishedAt?: number
+  problems: string[]
+  /** Ainda em andamento, ou interrompida antes do fim. */
+  unfinished?: boolean
+}
 export interface SyncReports {
   last(): Promise<SyncReport | undefined>
   save(report: SyncReport): Promise<void>

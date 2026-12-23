@@ -25,9 +25,11 @@ export async function readToken({ secrets, now }: Omit<DriveDeps, 'drive'>) {
   return access && access.expiresAt > now() ? access.token : undefined
 }
 
-/** Trata o acesso como vencido, para o app oferecer a renovação. */
-export const expireAccess = (secrets: Secrets) =>
-  secrets.save(ACCESS, JSON.stringify({ token: '', expiresAt: 0 } satisfies Access))
+/** Trata como vencido o acesso que o Google recusou, para o app oferecer a renovação. Um mais novo continua valendo. */
+export async function expireAccess(secrets: Secrets, token: string) {
+  const access = JSON.parse((await secrets.read(ACCESS)) ?? 'null') as Access | null
+  if (access?.token === token) await secrets.save(ACCESS, JSON.stringify({ token: '', expiresAt: 0 } satisfies Access))
+}
 
 /** `silent` não mostra tela do Google. `fromOverview` volta ao Resumo, e não aos Ajustes. */
 type LoginRequest = { silent: boolean; fromOverview: boolean }
