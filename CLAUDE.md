@@ -108,7 +108,8 @@ pnpm e2e         # Chromium real contra um Pluggy de mentira
 pnpm verify      # tudo acima, sem o fix
 ```
 
-O `pnpm install` liga o hook que corrige com o Biome os arquivos de cada commit.
+O `pnpm install` liga o hook de commit. Ele barra o commit que leva um valor do `.env` e
+corrige com o Biome os arquivos.
 
 ## Trabalho
 
