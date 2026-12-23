@@ -47,18 +47,17 @@ function setup({ connected = true, last = undefined as SyncReport | undefined } 
   })
   return { state, sync }
 }
-const silent = () => {}
 
 test('troca com o Drive, lê todos os bancos e troca de novo', async () => {
   const { state, sync } = setup()
-  await sync.run(silent)
+  await sync.run()
   assert.deepEqual(state.steps, ['troca', 'banco 1', 'banco 2', 'troca'])
   assert.deepEqual(state.report, { attemptedAt: 1000, finishedAt: 1000, problems: [] })
 })
 
 test('sem banco conectado, só troca com o Drive, e não diz que leu o banco', async () => {
   const { state, sync } = setup({ connected: false })
-  await sync.run(silent)
+  await sync.run()
   assert.deepEqual(state.steps, ['troca', 'troca'])
   assert.deepEqual(state.report, { attemptedAt: 1000, problems: [] })
 })
@@ -66,7 +65,7 @@ test('sem banco conectado, só troca com o Drive, e não diz que leu o banco', a
 test('um banco que falha é avisado e não impede o outro', async () => {
   const { state, sync } = setup({ last: { attemptedAt: 1, finishedAt: 2, problems: [] } })
   state.failing = '1'
-  await sync.run(silent)
+  await sync.run()
   assert.deepEqual(state.steps, ['troca', 'banco 2', 'troca'])
   assert.deepEqual(state.report, {
     attemptedAt: 1000,
@@ -79,13 +78,14 @@ test('um banco que falha é avisado e não impede o outro', async () => {
 test('está na hora na primeira vez, depois do intervalo ou a pedido', async () => {
   const { state, sync } = setup()
   assert.equal(await sync.isDue(), true)
-  await sync.run(silent)
-  state.now += SYNC_EVERY_MS
+  await sync.run()
+  state.now += SYNC_EVERY_MS - 1
   assert.equal(await sync.isDue(), false)
+  assert.equal(await sync.nextAt(), state.now + 1)
   await sync.resumeOnOpen()
   assert.equal(await sync.isDue(), true)
-  await sync.run(silent)
-  state.now += SYNC_EVERY_MS + 1
+  await sync.run()
+  state.now += SYNC_EVERY_MS
   assert.equal(await sync.isDue(), true)
 })
 
@@ -95,7 +95,7 @@ test('interrompida no meio, a próxima abertura recomeça sem esperar o interval
   state.onRecord = async () => {
     atInterruption = state.report
   }
-  await sync.run(silent)
+  await sync.run()
   // O navegador encerrou o app na leitura do banco: só ficou o que já estava gravado.
   assert.equal(await setup({ last: atInterruption }).sync.isDue(), true)
 })
@@ -105,10 +105,12 @@ test('pedido durante uma sincronização espera por ela, sem ler o banco de novo
   let second: Promise<void> | undefined
   let erased: boolean | undefined
   state.onRecord = async () => {
-    second ??= sync.run(silent).then(() => void state.steps.push('segundo pedido'))
+    second ??= sync.run().then(() => void state.steps.push('segundo pedido'))
     erased = await sync.unlessRunning(async () => {})
+    assert.equal(await sync.isRunning(), true)
   }
-  await sync.run(silent)
+  assert.equal(await sync.isRunning(), false)
+  await sync.run()
   await second
   assert.deepEqual(state.steps, ['troca', 'banco 1', 'banco 2', 'troca', 'segundo pedido'])
   assert.equal(erased, false)

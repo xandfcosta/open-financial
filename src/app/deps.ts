@@ -22,6 +22,8 @@ export type Deps = {
   version: AppVersion
   /** A versão publicada no site. Ausente quando ele não responde. */
   latestVersion: () => Promise<AppVersion | undefined>
+  /** Há uma versão nova esperando esta terminar o que está fazendo? */
+  isUpdateWaiting: () => boolean
   /** Busca a versão publicada. Quando ela assume, a página recarrega sozinha. */
   updateApp: () => Promise<unknown>
   /** Só existe em desenvolvimento: lê o .env pelo servidor local. */

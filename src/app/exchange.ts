@@ -7,8 +7,9 @@ import {
   writeEventFile,
 } from '../domain/event-file.ts'
 import { DriveAccessRefused, DriveOverloaded } from '../domain/ports.ts'
-import { type ExchangeDeps, expireAccess, readToken } from './drive.ts'
-import { whenFree } from './locks.ts'
+import type { Activity } from './activity.ts'
+import { type ExchangeDeps as DriveExchangeDeps, expireAccess, readToken } from './drive.ts'
+import { isHeld, whenFree } from './locks.ts'
 
 const LOCK = 'drive'
 // Cada lote é gravado por inteiro antes do próximo, então interromper não perde o que já chegou.
@@ -20,15 +21,16 @@ const SEND_AFTER_MS = 3000
 const FIRST_PAUSE_MS = 60_000
 const LONGEST_PAUSE_MS = 15 * 60_000
 
-export type ShowProgress = (text: string) => unknown
+type ExchangeDeps = DriveExchangeDeps & { activity?: Activity }
 type DriveFile = { id: string; name: string }
 
 export type Exchange = {
+  isRunning(): Promise<boolean>
   /**
    * Recebe o que falta aqui e envia o que falta no Drive. Não falha: o resultado vai para o
-   * relatório da troca. Só quem começa a rodada acompanha o andamento.
+   * relatório da troca.
    */
-  run(show?: ShowProgress): Promise<void>
+  run(): Promise<void>
   /**
    * Troca só se algo mudou aqui ou no Drive. É o app que pede, e não o dono: uma falha não vira
    * aviso, porque a próxima consulta tenta de novo.
@@ -48,7 +50,7 @@ export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS):
   let nextIsQuiet = true
   let soon: Promise<void> | undefined
 
-  function run(show: ShowProgress, isQuiet: boolean) {
+  function run(isQuiet: boolean) {
     // Basta um pedido do dono para a rodada avisar o que der errado.
     nextIsQuiet &&= isQuiet
     // O `then` garante que `next` já esteja anotado quando a rodada começar e o limpar.
@@ -57,8 +59,9 @@ export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS):
         const quiet = nextIsQuiet
         next = undefined
         nextIsQuiet = true
-        return exchangeOnce(deps, show, quiet)
-      }),
+        deps.activity?.report()
+        return exchangeOnce(deps, quiet)
+      }).finally(() => deps.activity?.report()),
     )
     return next
   }
@@ -76,11 +79,12 @@ export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS):
         return whenFree(LOCK, () => reportFailure(deps, token, error as Error, { quiet: true }))
       }
     }
-    await run(() => {}, true)
+    await run(true)
   }
 
   return {
-    run: (show = () => {}) => run(show, false),
+    isRunning: () => isHeld(LOCK),
+    run: () => run(false),
     check,
     checkSoon() {
       soon ??= new Promise((resolve) => setTimeout(resolve, sendAfterMs)).then(() => {
@@ -95,7 +99,7 @@ export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS):
 
 const asText = (held: Map<string, Span[]>) => JSON.stringify([...held])
 
-async function exchangeOnce(deps: ExchangeDeps, show: ShowProgress, quiet: boolean) {
+async function exchangeOnce(deps: ExchangeDeps, quiet: boolean) {
   const { drive, driveReports, ledger, now } = deps
   const token = await readToken(deps)
   if (!token) return
@@ -104,11 +108,11 @@ async function exchangeOnce(deps: ExchangeDeps, show: ShowProgress, quiet: boole
     // Antes da lista: o que chegar ao Drive depois dela aparece na próxima consulta.
     const marker = await drive.newsMarker(token)
     const files = await drive.listEventFiles(token)
-    const received = await receive(deps, token, files, show)
+    const received = await receive(deps, token, files)
     problems.push(...received.problems)
     // Não receber não impede de enviar.
     const held = await ledger.heldSpans()
-    await send(deps, { token, files, held }, show)
+    await send(deps, { token, files, held })
     if (received.failure) throw received.failure
     const finishedAt = problems.length ? (await driveReports.last())?.finishedAt : now()
     const settled = { marker, held: asText(held) }
@@ -141,10 +145,9 @@ async function reportFailure(
  * recusados, e `failure` é o que interrompeu os downloads.
  */
 async function receive(
-  { drive, ledger }: ExchangeDeps,
+  { drive, ledger, activity }: ExchangeDeps,
   token: string,
   files: DriveFile[],
-  show: ShowProgress,
 ): Promise<{ problems: string[]; failure?: Error }> {
   const held = await ledger.heldSpans()
   const wanted = files.filter(({ name }) => {
@@ -154,7 +157,7 @@ async function receive(
   const problems: string[] = []
   try {
     for (let start = 0; start < wanted.length; start += FILES_PER_BATCH) {
-      await show(`Recebendo do Google Drive: ${start} de ${wanted.length} arquivos…`)
+      activity?.report(`Recebendo do Google Drive: ${start} de ${wanted.length} arquivos…`)
       const batch = wanted.slice(start, start + FILES_PER_BATCH)
       const read = await Promise.all(
         batch.map(async ({ id, name }) => parseEventFile(name, await drive.readEventFile(token, id))),
@@ -181,14 +184,13 @@ async function receive(
 async function send(
   deps: ExchangeDeps,
   { token, files, held }: { token: string; files: DriveFile[]; held: Map<string, Span[]> },
-  show: ShowProgress,
 ) {
   const inDrive = files.map(({ name }) => parseEventFileName(name))
   const missing = [...held].flatMap(([device, spans]) => {
     const covered = inDrive.flatMap((file) => (file?.device === device ? [file.span] : []))
     return missingSpans(covered, spans).map((span) => ({ device, span }))
   })
-  if (missing.length) await show('Enviando ao Google Drive…')
+  if (missing.length) deps.activity?.report('Enviando ao Google Drive…')
   for (const { device, span } of missing) await sendSpan(deps, { token, device, span })
 }
 

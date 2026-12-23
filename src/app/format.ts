@@ -32,4 +32,19 @@ const instantFormatter = new Intl.DateTimeFormat('pt-BR', {
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 export const dayLabel = (day: string) => capitalize(dayFormatter.format(utcDay(day)))
 export const monthLabel = (month: string) => capitalize(monthFormatter.format(utcDay(month + '-01')))
+/** "5 min", "3 h" ou "2 dias", arredondado para baixo. Menos de um minuto conta como um. */
+export function durationLabel(ms: number) {
+  const minutes = Math.max(1, Math.floor(ms / 60_000))
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} h`
+  const days = Math.floor(hours / 24)
+  return days === 1 ? '1 dia' : `${days} dias`
+}
+/** "09:42". Arredondado para cima: "00:00" só aparece quando acabou mesmo. */
+export function countdownLabel(ms: number) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000))
+  const twoDigits = (value: number) => String(value).padStart(2, '0')
+  return `${twoDigits(Math.floor(seconds / 60))}:${twoDigits(seconds % 60)}`
+}
 export const instantLabel = (instant: number) => instantFormatter.format(instant).replace(',', ' às')

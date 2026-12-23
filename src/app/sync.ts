@@ -1,8 +1,9 @@
 import type { Bank, Ledger, Secrets, SyncReports } from '../domain/ports.ts'
 import { reconcile } from '../domain/reconcile.ts'
+import type { Activity } from './activity.ts'
 import { readCredential } from './credential.ts'
-import type { Exchange, ShowProgress } from './exchange.ts'
-import { unlessBusy, whenFree } from './locks.ts'
+import type { Exchange } from './exchange.ts'
+import { isHeld, unlessBusy, whenFree } from './locks.ts'
 
 const LOCK = 'sync'
 export const SYNC_EVERY_MS = 15 * 60_000
@@ -14,14 +15,17 @@ type SyncDeps = {
   reports: SyncReports
   /** Ausente quando o app foi gerado sem o Drive. */
   exchange?: Exchange
+  activity?: Activity
   now: () => number
 }
 
 export type Sync = {
-  /** Está na hora, ou a última não chegou ao fim? */
+  isRunning(): Promise<boolean>
+  /** Quando a próxima começa. No passado, se está na hora ou se a última não chegou ao fim. */
+  nextAt(): Promise<number>
   isDue(): Promise<boolean>
   /** Troca, banco, troca. Se já houver uma em andamento, só espera ela terminar. */
-  run(show: ShowProgress): Promise<void>
+  run(): Promise<void>
   /** Faz a próxima abertura do app sincronizar, mesmo antes da hora. */
   resumeOnOpen(): Promise<void>
   /** Roda `work` sem deixar nenhuma sincronização começar. Se houver uma em andamento, não roda e devolve falso. */
@@ -30,13 +34,21 @@ export type Sync = {
 
 export function createSync(deps: SyncDeps): Sync {
   const { reports, now } = deps
+  async function nextAt() {
+    const last = await reports.last()
+    return last && !last.unfinished ? last.attemptedAt + SYNC_EVERY_MS : 0
+  }
   return {
-    async isDue() {
-      const last = await reports.last()
-      return !last || Boolean(last.unfinished) || now() - last.attemptedAt > SYNC_EVERY_MS
-    },
-    async run(show) {
-      if (!(await unlessBusy(LOCK, () => syncOnce(deps, show)))) await whenFree(LOCK, async () => {})
+    isRunning: () => isHeld(LOCK),
+    nextAt,
+    isDue: async () => now() >= (await nextAt()),
+    async run() {
+      const { activity } = deps
+      const started = await unlessBusy(LOCK, () => {
+        activity?.report()
+        return syncOnce(deps)
+      }).finally(() => activity?.report())
+      if (!started) await whenFree(LOCK, async () => {})
     },
     resumeOnOpen: async () =>
       reports.save({ attemptedAt: now(), problems: [], ...(await reports.last()), unfinished: true }),
@@ -44,16 +56,16 @@ export function createSync(deps: SyncDeps): Sync {
   }
 }
 
-async function syncOnce(deps: SyncDeps, show: ShowProgress) {
+async function syncOnce(deps: SyncDeps) {
   const { reports, exchange, now } = deps
   const previous = await reports.last()
   const attemptedAt = now()
   // Anotado antes: se o navegador encerrar o app no meio, a próxima abertura recomeça.
   await reports.save({ problems: [], ...previous, attemptedAt, unfinished: true })
   // Primeiro o Drive: o que outro aparelho já leu do banco não vira evento de novo aqui.
-  await exchange?.run(show)
-  const { finished, problems } = await readBanks(deps, show)
-  await exchange?.run(show)
+  await exchange?.run()
+  const { finished, problems } = await readBanks(deps)
+  await exchange?.run()
   await reports.save({ attemptedAt, finishedAt: finished ? now() : previous?.finishedAt, problems })
 }
 
@@ -61,12 +73,12 @@ async function syncOnce(deps: SyncDeps, show: ShowProgress) {
  * Traz as novidades de todas as conexões. Cada conta é gravada por inteiro antes da
  * próxima, então interromper no meio não perde nem repete nada.
  */
-async function readBanks({ bank, ledger, secrets }: SyncDeps, show: ShowProgress) {
+async function readBanks({ bank, ledger, secrets, activity }: SyncDeps) {
   const credential = await readCredential(secrets)
   const problems: string[] = []
   // Só com o Drive também se sincroniza.
   if (!credential) return { finished: false, problems }
-  await show('Conectando ao Pluggy…')
+  activity?.report('Conectando ao Pluggy…')
 
   let finished = true
   for (const connectionId of credential.itemIds) {
@@ -78,10 +90,10 @@ async function readBanks({ bank, ledger, secrets }: SyncDeps, show: ShowProgress
         problems.push(
           `${institution}: o banco não terminou a última atualização, então os dados podem estar incompletos`,
         )
-      await show(`Lendo ${institution}…`)
+      activity?.report(`Lendo ${institution}…`)
       for await (const snapshot of connection.accounts) {
         await ledger.record(snapshot.account.accountId, (current) => reconcile(current, snapshot))
-        await show(`${institution}: ${snapshot.account.name} em dia`)
+        activity?.report(`${institution}: ${snapshot.account.name} em dia`)
       }
     } catch (error) {
       finished = false
