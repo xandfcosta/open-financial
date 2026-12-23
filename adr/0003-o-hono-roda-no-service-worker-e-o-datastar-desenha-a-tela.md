@@ -14,7 +14,10 @@ adaptador oficial para ele.
 O Hono responde às rotas do app de dentro do service worker. O HTML nasce ali, e
 o Datastar aplica as respostas na tela.
 
-- Resposta comum é HTML curto. SSE fica para progresso de tarefa longa.
+- Resposta comum é HTML curto. SSE fica para progresso de tarefa longa e para a conexão ao
+  vivo, que leva à tela aberta o estado da sincronização e os dados novos.
+- A conexão ao vivo dura 30 segundos e é reaberta pela tela. Uma conexão sem fim seria cortada
+  pelo navegador e impediria uma versão nova do service worker de assumir.
 - Nenhum estado que importe vive só na memória do service worker: o navegador
   pode encerrá-lo a qualquer momento.
 - Tarefa longa grava cada etapa e sabe continuar de onde parou.

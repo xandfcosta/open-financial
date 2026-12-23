@@ -1,46 +1,36 @@
 import { html } from 'hono/html'
-import type { DriveReport, SyncReport } from '../../domain/ports.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import type { Tag } from '../../domain/tags.ts'
-import type { ConnectedDrive } from '../drive.ts'
-import { instantLabel, money } from '../format.ts'
-import { driveOverview } from './drive.ts'
+import { money } from '../format.ts'
 import { mainClass } from './layout.ts'
-import { liveAttributes } from './live.ts'
 import { transactionList } from './transaction-list.ts'
 
 export type OverviewData = {
   accounts: Account[]
   recent: Transaction[]
   tags: Tag[]
-  report?: SyncReport
   hasCredential: boolean
-  /** Ausente quando este aparelho não está conectado ao Drive. */
-  drive?: { status: ConnectedDrive; report: DriveReport }
+  hasDrive: boolean
+  /** O Google não renova o acesso ao Drive sem um toque do dono. */
+  needsConfirmation: boolean
   syncOnOpen: boolean
-  /** Ausente quando não há outros aparelhos para acompanhar. */
-  revision?: number
 }
 
-export const syncProgress = (text: string) =>
-  html`<p id="sync-progress" role="status" class="text-sm text-muted">${text}</p>`
-
-function syncAction({ hasCredential, drive, syncOnOpen }: OverviewData) {
-  const connect = hasCredential ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`
-  if (!hasCredential && !drive) return connect
-  return html`${connect}<div data-indicator:syncing ${syncOnOpen ? html`data-init="@post('/sync')"` : ''}>
-<button id="sync" class="button-quiet" data-on:click="@post('/sync')" data-indicator:syncing data-attr:disabled="$syncing">Sincronizar</button></div>`
+/** As ações da sincronização. O estado dela fica no badge do menu. */
+function syncActions({ hasCredential, hasDrive, needsConfirmation, syncOnOpen }: OverviewData) {
+  return html`<section id="sync-actions" aria-label="Sincronização" class="mt-4 flex flex-wrap items-center gap-2">
+${needsConfirmation ? html`<p class="w-full text-sm font-medium text-warning">O Google pediu que você confirme o acesso ao Drive.</p><a id="confirm-drive" class="button" href="/drive/connect?from=overview">Confirmar acesso</a>` : ''}
+${hasCredential ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`}
+${
+  hasCredential || hasDrive
+    ? html`<div data-indicator:syncing ${syncOnOpen ? html`data-init="@post('/sync')"` : ''}><button id="sync" class="button-quiet" data-on:click="@post('/sync')" data-indicator:syncing data-attr:disabled="$syncing">Sincronizar</button></div>`
+    : ''
+}</section>`
 }
 
-function syncPanel(data: OverviewData) {
-  const { report, hasCredential, drive } = data
-  const never = !hasCredential && drive ? 'Nenhum banco conectado neste aparelho' : 'Ainda não sincronizado'
-  return html`<section id="sync-panel" aria-label="Sincronização" class="mt-4 space-y-3 rounded-xl border border-line bg-panel p-4">
-${syncProgress(report?.finishedAt ? `Atualizado em ${instantLabel(report.finishedAt)}` : never)}
-${(report?.problems ?? []).map((problem) => html`<p class="problem text-sm font-medium text-warning">${problem}</p>`)}
-${drive ? driveOverview(drive.status, drive.report) : ''}
-${syncAction(data)}</section>`
-}
+/** Leva o dono ao Google, que volta sozinho ao Resumo. */
+export const driveRenewal = () =>
+  html`<section id="sync-actions" aria-label="Sincronização" class="mt-4" data-init="location.replace('/drive/connect?silent=1&amp;from=overview')"><button class="button-quiet" disabled>Sincronizar</button></section>`
 
 function totals(accounts: Account[]) {
   const byCurrency = new Map<string, number>()
@@ -72,7 +62,7 @@ export function overview(data: OverviewData) {
   )
   const bank = accounts.filter((account) => account.kind === 'bank')
   const cards = accounts.filter((account) => account.kind === 'credit')
-  return html`<main id="overview" class="${mainClass}" ${liveAttributes(data.revision)}>
+  return html`<main id="overview" class="${mainClass}">
 <header class="rounded-2xl bg-brand p-6 text-white">
 <h1 class="text-sm font-medium text-white/80">Saldo em contas</h1>
 ${
@@ -84,7 +74,7 @@ ${
     : html`<p class="mt-2 text-lg">Sincronize para ver suas contas aqui.</p>`
 }
 </header>
-${syncPanel(data)}
+${syncActions(data)}
 ${accountGroup('Contas', bank)}
 ${accountGroup('Cartões', cards)}
 ${recentSection(data.recent, accounts, data.tags)}

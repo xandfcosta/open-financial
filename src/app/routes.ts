@@ -2,20 +2,28 @@ import { type Context, Hono } from 'hono'
 import { html } from 'hono/html'
 import { dayOf } from '../domain/day.ts'
 import { createTag, setTag } from '../domain/tags.ts'
+import { createActivity } from './activity.ts'
 import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
 import { disconnectDrive, driveStatus, finishLogin, shouldRenewAlone, startLogin } from './drive.ts'
 import { createExchange } from './exchange.ts'
 import { type Fragment, streamFragments } from './stream.ts'
 import { createSync } from './sync.ts'
-import { driveCallback, driveRenewal, driveSettings } from './views/drive.ts'
+import { driveCallback, driveSettings } from './views/drive.ts'
 import { layout, mainClass, type Section } from './views/layout.ts'
-import { REVISION_HEADER } from './views/live.ts'
-import { overview, syncProgress } from './views/overview.ts'
+import { driveRenewal, overview } from './views/overview.ts'
 import { type SettingsData, settings } from './views/settings.ts'
+import { liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
 import { tagPicker, tagSettings } from './views/tags.ts'
 import { transactionsPage } from './views/transactions.ts'
 import { versionStatus, versionUpdating } from './views/version.ts'
+
+// O navegador encerra um service worker que demora numa resposta só. Cada conexão é curta, e a
+// tela abre a próxima em seguida; o intervalo entre elas também deixa uma versão nova assumir.
+const CONNECTION_MS = 30_000
+const TICK_MS = 1000
+// Ao abrir, o Resumo começa a própria sincronização, e só ele pode renovar o acesso ao Google.
+const LET_OVERVIEW_START_MS = 3000
 
 const SAVED = 'Guardado. Abra o Resumo para sincronizar.'
 
@@ -26,10 +34,23 @@ async function readFields(c: Context): Promise<Record<string, string | undefined
 export function createApp(deps: Deps) {
   const { bank, drive, driveReports, ledger, secrets, reports, now, readDevCredential } = deps
   const app = new Hono()
-  const exchange = drive && createExchange({ ...deps, drive })
-  const sync = createSync({ ...deps, exchange })
+  const activity = createActivity()
+  const exchange = drive && createExchange({ ...deps, drive, activity })
+  const sync = createSync({ ...deps, exchange, activity })
 
-  function page(c: Context, title: string, section: Section, content: Fragment, status: 200 | 404 = 200) {
+  type PageOptions = {
+    title: string
+    section: Section
+    status?: 200 | 404
+    /** Falso na página que só passa pela tela: ela não deve começar nenhum trabalho. */
+    isLive?: boolean
+  }
+  type Render = (c: Context) => Fragment | Promise<Fragment>
+  async function page(c: Context, { title, section, status = 200, isLive = true }: PageOptions, render: Render) {
+    // Lida antes do conteúdo: se algo mudar no meio, a conexão ao vivo atualiza a tela.
+    const revision = await readRevision()
+    const content = await render(c)
+    const badge = (isLive ? liveUpdates : syncBadge)(await readSyncStatus(), revision)
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
     c.header(
       'Content-Security-Policy',
@@ -37,21 +58,48 @@ export function createApp(deps: Deps) {
     )
     c.header('Cache-Control', 'no-store')
     c.header('Referrer-Policy', 'no-referrer')
-    return c.html(layout({ title, section, nonce, content }), status)
+    return c.html(layout({ title, section, nonce, badge, content }), status)
   }
 
-  /** Lido antes dos dados: se eles mudarem no meio, a próxima consulta atualiza a tela. */
-  async function liveRevision() {
-    if (exchange && (await driveStatus(deps)).connected) return ledger.size()
+  /** Muda sempre que há algo novo para as telas mostrarem. */
+  async function readRevision() {
+    const [size, report, driveReport] = await Promise.all([ledger.size(), reports.last(), driveReports.last()])
+    return [size, report?.attemptedAt, report?.finishedAt, driveReport?.finishedAt].map((part) => part ?? 0).join('-')
+  }
+
+  /** Ausente se não há nada para sincronizar. */
+  async function readSyncStatus(): Promise<SyncBadgeData | undefined> {
+    const [connected, driveState, report, driveReport, isSyncing, isExchanging, nextAt] = await Promise.all([
+      hasCredential(secrets),
+      drive && driveStatus(deps),
+      reports.last(),
+      driveReports.last(),
+      sync.isRunning(),
+      exchange?.isRunning(),
+      sync.nextAt(),
+    ])
+    if (!connected && !driveState?.connected) return
+    return {
+      isRunning: isSyncing || Boolean(isExchanging),
+      step: activity.step(),
+      lastAt: connected ? report?.finishedAt : driveReport?.finishedAt,
+      nextAt,
+      banks: { isConnected: connected, lastAt: report?.finishedAt },
+      drive: driveState?.connected ? { lastAt: driveReport?.finishedAt } : undefined,
+      problems: [
+        ...(report?.problems ?? []),
+        ...(driveReport?.problem ? [`Google Drive: ${driveReport.problem}`] : []),
+      ],
+      isOnline: deps.isOnline(),
+      now: now(),
+    }
   }
 
   async function renderOverview({ opening }: { opening: boolean }) {
-    const revision = await liveRevision()
-    const [accounts, recent, tags, report, isDue, connected, driveState, driveReport] = await Promise.all([
+    const [accounts, recent, tags, isDue, connected, driveState, driveReport] = await Promise.all([
       ledger.accounts(),
       ledger.recentTransactions(8),
       ledger.tags(),
-      reports.last(),
       sync.isDue(),
       hasCredential(secrets),
       drive && driveStatus(deps),
@@ -61,21 +109,19 @@ export function createApp(deps: Deps) {
       accounts,
       recent,
       tags,
-      report,
       hasCredential: connected,
-      drive: driveState?.connected ? { status: driveState, report: driveReport ?? {} } : undefined,
+      hasDrive: Boolean(driveState?.connected),
+      needsConfirmation: Boolean(driveState?.connected && driveState.expired && driveReport?.renewalTried),
       syncOnOpen: opening && isDue && deps.isOnline(),
-      revision,
     })
   }
   async function renderTransactions(c: Context) {
-    const revision = await liveRevision()
     const asked = c.req.query('month') ?? ''
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : dayOf(now()).slice(0, 7)
     const accounts = await ledger.accounts()
     const accountId = accounts.find((account) => account.accountId === c.req.query('account'))?.accountId
     const [transactions, tags] = await Promise.all([ledger.monthTransactions(month, accountId), ledger.tags()])
-    return transactionsPage({ month, accountId, accounts, transactions, tags, revision })
+    return transactionsPage({ month, accountId, accounts, transactions, tags })
   }
   const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
   async function renderSettings(messages: Pick<SettingsData, 'message' | 'eraseMessage'> = {}) {
@@ -101,9 +147,9 @@ export function createApp(deps: Deps) {
     if (exchange) c.executionCtx.waitUntil(exchange.checkSoon())
   }
 
-  app.get('/', async (c) => page(c, 'Resumo', 'overview', await renderOverview({ opening: true })))
-  app.get('/settings', async (c) => page(c, 'Ajustes', 'settings', await renderSettings()))
-  app.get('/transactions', async (c) => page(c, 'Transações', 'transactions', await renderTransactions(c)))
+  app.get('/', async (c) => page(c, { title: 'Resumo', section: 'overview' }, () => renderOverview({ opening: true })))
+  app.get('/settings', async (c) => page(c, { title: 'Ajustes', section: 'settings' }, () => renderSettings()))
+  app.get('/transactions', async (c) => page(c, { title: 'Transações', section: 'transactions' }, renderTransactions))
   app.post('/transactions/tag', async (c) => {
     const { commandId, transactionId, tagId } = await readFields(c)
     if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)
@@ -127,12 +173,51 @@ export function createApp(deps: Deps) {
     streamFragments(
       async (show) => {
         if (drive && (await shouldRenewAlone({ ...deps, drive }))) return show(driveRenewal())
-        await sync.run((text) => show(syncProgress(text)))
+        await sync.run()
         await show(renderOverview({ opening: false }))
       },
       (work) => c.executionCtx.waitUntil(work),
     ),
   )
+
+  // As telas que se atualizam sozinhas. Nas outras, só o badge muda.
+  const liveScreens: Record<string, Render> = {
+    '/': () => renderOverview({ opening: false }),
+    '/transactions': renderTransactions,
+  }
+  app.post('/live/*', async (c) => {
+    const render = liveScreens[c.req.path.slice('/live'.length)]
+    const signals = await c.req.json<{ revision?: string }>()
+    const keepAlive = (work: Promise<void>) => c.executionCtx.waitUntil(work)
+    const openedAt = now()
+    const canGoOn = () => now() - openedAt < CONNECTION_MS && !deps.isUpdateWaiting()
+
+    return streamFragments(async (show, isWatched) => {
+      let shownRevision = signals.revision
+      let shownBadge = ''
+      if (exchange && deps.isOnline() && canGoOn()) keepAlive(exchange.check())
+
+      while (isWatched() && canGoOn()) {
+        // Pedido antes de ler: um aviso dado durante a leitura também conta.
+        const changed = activity.changed()
+        const [revision, status] = await Promise.all([readRevision(), readSyncStatus()])
+        const isDue = status?.isOnline && !status.isRunning && status.now >= status.nextAt
+        if (isDue && isWatched() && status.now - openedAt >= LET_OVERVIEW_START_MS) {
+          // Não renova o acesso ao Google: isso tiraria o dono da tela no meio do uso.
+          keepAlive(sync.run())
+          status.isRunning = true
+        }
+        if (!status?.isRunning && revision !== shownRevision) {
+          if (render) await show(await render(c))
+          shownRevision = revision
+        }
+        const badge = await syncBadge(status, shownRevision)
+        if (String(badge) !== shownBadge) await show(badge)
+        shownBadge = String(badge)
+        await Promise.race([changed, new Promise((resolve) => setTimeout(resolve, TICK_MS))])
+      }
+    }, keepAlive)
+  })
 
   app.post('/credential', async (c) => {
     const form = await c.req.formData()
@@ -181,7 +266,7 @@ export function createApp(deps: Deps) {
       )
     })
     // Endereço autorizado no Google Cloud: mudar aqui exige mudar lá.
-    app.get('/drive', (c) => page(c, 'Google Drive', 'settings', driveCallback()))
+    app.get('/drive', (c) => page(c, { title: 'Google Drive', section: 'settings', isLive: false }, driveCallback))
     app.post('/drive/token', async (c) => {
       const { fromOverview, problem } = await finishLogin(driveDeps, await c.req.text())
       if (!fromOverview) return problem ? c.text(problem, 400) : c.text('/settings')
@@ -193,14 +278,6 @@ export function createApp(deps: Deps) {
       await exchange.whenIdle(() => disconnectDrive(secrets, driveReports))
       return c.html(await renderDrive())
     })
-    const refresh = (path: string, render: (c: Context) => Promise<Fragment>) =>
-      app.post('/refresh' + path, async (c) => {
-        await exchange.check()
-        if (String(await ledger.size()) === c.req.header(REVISION_HEADER)) return c.body(null, 204)
-        return c.html(await render(c))
-      })
-    refresh('/', () => renderOverview({ opening: false }))
-    refresh('/transactions', renderTransactions)
     app.post('/drive/sync', async (c) => {
       await exchange.run()
       return c.html(await renderDrive())
@@ -226,10 +303,9 @@ export function createApp(deps: Deps) {
   app.notFound((c) =>
     page(
       c,
-      'Não encontrada',
-      'overview',
-      html`<main class="${mainClass}"><h1 class="text-2xl font-semibold">Esta página não existe</h1><p class="mt-4"><a class="button" href="/">Ir para o Resumo</a></p></main>`,
-      404,
+      { title: 'Não encontrada', section: 'overview', status: 404 },
+      () =>
+        html`<main class="${mainClass}"><h1 class="text-2xl font-semibold">Esta página não existe</h1><p class="mt-4"><a class="button" href="/">Ir para o Resumo</a></p></main>`,
     ),
   )
   return app

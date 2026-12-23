@@ -65,6 +65,7 @@ const app = createApp({
   eraseDevice: eraseDatabase,
   version: APP_VERSION,
   latestVersion,
+  isUpdateWaiting: () => Boolean(self.registration.waiting),
   updateApp: () => self.registration.update(),
   readDevCredential: location.hostname === 'localhost' ? readDevCredential : undefined,
 })

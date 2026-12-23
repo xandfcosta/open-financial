@@ -7,23 +7,6 @@ import { mainClass } from './layout.ts'
 const lastExchange = ({ finishedAt }: DriveReport) =>
   finishedAt ? `Última troca em ${instantLabel(finishedAt)}.` : 'Nada foi trocado ainda.'
 
-/** O Drive no Resumo: a última troca, o que falhou e o toque que o Google pedir. */
-export function driveOverview({ expired }: ConnectedDrive, report: DriveReport) {
-  const { problem } = report
-  return html`<p id="drive-exchange" class="text-sm text-muted">Google Drive: ${lastExchange(report)}</p>
-${problem ? html`<p class="problem text-sm font-medium text-warning break-words">Google Drive: ${problem}</p>` : ''}
-${
-  expired && report.renewalTried
-    ? html`<p class="text-sm font-medium text-warning">O Google pediu que você confirme o acesso ao Drive.</p>
-<a id="confirm-drive" class="button" href="/drive/connect?from=overview">Confirmar acesso</a>`
-    : ''
-}`
-}
-
-/** Troca o andamento da sincronização pela ida ao Google, que volta sozinha ao Resumo. */
-export const driveRenewal = () =>
-  html`<p id="sync-progress" role="status" class="text-sm text-muted" data-init="location.replace('/drive/connect?silent=1&amp;from=overview')">Renovando o acesso ao Google Drive…</p>`
-
 function connected({ expired, account }: ConnectedDrive, report: DriveReport) {
   const { problem } = report
   return html`<p class="text-sm">Conectado${account ? html` como <strong>${account}</strong>` : ''}. ${lastExchange(report)}${expired ? ' O acesso venceu, o que é normal depois de uma hora.' : ''}</p>

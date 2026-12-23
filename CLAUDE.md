@@ -33,9 +33,13 @@ errada; não contorne a regra com `biome-ignore`.
 - Nada que importe vive só em variável global: ele morre a qualquer momento.
 - Tarefa longa grava cada etapa e retoma de onde parou. Ela não depende da tela que a pediu:
   sair da tela cancela a resposta, e não o trabalho (`streamFragments`).
-- Prefira HTML curto. SSE é para progresso.
+- Prefira HTML curto. SSE é para progresso e para a conexão ao vivo.
 - O Datastar corta o `@get` quando a tela some e o refaz do zero quando ela volta. Se
   isso atrapalhar, use `openWhenHidden: true`.
+- O que o app faz sozinho com a tela aberta parte da conexão ao vivo (`/live`). Ela nunca tira o
+  dono da tela, nem para renovar o acesso ao Google.
+- A conexão ao vivo dura 30 segundos e é reaberta: o navegador encerra o worker que demora, e uma
+  versão nova só assume quando a atual não tem resposta pendente.
 - O Datastar repete requisição interrompida. Todo comando que grava traz o próprio
   ID ([0011](adr/0011-todo-comando-traz-o-proprio-id.md)).
 

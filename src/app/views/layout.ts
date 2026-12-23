@@ -24,11 +24,13 @@ export const layout = ({
   title,
   section,
   nonce,
+  badge,
   content,
 }: {
   title: string
   section: Section
   nonce: string
+  badge: Fragment
   content: Fragment
 }) => html`<!doctype html>
 <html lang="pt-BR" data-nonce="${nonce}">
@@ -40,9 +42,10 @@ export const layout = ({
 <script type="module" src="/assets/client.js" nonce="${nonce}"></script>
 </head>
 <body class="bg-surface text-ink antialiased md:flex">
-<nav aria-label="Principal" class="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:sticky md:top-0 md:h-dvh md:w-56 md:shrink-0 md:flex-col md:gap-1 md:border-r md:border-t-0 md:p-6">
+<nav aria-label="Principal" class="fixed inset-x-0 bottom-0 z-10 flex flex-wrap border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:sticky md:top-0 md:h-dvh md:w-56 md:shrink-0 md:flex-col md:flex-nowrap md:gap-1 md:border-r md:border-t-0 md:p-6">
 <p class="mb-6 hidden font-semibold md:block">Open Financial</p>
 ${LINKS.map((link) => navLink(link, section))}
+${badge}
 </nav>
 ${content}
 </body></html>`

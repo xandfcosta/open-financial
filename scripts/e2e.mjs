@@ -195,6 +195,7 @@ async function openBrowser(directory = profile) {
   page.on('pageerror', (error) => problems.push(error.message))
 }
 const visible = (selector, text) => page.locator(selector, { hasText: text }).first().waitFor({ timeout: 8000 })
+const openBadge = () => page.click('#sync-badge summary')
 const events = () =>
   page.evaluate(() =>
     fetch('/export')
@@ -268,7 +269,8 @@ try {
   await check('primeiro acesso instala o app', async () => {
     await page.goto(BASE + '/')
     await visible('h1', 'Saldo em contas')
-    await visible('#sync-panel', 'Conectar ao Pluggy')
+    await visible('#sync-actions', 'Conectar ao Pluggy')
+    expect(!(await page.isVisible('#sync-badge')), 'o badge apareceu sem nada conectado')
   })
   await check('conectado, o app sincroniza sozinho ao abrir', async () => {
     await page.goto(BASE + '/settings')
@@ -276,7 +278,8 @@ try {
     await visible('#credential-form', 'Guardado')
     await page.goto(BASE + '/')
     await visible('.total', '4.321,09')
-    await visible('#sync-progress', 'Atualizado em')
+    await visible('#sync-badge', 'Sincronizado agora')
+    await visible('#sync-badge', 'Próxima em 14:')
     await visible('#overview', '−R$ 980,40'.replace(' ', String.fromCharCode(160)))
   })
   await check('texto do banco aparece como texto', async () => {
@@ -310,7 +313,13 @@ try {
     bank.down = true
     const before = (await events()).length
     await sync()
-    await visible('.problem', 'o Pluggy respondeu 500')
+    await visible('#sync-badge', '1 aviso')
+    await openBadge()
+    await visible('#sync-badge .problem', 'o Pluggy respondeu 500')
+    await page.waitForTimeout(2500)
+    expect(await page.isVisible('#sync-badge .problem'), 'os detalhes se fecharam sozinhos')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-problem.png') })
+    expect((await page.locator('main .problem').count()) === 0, 'o aviso continua no Resumo')
     await visible('.total', '4.321,09')
     expect((await events()).length === before, 'o histórico mudou')
     bank.down = false
@@ -509,8 +518,11 @@ try {
     const reads = bank.reads
     await page.goto(BASE + '/')
     await page.click('#sync')
-    await visible('#sync-progress', 'Lendo')
-    await page.goto(BASE + '/transactions')
+    await visible('#sync-badge', 'Sincronizando…')
+    await visible('#sync-badge', 'Lendo')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-syncing.png') })
+    await page.goto(BASE + '/settings')
+    await visible('#sync-badge', 'Sincronizando')
     await page.goto(BASE + '/')
     await visible('.transaction', 'Padaria Nova')
     expect(google.files.length === sent + 1, 'a novidade não foi ao Drive')
@@ -522,7 +534,7 @@ try {
     bank.delay = 300
     await page.goto(BASE + '/')
     await page.click('#sync')
-    await visible('#sync-progress', 'Lendo')
+    await visible('#sync-badge', 'Lendo')
     await page.goto('about:blank')
     const other = await context.newPage()
     const cdp = await context.newCDPSession(other)
@@ -535,7 +547,7 @@ try {
     expect((await page.locator('.transaction', { hasText: 'Quitanda' }).count()) === 0, 'o app não foi encerrado')
     await page.goto(BASE + '/')
     await visible('.transaction', 'Quitanda')
-    await visible('#sync-progress', 'Atualizado em')
+    await visible('#sync-badge', 'Sincronizado agora')
   })
   await check('arquivo apagado do Drive volta sozinho na próxima sincronização', async () => {
     const total = google.files.length
@@ -561,7 +573,8 @@ try {
     // Abrir basta: nem o banco nem um botão são precisos.
     await page.goto(BASE + '/')
     await visible('.total', '4.321,09')
-    await visible('#drive-exchange', 'Última troca em')
+    await openBadge()
+    await visible('#drive-exchange', 'última troca em')
     await visible('.transaction', 'Pastel')
     expect(await same(eventIds), 'os históricos são diferentes')
     expect(await same(projection), 'as telas mostrariam coisas diferentes')
@@ -581,6 +594,8 @@ try {
     expect((await shownTag('Supermercado')) === 'Alimentação', 'a troca não voltou')
     use(second)
   })
+  // Reabre a conexão ao vivo, que é quando o app pergunta ao Drive, sem esperar os 30 segundos.
+  const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await check('com os dois abertos, a escolha feita em um aparece no outro sem tocar em nada', async () => {
     use(first)
     await page.goto(BASE + '/transactions')
@@ -597,7 +612,7 @@ try {
       await page.waitForTimeout(100)
     }
     await page.goto(BASE + '/transactions')
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await comeBack()
     await waitTag('Supermercado', 'Lazer')
 
     const before = google.files.length
@@ -608,20 +623,41 @@ try {
     expect(google.files.length === before + 1, google.files.length - before + ' arquivos para três escolhas')
 
     use(first)
-    await page.clock.fastForward(31_000)
+    await comeBack()
     await waitTag('Supermercado', 'Contas')
     await waitTag('Salário', 'Investimento')
     expect(await page.evaluate(() => window.sameDocument), 'a tela recarregou')
   })
+  await check('o badge mostra até o envio rápido de uma tag, e volta sozinho', async () => {
+    await page.goto(BASE + '/transactions')
+    await visible('#sync-badge', 'Próxima em')
+    await page.evaluate(() => {
+      window.badgeTexts = []
+      new MutationObserver(() => window.badgeTexts.push(document.querySelector('#sync-badge').textContent)).observe(
+        document.querySelector('#sync-badge').parentElement,
+        { subtree: true, childList: true, characterData: true, attributes: true },
+      )
+    })
+    const before = google.files.length
+    await chooseTag('Salário', 'Educação')
+    for (let i = 0; i < 80 && google.files.length === before; i++) await page.waitForTimeout(100)
+    await visible('#sync-badge', 'Próxima em')
+    const texts = await page.evaluate(() => window.badgeTexts)
+    expect(
+      texts.some((text) => text.includes('Enviando ao Google Drive')),
+      'o envio não apareceu: ' + [...new Set(texts)].join(' | '),
+    )
+  })
   await check('em segundo plano ou sem novidade, quase não se fala com o Drive', async () => {
-    await page.clock.fastForward(31_000)
+    await comeBack()
     await page.waitForTimeout(500)
     let before = google.requests
-    await page.clock.fastForward(31_000)
+    await comeBack()
     await page.waitForTimeout(500)
     expect(google.requests === before + 1, google.requests - before + ' pedidos sem novidade')
     await page.evaluate(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }))
     before = google.requests
+    await comeBack()
     await page.clock.fastForward(120_000)
     await page.waitForTimeout(500)
     expect(google.requests === before, 'perguntou em segundo plano')
@@ -656,7 +692,6 @@ try {
         }),
     )
     await page.goto(BASE + '/transactions')
-    await page.clock.fastForward(31_000)
     for (let i = 0; i < 80 && google.files.length === before; i++) await page.waitForTimeout(100)
     expect(google.files.length === before + 1, 'a escolha não foi enviada')
     use(second)
@@ -749,7 +784,7 @@ try {
     expect((await stored()) === 0, 'sobraram dados')
     await visible('#connect-drive', 'Conectar')
     await page.goto(BASE + '/')
-    await visible('#sync-panel', 'Conectar ao Pluggy')
+    await visible('#sync-actions', 'Conectar ao Pluggy')
     expect((await page.locator('.transaction').count()) === 0, 'ainda há transações na tela')
   })
   await check('depois de apagar, o Drive devolve o histórico, e o aparelho tem outra identidade', async () => {
@@ -805,7 +840,7 @@ try {
       await erase()
       const response = await page.goto(BASE + '/')
       expect(response.status() === 200, how + ': respondeu ' + response.status())
-      await visible('#sync-panel', 'Conectar ao Pluggy')
+      await visible('#sync-actions', 'Conectar ao Pluggy')
     }
   })
   await second.context.close()
@@ -844,7 +879,8 @@ try {
     await page.goto(BASE + '/')
     await visible('.transaction', 'Livraria')
     await onceInDrive('Livraria')
-    await visible('#drive-exchange', 'Última troca em')
+    await openBadge()
+    await visible('#drive-exchange', 'última troca em')
     expect(google.logins === 1 && google.lastLogin.get('prompt') === 'none', google.logins + ' idas ao Google')
     expect(google.lastLogin.get('login_hint') === 'pessoa@example.com', 'a conta não foi indicada')
     expect(page.url() === BASE + '/', page.url())
@@ -861,12 +897,12 @@ try {
     await visible('#confirm-drive', 'Confirmar acesso')
     await makeDue()
     await page.goto(BASE + '/')
-    await visible('#sync-progress', 'Atualizado em')
+    await visible('#sync-badge', 'Sincronizado agora')
     expect(google.logins === 1, google.logins + ' idas ao Google')
     google.answer = {}
     await page.click('#confirm-drive')
     await onceInDrive('Floricultura')
-    await visible('#sync-progress', 'Atualizado em')
+    await visible('#sync-badge', 'Sincronizado agora')
     expect(!google.lastLogin.has('prompt') && google.lastLogin.has('login_hint'), 'o toque deveria permitir uma tela')
     expect((await page.locator('#confirm-drive').count()) === 0, 'o pedido ficou depois de resolver')
   })
@@ -882,17 +918,63 @@ try {
     await page.goto(BASE + '/')
     await onceInDrive('Sapataria')
   })
+  await check('quando a contagem acaba, sincroniza sozinho em qualquer tela, sem sair dela', async () => {
+    await waitHours()
+    await page.goto(BASE + '/transactions')
+    await visible('#sync-badge', 'Próxima em instantes')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'badge.png') })
+    await page.evaluate(() => (window.sameDocument = true))
+    bank.transactions.push(transaction('t15', 'checking', 0, -15, 'DEBIT', 'Barbearia'))
+    bank.delay = 300
+    await visible('#sync-badge', 'Sincronizando')
+    await visible('.transaction', 'Barbearia')
+    await visible('#sync-badge', 'Próxima em 14:')
+    bank.delay = 0
+    expect(await page.evaluate(() => window.sameDocument), 'a tela recarregou')
+    expect(google.logins === 0, 'saiu da tela para renovar o acesso')
+    await makeDue()
+    await page.goto(BASE + '/settings')
+    await page.fill('[name=clientId]', 'digitando')
+    await visible('#sync-badge', 'Sincronizado agora')
+    expect((await page.inputValue('[name=clientId]')) === 'digitando', 'perdeu o que o dono digitava')
+  })
   await check('abrir sem rede não tenta nada nem mostra erro', async () => {
     await waitHours()
     await context.setOffline(true)
     await page.goto(BASE + '/')
+    // Trocar de página com uma conexão aberta desfaz a simulação do `navigator.onLine`.
+    await context.setOffline(false)
+    await context.setOffline(true)
+    expect(!(await page.evaluate(() => navigator.onLine)), 'a simulação de falta de rede não valeu')
     await visible('.total', '4.321,09')
     await page.waitForTimeout(800)
     expect(google.logins === 0 && page.url() === BASE + '/', 'tentou renovar')
+    await visible('#sync-badge', 'Sem internet')
     expect((await page.locator('.problem').count()) === 0, 'mostrou erro')
     await context.setOffline(false)
     await page.goto(BASE + '/')
-    await visible('#sync-progress', 'Atualizado em')
+    await visible('#sync-badge', 'Sincronizado agora')
+  })
+  await check('a contagem corre a cada segundo, e continua depois de o navegador encerrar o app', async () => {
+    const shown = async () => (await page.textContent('#sync-badge')).match(/\d\d:\d\d/)?.[0]
+    const seen = new Set()
+    for (let i = 0; i < 35; i++) {
+      seen.add(await shown())
+      await page.waitForTimeout(100)
+    }
+    expect(seen.size >= 3, 'a contagem ficou parada: ' + [...seen])
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('ServiceWorker.enable')
+    await cdp.send('ServiceWorker.stopAllWorkers')
+    const stopped = await shown()
+    for (let i = 0; i < 100 && (await shown()) === stopped; i++) await page.waitForTimeout(100)
+    expect((await shown()) !== stopped, 'a contagem não voltou')
+    await cdp.detach()
+    // Mais que uma conexão inteira.
+    await page.waitForTimeout(32_000)
+    const before = await shown()
+    await page.waitForTimeout(2500)
+    expect((await shown()) !== before, 'a contagem parou depois da primeira conexão')
   })
   await check('resposta do Google que o app não pediu é recusada', async () => {
     google.answer = { state: 'forjado' }
@@ -926,7 +1008,7 @@ try {
     await page.click('#disconnect')
     await visible('#credential-form', 'Desconectado')
     await page.goto(BASE + '/')
-    await visible('#sync-panel', 'Conectar ao Pluggy')
+    await visible('#sync-actions', 'Conectar ao Pluggy')
     await visible('.total', '4.321,09')
   })
   await check('credencial digitada fica cifrada, e a chave não se exporta', async () => {

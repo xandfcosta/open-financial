@@ -7,7 +7,11 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 - **Consulta** (`check`): perguntar se há o que trocar, e trocar só se houver. É o app que faz,
   sem o dono pedir.
 - **Sincronização** (`sync`): uma troca, a leitura dos bancos pelo Pluggy e outra troca. Sem
-  Drive, é só a leitura dos bancos.
+  Drive, é só a leitura dos bancos. Começa sozinha 15 minutos depois da anterior, com o app
+  na tela.
+- **Conexão ao vivo** (`live`): o SSE por onde o service worker manda à tela, a cada segundo, o
+  que mudou. Dura 30 segundos, e a tela abre a próxima. Ao abrir, faz uma consulta; na hora
+  certa, começa a sincronização.
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.
 - **Trecho** (`span`): um intervalo do histórico de um aparelho. O nome de cada arquivo do
   Drive diz o trecho que ele cobre.
