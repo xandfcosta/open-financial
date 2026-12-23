@@ -1,7 +1,8 @@
 import { joinSpans, type Span } from '../domain/event-file.ts'
-import type { LedgerEvent } from '../domain/events.ts'
+import type { Fact, LedgerEvent } from '../domain/events.ts'
 import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
-import { applyToAccount, applyToTransaction, project, type Transaction } from '../domain/projection.ts'
+import { applyToAccount, applyToTags, applyToTransaction, project, type Transaction } from '../domain/projection.ts'
+import { allTags, type Tag } from '../domain/tags.ts'
 import { database, readValue, writeValue } from './db.ts'
 
 // O que já chegou dos outros. Os números de um aparelho saltam quando ele recebe eventos, então
@@ -17,41 +18,82 @@ async function clocksOf(device: string) {
   return keys.map((key) => Number(key.slice(device.length + 1))).sort((a, b) => a - b)
 }
 
+// As tags criadas pelo dono e os últimos comandos dele.
+const TAGS = 'tags'
+const COMMANDS = 'commands'
+// A repetição chega segundos depois: não é preciso lembrar de todos para sempre.
+const COMMANDS_KEPT = 100
+
+const openForWriting = async () =>
+  (await database()).transaction(['values', 'events', 'accounts', 'transactions'], 'readwrite')
+type WriteTransaction = Awaited<ReturnType<typeof openForWriting>>
+
+/** Dá aos fatos um lugar no histórico deste aparelho. */
+async function append(tx: WriteTransaction, facts: Fact[]) {
+  if (!facts.length) return
+  const values = tx.objectStore('values')
+  const device = ((await values.get('device.id')) as string | undefined) ?? crypto.randomUUID()
+  let clock = ((await values.get('clock')) as number | undefined) ?? 0
+  for (const fact of facts) {
+    clock++
+    tx.objectStore('events').add({ ...fact, id: `${device}:${clock}`, device, clock, version: 1 } satisfies LedgerEvent)
+  }
+  values.put(device, 'device.id')
+  values.put(clock, 'clock')
+}
+
 export const ledger: Ledger = {
   async record(accountId, decide) {
     // Só o IndexedDB pode ser esperado aqui dentro: qualquer outra espera encerra a transação.
-    const tx = (await database()).transaction(['values', 'events', 'accounts', 'transactions'], 'readwrite')
-    const values = tx.objectStore('values')
-    const events = tx.objectStore('events')
+    const tx = await openForWriting()
     const accounts = tx.objectStore('accounts')
     const transactions = tx.objectStore('transactions')
     let account = await accounts.get(accountId)
     const known = new Map((await transactions.index('byAccount').getAll(accountId)).map((t) => [t.transactionId, t]))
-    const device = ((await values.get('device.id')) as string | undefined) ?? crypto.randomUUID()
-    let clock = ((await values.get('clock')) as number | undefined) ?? 0
 
     const facts = decide({ account, transactions: [...known.values()] })
+    await append(tx, facts)
     const changed = new Map<string, Transaction>()
     for (const fact of facts) {
-      clock++
-      events.add({ ...fact, id: `${device}:${clock}`, device, clock, version: 1 } satisfies LedgerEvent)
-      if (fact.type === 'AccountImported' || fact.type === 'BalanceRecorded') {
+      if (!('transactionId' in fact)) {
         account = applyToAccount(account, fact)
         continue
       }
       const transaction = applyToTransaction(changed.get(fact.transactionId) ?? known.get(fact.transactionId), fact)
       if (transaction) changed.set(fact.transactionId, transaction)
     }
-    if (facts.length) {
-      if (account) accounts.put(account)
-      for (const transaction of changed.values()) transactions.put(transaction)
-      values.put(device, 'device.id')
-      values.put(clock, 'clock')
-    }
+    if (facts.length && account) accounts.put(account)
+    for (const transaction of changed.values()) transactions.put(transaction)
     await tx.done
     return facts.length
   },
 
+  async perform({ commandId, transactionId }, decide) {
+    // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
+    const tx = await openForWriting()
+    const values = tx.objectStore('values')
+    const transactions = tx.objectStore('transactions')
+    const commands = ((await values.get(COMMANDS)) as string[] | undefined) ?? []
+    if (commands.includes(commandId)) return true
+    let tags = ((await values.get(TAGS)) as Tag[] | undefined) ?? []
+    let transaction = transactionId ? await transactions.get(transactionId) : undefined
+
+    const facts = decide({ transaction, tags: allTags(tags) })
+    if (!facts.length) return false
+    await append(tx, facts)
+    for (const fact of facts) {
+      tags = applyToTags(tags, fact)
+      transaction = applyToTransaction(transaction, fact)
+    }
+    if (transaction) transactions.put(transaction)
+    values.put(tags, TAGS)
+    values.put([...commands, commandId].slice(-COMMANDS_KEPT), COMMANDS)
+    await tx.done
+    return true
+  },
+
+  tags: async () => allTags((await readValue<Tag[]>(TAGS)) ?? []),
+  transaction: async (transactionId) => (await database()).get('transactions', transactionId),
   accounts: async () => (await database()).getAll('accounts'),
 
   async recentTransactions(limit) {
@@ -89,7 +131,7 @@ export const ledger: Ledger = {
 
   async receive(files) {
     // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
-    const tx = (await database()).transaction(['values', 'events', 'accounts', 'transactions'], 'readwrite')
+    const tx = await openForWriting()
     const values = tx.objectStore('values')
     const events = tx.objectStore('events')
     const history = new Map((await events.getAll()).map((event) => [event.id, event]))
@@ -110,8 +152,8 @@ export const ledger: Ledger = {
     }
     if (fresh.length) {
       // Um evento recebido pode ser anterior aos daqui, então não basta aplicá-lo por cima.
-      const { accounts, transactions } = project(history.values())
-      for (const id of new Set(fresh.map((event) => event.accountId))) {
+      const { accounts, transactions, tags } = project(history.values())
+      for (const id of new Set(fresh.flatMap((event) => ('accountId' in event ? [event.accountId] : [])))) {
         const account = accounts.get(id)
         if (account) tx.objectStore('accounts').put(account)
       }
@@ -119,6 +161,7 @@ export const ledger: Ledger = {
         const transaction = transactions.get(id)
         if (transaction) tx.objectStore('transactions').put(transaction)
       }
+      values.put(tags, TAGS)
       values.put(clock, 'clock')
     }
     values.put(received, RECEIVED)

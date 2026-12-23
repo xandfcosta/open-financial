@@ -1,6 +1,7 @@
 import { html } from 'hono/html'
 import { shiftMonth } from '../../domain/day.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
+import type { Tag } from '../../domain/tags.ts'
 import { monthLabel } from '../format.ts'
 import { mainClass } from './layout.ts'
 import { transactionList } from './transaction-list.ts'
@@ -21,11 +22,13 @@ export function transactionsPage({
   accountId,
   accounts,
   transactions,
+  tags,
 }: {
   month: string
   accountId?: string
   accounts: Account[]
   transactions: Transaction[]
+  tags: Tag[]
 }) {
   return html`<main id="transactions" class="${mainClass}">
 <h1 class="text-2xl font-semibold tracking-tight">Transações</h1>
@@ -35,6 +38,6 @@ ${chip('Todas', address(month), !accountId)}${accounts.map((account) => chip(acc
 <a class="button-quiet" href="${address(shiftMonth(month, -1), accountId)}" aria-label="Mês anterior">←</a>
 <h2 id="month" class="font-semibold">${monthLabel(month)}</h2>
 <a class="button-quiet" href="${address(shiftMonth(month, 1), accountId)}" aria-label="Próximo mês">→</a></div>
-${transactions.length ? transactionList(transactions, accounts) : html`<p class="mt-10 text-center text-muted">Nenhuma transação neste mês.</p>`}
+${transactions.length ? transactionList(transactions, accounts, tags) : html`<p class="mt-10 text-center text-muted">Nenhuma transação neste mês.</p>`}
 </main>`
 }

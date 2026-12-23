@@ -2,6 +2,7 @@ import { type Context, Hono } from 'hono'
 import { html } from 'hono/html'
 import { dayOf } from '../domain/day.ts'
 import type { Drive } from '../domain/ports.ts'
+import { createTag, setTag } from '../domain/tags.ts'
 import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
 import { disconnectDrive, driveStatus, finishLogin, shouldRenewAlone, startLogin } from './drive.ts'
@@ -13,11 +14,16 @@ import { driveCallback, driveRenewal, driveSettings } from './views/drive.ts'
 import { layout, mainClass, type Section } from './views/layout.ts'
 import { overview, syncProgress } from './views/overview.ts'
 import { type SettingsData, settings } from './views/settings.ts'
+import { tagPicker, tagSettings } from './views/tags.ts'
 import { transactionsPage } from './views/transactions.ts'
 import { versionStatus, versionUpdating } from './views/version.ts'
 
 const SYNC_EVERY_MS = 15 * 60_000
 const SAVED = 'Guardado. Abra o Resumo para sincronizar.'
+
+async function readFields(c: Context): Promise<Record<string, string | undefined>> {
+  return Object.fromEntries([...(await c.req.formData())].map(([name, value]) => [name, String(value)]))
+}
 
 export function createApp(deps: Deps) {
   const { bank, drive, driveReports, ledger, secrets, reports, now, readDevCredential } = deps
@@ -35,9 +41,10 @@ export function createApp(deps: Deps) {
   }
 
   async function renderOverview({ opening }: { opening: boolean }) {
-    const [accounts, recent, report, connected, driveState, driveReport] = await Promise.all([
+    const [accounts, recent, tags, report, connected, driveState, driveReport] = await Promise.all([
       ledger.accounts(),
       ledger.recentTransactions(8),
+      ledger.tags(),
       reports.last(),
       hasCredential(secrets),
       drive && driveStatus(deps),
@@ -47,6 +54,7 @@ export function createApp(deps: Deps) {
     return overview({
       accounts,
       recent,
+      tags,
       report,
       hasCredential: connected,
       drive: driveState?.connected ? { status: driveState, report: driveReport ?? {} } : undefined,
@@ -63,8 +71,9 @@ export function createApp(deps: Deps) {
   const publish = (to: Drive) => withLock('drive', publishEvents({ ...deps, drive: to }))
   const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
   async function renderSettings(messages: Pick<SettingsData, 'message' | 'eraseMessage'> = {}) {
-    const [connected, persistent, driveState] = await Promise.all([
+    const [connected, tags, persistent, driveState] = await Promise.all([
       hasCredential(secrets),
+      ledger.tags(),
       deps.isStoragePersistent(),
       drive && renderDrive(),
     ])
@@ -73,6 +82,7 @@ export function createApp(deps: Deps) {
       persistent,
       drive: driveState,
       hasDevCredential: Boolean(readDevCredential),
+      tags,
       version: deps.version,
       ...messages,
     })
@@ -85,8 +95,24 @@ export function createApp(deps: Deps) {
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : dayOf(now()).slice(0, 7)
     const accounts = await ledger.accounts()
     const accountId = accounts.find((account) => account.accountId === c.req.query('account'))?.accountId
-    const transactions = await ledger.monthTransactions(month, accountId)
-    return page(c, 'Transações', 'transactions', transactionsPage({ month, accountId, accounts, transactions }))
+    const [transactions, tags] = await Promise.all([ledger.monthTransactions(month, accountId), ledger.tags()])
+    return page(c, 'Transações', 'transactions', transactionsPage({ month, accountId, accounts, transactions, tags }))
+  })
+  app.post('/transactions/tag', async (c) => {
+    const { commandId, transactionId, tagId } = await readFields(c)
+    if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)
+    await ledger.perform({ commandId, transactionId }, ({ transaction, tags }) =>
+      setTag(tags, transaction, tagId || null),
+    )
+    const [transaction, tags] = await Promise.all([ledger.transaction(transactionId), ledger.tags()])
+    return transaction ? c.html(await tagPicker(transaction, tags)) : c.text('Transação não encontrada.', 404)
+  })
+  app.post('/tags', async (c) => {
+    const { commandId, name = '' } = await readFields(c)
+    if (!commandId) return c.text('Pedido incompleto.', 400)
+    const created = await ledger.perform({ commandId }, ({ tags }) => createTag(tags, name))
+    const message = created ? 'Tag criada.' : 'Escolha outro nome: este está vazio, é longo demais ou já existe.'
+    return c.html(await tagSettings(await ledger.tags(), message))
   })
 
   app.post('/sync', () =>

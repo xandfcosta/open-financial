@@ -312,6 +312,89 @@ try {
     }
     expect(found === 1, 'não achou a transação antiga')
   })
+  const tagOf = (description) => page.locator('.transaction', { hasText: description }).first().locator('select')
+  const chooseTag = async (description, name) => {
+    const saved = page.waitForResponse((response) => response.url().endsWith('/transactions/tag'))
+    await tagOf(description).selectOption({ label: name })
+    await (await saved).finished()
+  }
+  const shownTag = (description) => tagOf(description).evaluate((select) => select.selectedOptions[0].text)
+  const tagEvents = async () => (await events()).filter((event) => event.type === 'TagSet')
+  await check('marcar, trocar e tirar a tag na lista, sem o banco apagar a escolha', async () => {
+    await page.goto(BASE + '/transactions')
+    await chooseTag('Farmácia', 'Lazer')
+    await chooseTag('Farmácia', 'Saúde')
+    await chooseTag('Supermercado', 'Alimentação')
+    await chooseTag('Salário', 'Contas')
+    await chooseTag('Salário', 'Sem tag')
+    bank.transactions.find((t) => t.id === 'c2').description = 'Farmácia Central'
+    await sync()
+    await page.goto(BASE + '/transactions')
+    await visible('.transaction', 'Farmácia Central')
+    const shown = [await shownTag('Farmácia'), await shownTag('Supermercado'), await shownTag('Salário')]
+    expect(shown.join() === 'Saúde,Alimentação,Sem tag', shown.join())
+    expect((await tagEvents()).length === 5, 'esperava 5 escolhas no histórico')
+  })
+  await check('criar tag nos Ajustes a oferece na lista, e nome repetido é recusado', async () => {
+    await page.goto(BASE + '/settings')
+    const create = async (name, answer) => {
+      await page.fill('#tag-settings [name=name]', name)
+      await page.click('#tag-settings .button')
+      await visible('#tag-settings [role=status]', answer)
+    }
+    await create('<b>Viagem</b>', 'Tag criada')
+    expect((await page.inputValue('#tag-settings [name=name]')) === '', 'o campo não voltou vazio')
+    await create('lazer', 'já existe')
+    expect((await page.locator('.tag').count()) === 9, 'esperava 9 tags')
+    await page.goto(BASE + '/transactions')
+    await chooseTag('Salário', '<b>Viagem</b>')
+    await page.reload()
+    expect((await shownTag('Salário')) === '<b>Viagem</b>', await shownTag('Salário'))
+  })
+  await check('service worker encerrado no meio do comando não grava duas vezes', async () => {
+    await page.goto(BASE + '/transactions')
+    const before = (await tagEvents()).length
+    // Segura o banco para o app parar num ponto exato: depois de gravar e antes de responder.
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve) => {
+        indexedDB.open('open-financial').onsuccess = (e) => resolve(e.target.result)
+      })
+      window.hold = () => {
+        const store = db.transaction([...db.objectStoreNames], 'readwrite').objectStore('values')
+        let held = true
+        const spin = () => {
+          if (held) store.get('clock').onsuccess = spin
+        }
+        spin()
+        return () => (held = false)
+      }
+      window.releaseFirst = window.hold()
+    })
+    const answered = page.waitForResponse((response) => response.url().endsWith('/transactions/tag'))
+    await tagOf('Supermercado').selectOption({ label: 'Transporte' })
+    await page.waitForTimeout(500)
+    await page.evaluate(() => {
+      window.releaseSecond = window.hold()
+      window.releaseFirst()
+    })
+    await page.waitForTimeout(500)
+    const cdp = await context.newCDPSession(page)
+    let stopped = false
+    cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+      if (versions.some((version) => version.runningStatus === 'stopped')) stopped = true
+    })
+    await cdp.send('ServiceWorker.enable')
+    stopped = false
+    await cdp.send('ServiceWorker.stopAllWorkers')
+    await page.waitForTimeout(500)
+    expect(stopped, 'o service worker não foi encerrado')
+    // O navegador religa o service worker e entrega o mesmo pedido outra vez, sem a página saber.
+    await page.evaluate(() => window.releaseSecond())
+    await (await answered).finished()
+    expect((await tagEvents()).length === before + 1, 'a repetição gravou de novo')
+    await page.reload()
+    expect((await shownTag('Supermercado')) === 'Transporte', 'a escolha se perdeu')
+  })
   await check('voltar ao app depois de um tempo sincroniza de novo', async () => {
     const other = await context.newPage()
     await other.clock.install()
@@ -409,6 +492,18 @@ try {
     const { downloads } = google
     await exchange()
     expect(google.downloads === downloads, 'baixou de novo o que já tinha')
+  })
+  await check('as tags chegam ao outro aparelho, e a troca volta', async () => {
+    await page.goto(BASE + '/transactions')
+    expect((await shownTag('Supermercado')) === 'Transporte', 'a tag não chegou')
+    expect((await shownTag('Salário')) === '<b>Viagem</b>', 'a tag criada não chegou')
+    await chooseTag('Supermercado', 'Alimentação')
+    await exchange()
+    use(first)
+    await exchange()
+    await page.goto(BASE + '/transactions')
+    expect((await shownTag('Supermercado')) === 'Alimentação', 'a troca não voltou')
+    use(second)
   })
   await check('ligar o banco no aparelho novo não repete o que veio do Drive', async () => {
     const before = await eventIds()
