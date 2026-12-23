@@ -18,6 +18,7 @@ const credentialForm = ({
   message,
 }: SettingsData) => html`<form id="credential-form" class="space-y-3" data-on:submit="@post('/credential', {contentType: 'form'})">
 <p class="text-sm text-muted">${hasCredential ? 'Este aparelho já está conectado. Preencher de novo substitui o acesso.' : 'Os dados ficam cifrados neste aparelho e só são enviados ao Pluggy.'}</p>
+<p class="text-sm"><a id="pluggy-passport" class="font-medium text-accent underline" href="https://passport.pluggy.ai/" target="_blank" rel="noopener noreferrer">Abrir o Pluggy Passport</a> para conectar seus bancos e criar este acesso.</p>
 <label class="block text-sm font-medium">Client ID <input class="field" name="clientId" required autocomplete="off" spellcheck="false"></label>
 <label class="block text-sm font-medium">Client Secret <input class="field" type="password" name="clientSecret" required autocomplete="off"></label>
 <label class="block text-sm font-medium">Item IDs, um por linha <textarea class="field" name="itemIds" rows="2" required autocomplete="off" spellcheck="false"></textarea></label>
