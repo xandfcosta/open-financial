@@ -31,9 +31,9 @@ export async function expireAccess(secrets: Secrets, token: string) {
   if (access?.token === token) await secrets.save(ACCESS, JSON.stringify({ token: '', expiresAt: 0 } satisfies Access))
 }
 
-/** `silent` não mostra tela do Google. `fromOverview` volta ao Resumo, e não aos Ajustes. */
-type LoginRequest = { silent: boolean; fromOverview: boolean }
-type PendingLogin = { state: string; fromOverview: boolean }
+/** `silent` não mostra tela do Google. `returnTo` é a tela que pediu a renovação; sem ela, a volta é aos Ajustes. */
+type LoginRequest = { silent: boolean; returnTo?: string }
+type PendingLogin = { state: string; returnTo?: string }
 
 /** Vale sair do app para renovar o acesso sem ninguém pedir? Uma recusa encerra as tentativas. */
 export async function shouldRenewAlone({ drive, driveReports, ...deps }: ExchangeDeps) {
@@ -46,13 +46,13 @@ export async function shouldRenewAlone({ drive, driveReports, ...deps }: Exchang
 /** Devolve o endereço do login. Só a renovação indica a conta: conectar de novo permite trocá-la. */
 export async function startLogin(
   { drive, driveReports, secrets }: Omit<ExchangeDeps, 'ledger'>,
-  { silent, fromOverview }: LoginRequest,
+  { silent, returnTo }: LoginRequest,
 ) {
   const state = crypto.randomUUID()
-  await secrets.save(STATE, JSON.stringify({ state, fromOverview } satisfies PendingLogin))
+  await secrets.save(STATE, JSON.stringify({ state, returnTo } satisfies PendingLogin))
   // Anotado antes de sair: se o Google não responder, voltar ao app não recomeça tudo.
-  if (silent && fromOverview) await driveReports.save({ ...(await driveReports.last()), renewalTried: true })
-  const isRenewal = silent || fromOverview
+  if (silent && returnTo) await driveReports.save({ ...(await driveReports.last()), renewalTried: true })
+  const isRenewal = silent || Boolean(returnTo)
   return drive.loginUrl({ state, silent, account: isRenewal ? await secrets.read(ACCOUNT) : undefined })
 }
 
@@ -60,15 +60,15 @@ export async function startLogin(
 export async function finishLogin(
   { drive, driveReports, secrets, now }: Omit<ExchangeDeps, 'ledger'>,
   answer: string,
-): Promise<{ fromOverview: boolean; problem?: string }> {
+): Promise<{ returnTo?: string; problem?: string }> {
   const login = drive.readLogin(answer)
   const pending = JSON.parse((await secrets.read(STATE)) ?? 'null') as PendingLogin | null
   await secrets.forget(STATE)
   // Sem esta conferência, outro site poderia ligar o app à conta de outra pessoa.
   if (!pending || login.state !== pending.state)
-    return { fromOverview: false, problem: 'Esta resposta do Google não corresponde a um pedido deste app.' }
-  const { fromOverview } = pending
-  if ('refusal' in login) return { fromOverview, problem: login.refusal }
+    return { problem: 'Esta resposta do Google não corresponde a um pedido deste app.' }
+  const { returnTo } = pending
+  if ('refusal' in login) return { returnTo, problem: login.refusal }
   await secrets.save(
     ACCESS,
     JSON.stringify({ token: login.token, expiresAt: now() + login.lifetimeMs - MARGIN_MS } satisfies Access),
@@ -78,7 +78,7 @@ export async function finishLogin(
   await (account ? secrets.save(ACCOUNT, account) : secrets.forget(ACCOUNT))
   // A conta pode ser outra, e aí o que se viu do Drive não vale mais.
   await driveReports.save({ ...(await driveReports.last()), settled: undefined, pause: undefined })
-  return { fromOverview }
+  return { returnTo }
 }
 
 /** Só neste aparelho: revogar no Google derrubaria também os outros. */
