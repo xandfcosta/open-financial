@@ -82,6 +82,12 @@ function isEvent(value: unknown, device: string, { after, through }: Span): valu
   return Object.hasOwn(FIELDS, type) && Object.entries(FIELDS[type]).every(([field, check]) => check(event[field]))
 }
 
+/** O arquivo que vai ao Drive. Depois de enviado ele nunca muda, então precisa passar em `parseEventFile`. */
+export const writeEventFile = ({ device, span, events }: EventFile) => ({
+  name: eventFileName(device, span),
+  content: JSON.stringify({ format: 'open-financial', version: 1, device, ...span, events }),
+})
+
 /** Confere o arquivo inteiro antes de aceitar qualquer evento: ele pode ter sido alterado fora do app. */
 export function parseEventFile(name: string, content: string): EventFile | { problem: string } {
   const invalid = { problem: `O arquivo ${name} do Drive está inválido e foi ignorado.` }

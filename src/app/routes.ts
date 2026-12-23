@@ -1,15 +1,13 @@
 import { type Context, Hono } from 'hono'
 import { html } from 'hono/html'
 import { dayOf } from '../domain/day.ts'
-import type { Drive } from '../domain/ports.ts'
 import { createTag, setTag } from '../domain/tags.ts'
 import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
 import { disconnectDrive, driveStatus, finishLogin, shouldRenewAlone, startLogin } from './drive.ts'
-import { publishEvents } from './publish.ts'
-import { receiveEvents } from './receive.ts'
-import { type Fragment, streamFragments, withLock } from './stream.ts'
-import { syncAll } from './sync.ts'
+import { createExchange } from './exchange.ts'
+import { type Fragment, streamFragments } from './stream.ts'
+import { createSync } from './sync.ts'
 import { driveCallback, driveRenewal, driveSettings } from './views/drive.ts'
 import { layout, mainClass, type Section } from './views/layout.ts'
 import { overview, syncProgress } from './views/overview.ts'
@@ -18,7 +16,6 @@ import { tagPicker, tagSettings } from './views/tags.ts'
 import { transactionsPage } from './views/transactions.ts'
 import { versionStatus, versionUpdating } from './views/version.ts'
 
-const SYNC_EVERY_MS = 15 * 60_000
 const SAVED = 'Guardado. Abra o Resumo para sincronizar.'
 
 async function readFields(c: Context): Promise<Record<string, string | undefined>> {
@@ -28,6 +25,8 @@ async function readFields(c: Context): Promise<Record<string, string | undefined
 export function createApp(deps: Deps) {
   const { bank, drive, driveReports, ledger, secrets, reports, now, readDevCredential } = deps
   const app = new Hono()
+  const exchange = drive && createExchange({ ...deps, drive })
+  const sync = createSync({ ...deps, exchange })
 
   function page(c: Context, title: string, section: Section, content: Fragment, status: 200 | 404 = 200) {
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
@@ -41,16 +40,16 @@ export function createApp(deps: Deps) {
   }
 
   async function renderOverview({ opening }: { opening: boolean }) {
-    const [accounts, recent, tags, report, connected, driveState, driveReport] = await Promise.all([
+    const [accounts, recent, tags, report, isDue, connected, driveState, driveReport] = await Promise.all([
       ledger.accounts(),
       ledger.recentTransactions(8),
       ledger.tags(),
       reports.last(),
+      sync.isDue(),
       hasCredential(secrets),
       drive && driveStatus(deps),
       driveReports.last(),
     ])
-    const isDue = now() - (report?.attemptedAt ?? 0) > SYNC_EVERY_MS
     return overview({
       accounts,
       recent,
@@ -61,14 +60,6 @@ export function createApp(deps: Deps) {
       syncOnOpen: opening && isDue && deps.isOnline(),
     })
   }
-  async function* syncEverything() {
-    // Primeiro o Drive: o que outro aparelho já leu do banco não vira evento de novo aqui.
-    if (drive) yield* receive(drive)
-    yield* syncAll(deps)
-    if (drive) yield* publish(drive)
-  }
-  const receive = (from: Drive) => withLock('drive', receiveEvents({ ...deps, drive: from }))
-  const publish = (to: Drive) => withLock('drive', publishEvents({ ...deps, drive: to }))
   const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
   async function renderSettings(messages: Pick<SettingsData, 'message' | 'eraseMessage'> = {}) {
     const [connected, tags, persistent, driveState] = await Promise.all([
@@ -115,13 +106,14 @@ export function createApp(deps: Deps) {
     return c.html(await tagSettings(await ledger.tags(), message))
   })
 
-  app.post('/sync', () =>
+  app.post('/sync', (c) =>
     streamFragments(
-      (async function* () {
-        if (drive && (await shouldRenewAlone({ ...deps, drive }))) return yield driveRenewal()
-        for await (const text of withLock('sync', syncEverything())) yield syncProgress(text)
-        yield renderOverview({ opening: false })
-      })(),
+      async (show) => {
+        if (drive && (await shouldRenewAlone({ ...deps, drive }))) return show(driveRenewal())
+        await sync.run((text) => show(syncProgress(text)))
+        await show(renderOverview({ opening: false }))
+      },
+      (work) => c.executionCtx.waitUntil(work),
     ),
   )
 
@@ -152,17 +144,15 @@ export function createApp(deps: Deps) {
   })
 
   app.post('/erase', async (c) => {
-    async function* erase() {
-      yield await deps.eraseDevice()
-    }
-    let eraseMessage = 'O app está sincronizando. Nada foi apagado: tente de novo quando terminar.'
-    // Com as duas travas, nenhuma sincronização regrava o que acabou de sair.
-    for await (const _ of withLock('sync', withLock('drive', erase())))
-      eraseMessage = 'Tudo foi apagado deste aparelho.'
+    // Sem sincronização nem troca junto, nada regrava o que acabou de sair.
+    const erased = await sync.unlessRunning(() => (exchange ? exchange.whenIdle(deps.eraseDevice) : deps.eraseDevice()))
+    const eraseMessage = erased
+      ? 'Tudo foi apagado deste aparelho.'
+      : 'O app está sincronizando. Nada foi apagado: tente de novo quando terminar.'
     return c.html(await renderSettings({ eraseMessage }))
   })
 
-  if (drive) {
+  if (drive && exchange) {
     const driveDeps = { drive, driveReports, secrets, now }
     app.get('/drive/connect', async (c) => {
       c.header('Cache-Control', 'no-store')
@@ -179,16 +169,15 @@ export function createApp(deps: Deps) {
       const { fromOverview, problem } = await finishLogin(driveDeps, await c.req.text())
       if (!fromOverview) return problem ? c.text(problem, 400) : c.text('/settings')
       // A sincronização parou para renovar o acesso: o Resumo a recomeça, mesmo se o Google recusou.
-      await reports.save({ problems: [], ...(await reports.last()), attemptedAt: 0 })
+      await sync.resumeOnOpen()
       return c.text('/')
     })
     app.post('/drive/disconnect', async (c) => {
-      await disconnectDrive(secrets, driveReports)
+      await exchange.whenIdle(() => disconnectDrive(secrets, driveReports))
       return c.html(await renderDrive())
     })
     app.post('/drive/sync', async (c) => {
-      for await (const _ of receive(drive));
-      for await (const _ of publish(drive));
+      await exchange.run()
       return c.html(await renderDrive())
     })
   }

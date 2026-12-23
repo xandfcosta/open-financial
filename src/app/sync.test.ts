@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Bank, Ledger, Secrets, SyncReport } from '../domain/ports.ts'
+import type { AccountSnapshot } from '../domain/reconcile.ts'
+import { createSync, SYNC_EVERY_MS } from './sync.ts'
+
+function setup({ connected = true, last = undefined as SyncReport | undefined } = {}) {
+  const state = {
+    now: 1000,
+    report: last,
+    steps: [] as string[],
+    failing: undefined as string | undefined,
+    onRecord: async () => {},
+  }
+  const bank = {
+    open: async (_credential: unknown, id: string) => {
+      if (state.failing === id) throw new Error('o Pluggy respondeu 500')
+      async function* accounts() {
+        yield { account: { accountId: id, name: 'Conta' }, transactions: [] } as unknown as AccountSnapshot
+      }
+      return { institution: 'Banco ' + id, healthy: true, accounts: accounts() }
+    },
+  } as unknown as Bank
+  const ledger = {
+    record: async (id: string) => {
+      state.steps.push('banco ' + id)
+      await state.onRecord()
+      return 0
+    },
+  } as unknown as Ledger
+  const credential = JSON.stringify({ clientId: 'id', clientSecret: 'segredo-inventado', itemIds: ['1', '2'] })
+  const sync = createSync({
+    bank,
+    ledger,
+    secrets: { read: async () => (connected ? credential : undefined) } as unknown as Secrets,
+    reports: {
+      last: async () => state.report,
+      save: async (report) => {
+        state.report = JSON.parse(JSON.stringify(report))
+      },
+    },
+    exchange: {
+      run: async () => void state.steps.push('troca'),
+      whenIdle: (work) => work(),
+    },
+    now: () => state.now,
+  })
+  return { state, sync }
+}
+const silent = () => {}
+
+test('troca com o Drive, lê todos os bancos e troca de novo', async () => {
+  const { state, sync } = setup()
+  await sync.run(silent)
+  assert.deepEqual(state.steps, ['troca', 'banco 1', 'banco 2', 'troca'])
+  assert.deepEqual(state.report, { attemptedAt: 1000, finishedAt: 1000, problems: [] })
+})
+
+test('sem banco conectado, só troca com o Drive, e não diz que leu o banco', async () => {
+  const { state, sync } = setup({ connected: false })
+  await sync.run(silent)
+  assert.deepEqual(state.steps, ['troca', 'troca'])
+  assert.deepEqual(state.report, { attemptedAt: 1000, problems: [] })
+})
+
+test('um banco que falha é avisado e não impede o outro', async () => {
+  const { state, sync } = setup({ last: { attemptedAt: 1, finishedAt: 2, problems: [] } })
+  state.failing = '1'
+  await sync.run(silent)
+  assert.deepEqual(state.steps, ['troca', 'banco 2', 'troca'])
+  assert.deepEqual(state.report, {
+    attemptedAt: 1000,
+    finishedAt: 2,
+    problems: ['Conexão: o Pluggy respondeu 500'],
+  })
+  assert.equal(await sync.isDue(), false)
+})
+
+test('está na hora na primeira vez, depois do intervalo ou a pedido', async () => {
+  const { state, sync } = setup()
+  assert.equal(await sync.isDue(), true)
+  await sync.run(silent)
+  state.now += SYNC_EVERY_MS
+  assert.equal(await sync.isDue(), false)
+  await sync.resumeOnOpen()
+  assert.equal(await sync.isDue(), true)
+  await sync.run(silent)
+  state.now += SYNC_EVERY_MS + 1
+  assert.equal(await sync.isDue(), true)
+})
+
+test('interrompida no meio, a próxima abertura recomeça sem esperar o intervalo', async () => {
+  const { state, sync } = setup()
+  let atInterruption: SyncReport | undefined
+  state.onRecord = async () => {
+    atInterruption = state.report
+  }
+  await sync.run(silent)
+  // O navegador encerrou o app na leitura do banco: só ficou o que já estava gravado.
+  assert.equal(await setup({ last: atInterruption }).sync.isDue(), true)
+})
+
+test('pedido durante uma sincronização espera por ela, sem ler o banco de novo', async () => {
+  const { state, sync } = setup()
+  let second: Promise<void> | undefined
+  let erased: boolean | undefined
+  state.onRecord = async () => {
+    second ??= sync.run(silent).then(() => void state.steps.push('segundo pedido'))
+    erased = await sync.unlessRunning(async () => {})
+  }
+  await sync.run(silent)
+  await second
+  assert.deepEqual(state.steps, ['troca', 'banco 1', 'banco 2', 'troca', 'segundo pedido'])
+  assert.equal(erased, false)
+  assert.equal(await sync.unlessRunning(async () => {}), true)
+})

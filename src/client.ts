@@ -1,5 +1,5 @@
 // O pouco que precisa rodar na página, e não no service worker.
-const STALE_MS = 15 * 60_000
+const STALE_MS = Number(document.querySelector<HTMLMetaElement>('meta[name=sync-every-ms]')?.content)
 const openedAt = Date.now()
 
 navigator.storage?.persist?.()
