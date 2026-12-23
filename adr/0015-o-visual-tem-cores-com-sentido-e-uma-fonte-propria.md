@@ -22,6 +22,7 @@ O protótipo é a referência das telas que ainda serão refeitas. O Tailwind co
 | Amarelo (`attention`) | só a sincronização pedindo atenção |
 | Violeta | dinheiro guardado, que nunca aparece negativo. Entra no tema com os orçamentos |
 
+- As tags têm dez cores próprias, que só dizem qual é a tag. A bolinha sempre vem com o nome ao lado.
 - Nenhum estado depende só da cor: há sempre um texto, um sinal ou um ícone.
 - O tema segue o sistema.
 - A fonte é a Archivo, larga nos títulos. O arquivo mora em `src/assets/fonts` e fica no cache do

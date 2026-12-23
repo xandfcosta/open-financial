@@ -2,8 +2,10 @@ import { html } from 'hono/html'
 import type { Fragment } from '../stream.ts'
 import { SYNC_EVERY_MS } from '../sync.ts'
 import { toastPlace } from './feedback.ts'
+import { lineIcon } from './icons.ts'
+import { sheetPlace } from './sheet.ts'
 
-export type Section = 'overview' | 'transactions' | 'settings'
+export type Section = 'overview' | 'transactions' | 'tags' | 'settings'
 const LINKS: { section: Section; href: string; label: string; icon: string }[] = [
   { section: 'overview', href: '/', label: 'Início', icon: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z' },
   {
@@ -12,6 +14,7 @@ const LINKS: { section: Section; href: string; label: string; icon: string }[] =
     label: 'Transações',
     icon: 'M4 7h16M4 12h16M4 17h10',
   },
+  { section: 'tags', href: '/tags', label: 'Tags', icon: 'M4 4h8l8 8-8 8-8-8zM8.5 8.5h.01' },
   {
     section: 'settings',
     href: '/settings',
@@ -19,9 +22,6 @@ const LINKS: { section: Section; href: string; label: string; icon: string }[] =
     icon: 'M4 8h9m4 0h3M4 16h3m4 0h9M15 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4M9 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4',
   },
 ]
-
-export const lineIcon = (path: string) =>
-  html`<svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
 
 function navLink({ section, href, label, icon }: (typeof LINKS)[number], current: Section) {
   const state = section === current ? 'font-semibold text-ink md:bg-surface' : 'font-medium text-muted hover:text-ink'
@@ -59,6 +59,7 @@ ${LINKS.map((link) => navLink(link, section))}
 ${badge}
 </nav>
 ${content}
+${sheetPlace}
 ${toastPlace}
 </body></html>`
 

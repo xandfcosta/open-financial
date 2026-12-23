@@ -70,6 +70,8 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
   },
   TransactionRemoved: { transactionId: isText, accountId: isText },
   TagCreated: { tagId: isText, name: isText },
+  TagColorSet: { tagId: isText, color: isText },
+  MonthCountSet: { transactionId: isText, accountId: isText, counts: (value) => typeof value === 'boolean' },
   TagSet: { transactionId: isText, accountId: isText, tagId: (value) => value === null || isText(value) },
 }
 

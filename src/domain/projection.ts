@@ -1,8 +1,13 @@
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
-import type { Tag } from './tags.ts'
+import type { CreatedTag } from './tags.ts'
 
 export type Account = AccountDetails & { balance?: { day: string; cents: number } }
-export type Transaction = TransactionDetails & { removed: boolean; tagId?: string }
+export type Transaction = TransactionDetails & {
+  removed: boolean
+  tagId?: string
+  /** O dono pediu para não contar no mês. */
+  excluded?: boolean
+}
 
 export function applyToAccount(current: Account | undefined, fact: Fact): Account | undefined {
   if (fact.type === 'AccountImported') {
@@ -21,12 +26,15 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
     return { ...current, transactionId, accountId, day, cents, currency, description, pending, removed: false }
   }
   if (fact.type === 'TransactionRemoved' && current) return { ...current, removed: true }
+  if (fact.type === 'MonthCountSet' && current) return { ...current, excluded: !fact.counts }
   if (fact.type === 'TagSet' && current) return { ...current, tagId: fact.tagId ?? undefined }
   return current
 }
 
 /** Só as tags que o dono criou. */
-export function applyToTags(current: Tag[], fact: Fact): Tag[] {
+export function applyToTags(current: CreatedTag[], fact: Fact): CreatedTag[] {
+  if (fact.type === 'TagColorSet')
+    return current.map((tag) => (tag.tagId === fact.tagId ? { ...tag, color: fact.color } : tag))
   if (fact.type !== 'TagCreated' || current.some((tag) => tag.tagId === fact.tagId)) return current
   return [...current, { tagId: fact.tagId, name: fact.name }]
 }
@@ -37,9 +45,9 @@ export function project(events: Iterable<LedgerEvent>) {
   for (const event of events) unique.set(event.id, event)
   const accounts = new Map<string, Account>()
   const transactions = new Map<string, Transaction>()
-  let tags: Tag[] = []
+  let tags: CreatedTag[] = []
   for (const event of [...unique.values()].sort(byClock)) {
-    if (event.type === 'TagCreated') {
+    if (event.type === 'TagCreated' || event.type === 'TagColorSet') {
       tags = applyToTags(tags, event)
     } else if ('transactionId' in event) {
       const transaction = applyToTransaction(transactions.get(event.transactionId), event)

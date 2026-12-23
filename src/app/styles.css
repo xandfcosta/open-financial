@@ -22,6 +22,16 @@
   --color-focus: light-dark(#0f74e0, #3b8ef0);
   --color-good: light-dark(#12834f, #4cc38a);
   --color-bad: light-dark(#b8231f, #f0605a);
+  --color-tag-orange: #d9661a;
+  --color-tag-mustard: #a67c00;
+  --color-tag-brown: #96623f;
+  --color-tag-teal: #0b8793;
+  --color-tag-sky: #3aa0d8;
+  --color-tag-blue: #2e6fd8;
+  --color-tag-violet: #6a5acd;
+  --color-tag-grape: #8a1f8c;
+  --color-tag-pink: #d6409f;
+  --color-tag-gray: #74869c;
   --color-attention: #ffe14d;
   --color-on-attention: #1b2350;
 }
@@ -64,6 +74,12 @@
   [aria-busy='true']:is(.button, .button-quiet)::before {
     @apply mr-2 size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent content-[''];
   }
+  .sheet {
+    @apply fixed inset-x-0 top-auto bottom-0 m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-t-2xl bg-panel p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-ink backdrop:bg-black/60 md:inset-y-0 md:right-0 md:left-auto md:h-dvh md:max-h-none md:w-100 md:rounded-l-2xl md:rounded-tr-none md:p-6;
+  }
+  .sheet[open] {
+    animation: sheet-enter 200ms ease-out;
+  }
   .toast {
     @apply rounded-lg bg-ink px-4 py-3 text-sm font-medium text-on-ink shadow-lg;
     animation: toast-leave 300ms ease-in 4s forwards;
@@ -73,6 +89,13 @@
   }
   .attention {
     @apply rounded-lg bg-attention px-3 py-2 font-medium text-on-attention;
+  }
+}
+
+@keyframes sheet-enter {
+  from {
+    opacity: 0.4;
+    transform: translateY(1.5rem);
   }
 }
 

@@ -2,7 +2,7 @@ import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { Fact, LedgerEvent } from '../domain/events.ts'
 import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
 import { applyToAccount, applyToTags, applyToTransaction, project, type Transaction } from '../domain/projection.ts'
-import { allTags, type Tag } from '../domain/tags.ts'
+import { allTags, type CreatedTag } from '../domain/tags.ts'
 import { database, readValue, writeValue } from './db.ts'
 
 // O que já chegou dos outros. Os números de um aparelho saltam quando ele recebe eventos, então
@@ -75,7 +75,7 @@ export const ledger: Ledger = {
     const transactions = tx.objectStore('transactions')
     const commands = ((await values.get(COMMANDS)) as string[] | undefined) ?? []
     if (commands.includes(commandId)) return true
-    let tags = ((await values.get(TAGS)) as Tag[] | undefined) ?? []
+    let tags = ((await values.get(TAGS)) as CreatedTag[] | undefined) ?? []
     let transaction = transactionId ? await transactions.get(transactionId) : undefined
 
     const facts = decide({ transaction, tags: allTags(tags) })
@@ -92,7 +92,7 @@ export const ledger: Ledger = {
     return true
   },
 
-  tags: async () => allTags((await readValue<Tag[]>(TAGS)) ?? []),
+  tags: async () => allTags((await readValue<CreatedTag[]>(TAGS)) ?? []),
   transaction: async (transactionId) => (await database()).get('transactions', transactionId),
   accounts: async () => (await database()).getAll('accounts'),
 
@@ -106,10 +106,10 @@ export const ledger: Ledger = {
     return recent
   },
 
-  async monthTransactions(month, accountId) {
+  async monthTransactions(month) {
     const range = IDBKeyRange.bound([month + '-01'], [month + '-32'])
     const found = await (await database()).getAllFromIndex('transactions', 'byDay', range)
-    return found.filter((t) => !t.removed && (!accountId || t.accountId === accountId)).reverse()
+    return found.filter((t) => !t.removed).reverse()
   },
 
   events: async () => (await database()).getAll('events'),
