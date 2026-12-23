@@ -122,3 +122,16 @@ corrige com o Biome os arquivos.
 - Regra financeira que não está clara no código nem nos ADRs: pergunte.
 - Dependência nova precisa de motivo: ela roda ao lado de dados bancários.
 - Mudou uma decisão? Escreva o ADR na mesma mudança.
+
+## Entrega
+
+1. Mudança pronta e com `pnpm verify` verde: publique no servidor local e passe ao dono um
+   roteiro de teste, sem commit.
+2. **"Funcionou" do dono autoriza a entrega inteira daquela mudança:** commit, envio, PR em
+   rascunho, tirar do rascunho e mergear com a CI verde no mesmo commit, apagar a branch e o
+   worktree e concluir a issue no Linear. Não peça licença de novo para cada passo.
+3. Pare e avise se a CI falhar, se a `main` tiver mudado ou se algo além do testado entrar no PR.
+4. Começar a issue seguinte depende do dono.
+
+Mudança que não dá para testar no app, como regra ou documentação, fica no PR em rascunho até
+o dono revisar.
