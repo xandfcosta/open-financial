@@ -1,14 +1,13 @@
 import { html } from 'hono/html'
-import type { Account, Transaction } from '../../domain/projection.ts'
-import type { Tag } from '../../domain/tags.ts'
+import type { Account } from '../../domain/projection.ts'
 import { money } from '../format.ts'
+import { googleLink, waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
-import { transactionList } from './transaction-list.ts'
+import { type TransactionListData, transactionList } from './transaction-list.ts'
 
 export type OverviewData = {
   accounts: Account[]
-  recent: Transaction[]
-  tags: Tag[]
+  recent: TransactionListData
   hasCredential: boolean
   hasDrive: boolean
   /** O Google não renova o acesso ao Drive sem um toque do dono. */
@@ -19,11 +18,11 @@ export type OverviewData = {
 /** As ações da sincronização. O estado dela fica no badge do menu. */
 function syncActions({ hasCredential, hasDrive, needsConfirmation, syncOnOpen }: OverviewData) {
   return html`<section id="sync-actions" aria-label="Sincronização" class="mt-4 flex flex-wrap items-center gap-2">
-${needsConfirmation ? html`<p class="attention w-full text-sm">O Google pediu que você confirme o acesso ao Drive.</p><a id="confirm-drive" class="button" href="/drive/connect?from=/">Confirmar acesso</a>` : ''}
+${needsConfirmation ? html`<p class="attention w-full text-sm">O Google pediu que você confirme o acesso ao Drive.</p>${googleLink({ id: 'confirm-drive', href: '/drive/connect?from=/', look: 'button' }, 'Confirmar acesso')}` : ''}
 ${hasCredential ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`}
 ${
   hasCredential || hasDrive
-    ? html`<div data-indicator:syncing ${syncOnOpen ? html`data-init="@post('/sync')"` : ''}><button id="sync" class="button-quiet" data-on:click="@post('/sync')" data-indicator:syncing data-attr:disabled="$syncing">Sincronizar</button></div>`
+    ? html`<div data-indicator:_syncing ${syncOnOpen ? html`data-init="@post('/sync')"` : ''}><button id="sync" class="button-quiet" data-on:click="@post('/sync')" data-indicator:_syncing ${waiting('_syncing', 'Sincronizar', 'Sincronizando…')}>Sincronizar</button></div>`
     : ''
 }</section>`
 }
@@ -50,11 +49,11 @@ const accountGroup = (title: string, accounts: Account[]) =>
     ? html`<section class="panel"><h2>${title}</h2><ul class="mt-1">${accounts.map(accountRow)}</ul></section>`
     : ''
 
-const recentSection = (recent: Transaction[], accounts: Account[], tags: Tag[]) =>
-  recent.length
-    ? html`<section class="mt-8"><div class="flex items-baseline justify-between"><h2>Últimas transações</h2><a class="link text-sm" href="/transactions">Ver todas</a></div>
-${transactionList(recent, accounts, tags)}</section>`
-    : ''
+export const recentSection = (recent: TransactionListData) =>
+  recent.transactions.length
+    ? html`<section id="recent" class="mt-8"><div class="flex items-baseline justify-between"><h2>Últimas transações</h2><a class="link text-sm" href="/transactions">Ver todas</a></div>
+${transactionList(recent)}</section>`
+    : html`<section id="recent" hidden></section>`
 
 export function overview(data: OverviewData) {
   const accounts = [...data.accounts].sort(
@@ -77,6 +76,6 @@ ${
 ${syncActions(data)}
 <div class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">${accountGroup('Contas', bank)}
 ${accountGroup('Cartões', cards)}</div>
-${recentSection(data.recent, accounts, data.tags)}
+${recentSection(data.recent)}
 </main>`
 }

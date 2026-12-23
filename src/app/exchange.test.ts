@@ -114,7 +114,7 @@ function setup({ total = 0, files = [] as { name: string; content: string }[] } 
     receivedIds: () => others.map((event) => event.id),
     /** O que as telas mostram do relatório. */
     report: () => {
-      const { settled: _settled, ...shown } = report ?? {}
+      const { settled: _settled, delivered: _delivered, ...shown } = report ?? {}
       return shown
     },
     setReport: (next: DriveReport) => (report = next),

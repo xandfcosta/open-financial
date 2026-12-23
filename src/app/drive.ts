@@ -1,4 +1,5 @@
-import type { Drive, DriveReports, Ledger, Secrets } from '../domain/ports.ts'
+import type { Span } from '../domain/event-file.ts'
+import type { Drive, DriveReport, DriveReports, Ledger, Secrets } from '../domain/ports.ts'
 
 const STATE = 'drive.state'
 const ACCESS = 'drive.access'
@@ -12,6 +13,10 @@ type DriveDeps = { drive: Drive; secrets: Secrets; now: () => number }
 export type ExchangeDeps = DriveDeps & { driveReports: DriveReports; ledger: Ledger }
 export type ConnectedDrive = { connected: true; expired: boolean; account?: string }
 export type DriveStatus = { connected: false } | ConnectedDrive
+
+/** O que o Drive tinha. Os relatórios de antes deste campo só dizem isso quando nada ficou pendente. */
+export const deliveredSpans = ({ delivered, settled }: DriveReport = {}): [string, Span[]][] =>
+  delivered ?? JSON.parse(settled?.held ?? '[]')
 
 export async function driveStatus({ secrets, now }: Omit<DriveDeps, 'drive'>): Promise<DriveStatus> {
   const [access, account] = await Promise.all([secrets.read(ACCESS), secrets.read(ACCOUNT)])
@@ -74,10 +79,15 @@ export async function finishLogin(
     JSON.stringify({ token: login.token, expiresAt: now() + login.lifetimeMs - MARGIN_MS } satisfies Access),
   )
   // Sem o e-mail a conexão vale do mesmo jeito; só a renovação pode pedir a escolha da conta.
-  const account = await drive.accountEmail(login.token).catch(() => undefined)
+  const [account, previous] = await Promise.all([
+    drive.accountEmail(login.token).catch(() => undefined),
+    secrets.read(ACCOUNT),
+  ])
   await (account ? secrets.save(ACCOUNT, account) : secrets.forget(ACCOUNT))
   // A conta pode ser outra, e aí o que se viu do Drive não vale mais.
-  await driveReports.save({ ...(await driveReports.last()), settled: undefined, pause: undefined })
+  const report = await driveReports.last()
+  const delivered = account && account === previous ? deliveredSpans(report) : undefined
+  await driveReports.save({ ...report, settled: undefined, pause: undefined, delivered })
   return { returnTo }
 }
 

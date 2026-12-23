@@ -1,6 +1,7 @@
 import { html } from 'hono/html'
 import type { Fragment } from '../stream.ts'
 import { SYNC_EVERY_MS } from '../sync.ts'
+import { toastPlace } from './feedback.ts'
 
 export type Section = 'overview' | 'transactions' | 'settings'
 const LINKS: { section: Section; href: string; label: string; icon: string }[] = [
@@ -58,6 +59,7 @@ ${LINKS.map((link) => navLink(link, section))}
 ${badge}
 </nav>
 ${content}
+${toastPlace}
 </body></html>`
 
 export const mainClass = 'mx-auto w-full max-w-5xl px-4 pb-28 pt-5 md:px-8 md:py-8'

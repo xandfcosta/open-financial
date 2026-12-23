@@ -74,6 +74,8 @@ errada; não contorne a regra com `biome-ignore`.
 - Mudança do dono chama `checkSoon`; o que o app faz sozinho chama `check`, que não mostra
   erro. `run` é para o toque do dono e para a sincronização.
 - Evento recebido pode ser anterior aos daqui: refaça a projeção, não aplique por cima.
+- O que falta enviar sai da comparação do histórico com o que se viu no Drive (`createPending`).
+  Não guarde uma fila à parte: ela poderia discordar dos eventos.
 
 **Visual** ([0013](adr/0013-o-visual-usa-tailwind.md), [0015](adr/0015-o-visual-tem-cores-com-sentido-e-uma-fonte-propria.md))
 - Cada cor do tema tem um sentido só: verde é bom, vermelho é ruim, amarelo é a sincronização
@@ -82,6 +84,8 @@ errada; não contorne a regra com `biome-ignore`.
   oficial v1.0.5, copiado do repositório porque o do npm é um beta antigo.
 - Tailwind, com as cores do tema em `src/app/styles.css`. Nome de classe aparece
   inteiro no código.
+- Espera só aparece no que depende do Google, do Pluggy ou da internet. O que deu certo vira aviso
+  curto (`toast`); o que falhou fica ao lado de quem pediu, com o texto digitado no lugar.
 - `style="…"` no HTML é barrado pela CSP. Isso inclui o `display:none` que o
   `data-show` costuma pedir.
 
