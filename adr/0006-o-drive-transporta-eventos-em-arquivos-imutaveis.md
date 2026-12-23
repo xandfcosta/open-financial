@@ -64,7 +64,9 @@ de outro; só recria o que sumiu.
 - Com os dois aparelhos abertos, uma mudança chega ao outro em cerca de meio minuto. Fechado,
   ele a recebe ao abrir.
 - As consultas não renovam o acesso, porque isso tiraria o dono da tela. Vencido, elas param
-  até a próxima sincronização.
+  até a próxima sincronização, e o badge do menu avisa e oferece renovar com um toque. Esse
+  toque volta à mesma tela, e só a telas do app: o destino passa pelo endereço, e qualquer
+  site poderia montar um.
 - Cada consulta custa 100 unidades, de 325.000 por minuto. Dois aparelhos gastam 0,1% disso.
 - Arquivo apagado volta sozinho enquanto algum aparelho tiver aqueles eventos. Por isso,
   apagar no Drive não remove dados: antes é preciso desconectar os aparelhos.

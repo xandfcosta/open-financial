@@ -10,7 +10,13 @@ export type SyncBadgeData = {
   nextAt: number
   banks: { isConnected: boolean; lastAt?: number }
   /** Ausente quando este aparelho não está conectado ao Drive. */
-  drive?: { lastAt?: number }
+  drive?: {
+    lastAt?: number
+    /** O Google não aceita mais o acesso, e nada vai nem vem até renovar. */
+    isExpired: boolean
+    /** Para onde voltar depois de renovar. */
+    screen: string
+  }
   problems: string[]
   isOnline: boolean
   now: number
@@ -24,24 +30,36 @@ function nextLabel({ nextAt, isOnline, now }: SyncBadgeData) {
   if (!isOnline) return 'Sem internet'
   return nextAt > now ? `Próxima em ${countdownLabel(nextAt - now)}` : 'Próxima em instantes'
 }
-function dotClass({ isRunning, problems, lastAt }: SyncBadgeData) {
+function dotClass({ isRunning, drive, problems, lastAt }: SyncBadgeData) {
   if (isRunning) return 'bg-accent animate-pulse'
-  if (problems.length) return 'bg-warning'
+  if (drive?.isExpired || problems.length) return 'bg-warning'
   return lastAt === undefined ? 'bg-muted' : 'bg-income'
 }
 
-function summary(data: SyncBadgeData) {
-  const { isRunning, step, problems } = data
-  if (isRunning)
-    return html`<span class="font-medium text-ink">Sincronizando…</span>${step ? html` <span class="truncate">${step}</span>` : ''}`
-  const count = problems.length === 1 ? '1 aviso' : `${problems.length} avisos`
-  return html`<span class="font-medium text-ink">${lastLabel(data)}</span> <span class="tabular-nums">${nextLabel(data)}</span>${problems.length ? html` <span class="font-medium text-warning">${count}</span>` : ''}`
+function warningLabel({ drive, problems }: SyncBadgeData) {
+  if (drive?.isExpired) return 'Drive parado'
+  if (problems.length > 1) return `${problems.length} avisos`
+  return problems.length ? '1 aviso' : ''
 }
 
-function details({ banks, drive, problems }: SyncBadgeData) {
+function summary(data: SyncBadgeData) {
+  const { isRunning, step } = data
+  if (isRunning)
+    return html`<span class="font-medium text-ink">Sincronizando…</span>${step ? html` <span class="truncate">${step}</span>` : ''}`
+  const warning = warningLabel(data)
+  return html`<span class="font-medium text-ink">${lastLabel(data)}</span> <span class="tabular-nums">${nextLabel(data)}</span>${warning ? html` <span class="font-medium text-warning">${warning}</span>` : ''}`
+}
+
+function expiredDrive(screen: string, isOnline: boolean) {
+  const link = html` <a id="renew-access" class="button mt-2" href="/drive/connect?from=${encodeURIComponent(screen)}">Renovar acesso</a>`
+  return html`<p class="font-medium text-warning">O acesso ao Google venceu. Suas mudanças ficam só neste aparelho até você renovar.</p>${isOnline ? link : ''}`
+}
+
+function details({ banks, drive, problems, isOnline }: SyncBadgeData) {
   const bankLabel = banks.lastAt ? `lidos em ${instantLabel(banks.lastAt)}` : 'ainda não lidos'
   return html`<p>Bancos: ${banks.isConnected ? bankLabel : 'nenhum conectado neste aparelho'}</p>
 ${drive ? html`<p id="drive-exchange">Google Drive: ${drive.lastAt ? `última troca em ${instantLabel(drive.lastAt)}` : 'nada foi trocado ainda'}</p>` : ''}
+${drive?.isExpired ? expiredDrive(drive.screen, isOnline) : ''}
 ${problems.map((problem) => html`<p class="problem font-medium text-warning break-words">${problem}</p>`)}`
 }
 

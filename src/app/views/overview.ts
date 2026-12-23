@@ -19,7 +19,7 @@ export type OverviewData = {
 /** As ações da sincronização. O estado dela fica no badge do menu. */
 function syncActions({ hasCredential, hasDrive, needsConfirmation, syncOnOpen }: OverviewData) {
   return html`<section id="sync-actions" aria-label="Sincronização" class="mt-4 flex flex-wrap items-center gap-2">
-${needsConfirmation ? html`<p class="w-full text-sm font-medium text-warning">O Google pediu que você confirme o acesso ao Drive.</p><a id="confirm-drive" class="button" href="/drive/connect?from=overview">Confirmar acesso</a>` : ''}
+${needsConfirmation ? html`<p class="w-full text-sm font-medium text-warning">O Google pediu que você confirme o acesso ao Drive.</p><a id="confirm-drive" class="button" href="/drive/connect?from=/">Confirmar acesso</a>` : ''}
 ${hasCredential ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`}
 ${
   hasCredential || hasDrive
@@ -30,7 +30,7 @@ ${
 
 /** Leva o dono ao Google, que volta sozinho ao Resumo. */
 export const driveRenewal = () =>
-  html`<section id="sync-actions" aria-label="Sincronização" class="mt-4" data-init="location.replace('/drive/connect?silent=1&amp;from=overview')"><button class="button-quiet" disabled>Sincronizar</button></section>`
+  html`<section id="sync-actions" aria-label="Sincronização" class="mt-4" data-init="location.replace('/drive/connect?silent=1&amp;from=/')"><button class="button-quiet" disabled>Sincronizar</button></section>`
 
 function totals(accounts: Account[]) {
   const byCurrency = new Map<string, number>()

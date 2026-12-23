@@ -918,6 +918,45 @@ try {
     await page.goto(BASE + '/')
     await onceInDrive('Sapataria')
   })
+  await check('com o acesso vencido, o badge avisa, e um toque renova e volta à mesma tela', async () => {
+    await page.goto(BASE + '/transactions')
+    await visible('#sync-badge', 'Próxima em')
+    expect(!(await page.textContent('#sync-badge')).includes('Drive parado'), 'avisou com o acesso valendo')
+    google.answer = { expires_in: '30' }
+    await page.goto(BASE + '/drive/connect')
+    await visible('#renew-drive', 'Renovar')
+    google.answer = {}
+    google.logins = 0
+    const screen = BASE + '/transactions?month=' + new Date().toISOString().slice(0, 7) + '&account=checking'
+    await page.goto(screen)
+    await visible('#sync-badge', 'Drive parado')
+    const before = google.files.length
+    await chooseTag('Salário', 'Contas')
+    await page.waitForTimeout(3500)
+    expect(google.files.length === before && google.logins === 0, 'saiu da tela ou trocou sem acesso')
+    await openBadge()
+    await visible('#sync-badge', 'só neste aparelho')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-expired.png') })
+    await page.click('#renew-access')
+    await page.waitForURL(screen)
+    for (let i = 0; i < 80 && google.files.length === before; i++) await page.waitForTimeout(100)
+    expect(google.files.length === before + 1, 'a tag não foi ao Drive depois de renovar')
+    await visible('#sync-badge', 'Próxima em')
+    expect(!(await page.textContent('#sync-badge')).includes('Drive parado'), 'o aviso ficou depois de renovar')
+    expect(google.logins === 1 && google.lastLogin.has('login_hint'), 'pediu a conta de novo')
+  })
+  await check('a volta do Google não leva a outro site', async () => {
+    for (const from of [
+      'https://example.com/',
+      '//example.com/',
+      '/\\example.com/',
+      '/transactions/../export',
+      'javascript:alert(1)',
+    ]) {
+      await page.goto(BASE + '/drive/connect?from=' + encodeURIComponent(from))
+      await page.waitForURL(BASE + '/settings')
+    }
+  })
   await check('quando a contagem acaba, sincroniza sozinho em qualquer tela, sem sair dela', async () => {
     await waitHours()
     await page.goto(BASE + '/transactions')

@@ -36,8 +36,7 @@ function setup() {
     hasNews: async () => false,
   }
   const deps = { drive, driveReports: reports, secrets, ledger: {} as Ledger, now: () => clock.now }
-  const start = async (silent = false, fromOverview = false) =>
-    JSON.parse(await startLogin(deps, { silent, fromOverview }))
+  const start = async (silent = false, returnTo?: string) => JSON.parse(await startLogin(deps, { silent, returnTo }))
   const finish = async (answer: object) => (await finishLogin(deps, JSON.stringify(answer))).problem
   return { deps, reports, saved, clock, start, finish }
 }
@@ -94,13 +93,13 @@ test('o app renova sozinho uma vez, e depois disso só com um toque', async () =
   assert.equal(await shouldRenewAlone(deps), false)
   clock.now = 3_600_000
   assert.equal(await shouldRenewAlone(deps), true)
-  const request = await start(true, true)
+  const request = await start(true, '/')
   assert.equal(request.account, 'pessoa@example.com')
   // Vale desde a saída: o Google pode nem responder.
   assert.equal(await shouldRenewAlone(deps), false)
   await finish({ refusal: 'motivo', state: request.state })
   assert.equal(await shouldRenewAlone(deps), false)
-  assert.equal((await start(false, true)).account, 'pessoa@example.com')
+  assert.equal((await start(false, '/')).account, 'pessoa@example.com')
   // Uma troca que dá certo libera a próxima renovação.
   await reports.save({ finishedAt: 2 })
   assert.equal(await shouldRenewAlone(deps), true)
@@ -116,10 +115,10 @@ test('sem internet o app não sai para renovar', async () => {
 
 test('a volta do login vai para a tela que o pediu', async () => {
   const { deps, start } = setup()
-  const back = async (fromOverview: boolean) => {
-    const { state } = await start(true, fromOverview)
+  const back = async (returnTo?: string) => {
+    const { state } = await start(true, returnTo)
     return finishLogin(deps, JSON.stringify({ refusal: 'motivo', state }))
   }
-  assert.deepEqual(await back(true), { fromOverview: true, problem: 'motivo' })
-  assert.deepEqual(await back(false), { fromOverview: false, problem: 'motivo' })
+  assert.deepEqual(await back('/transactions'), { returnTo: '/transactions', problem: 'motivo' })
+  assert.deepEqual(await back(), { returnTo: undefined, problem: 'motivo' })
 })

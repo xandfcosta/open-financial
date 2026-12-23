@@ -25,6 +25,14 @@ const TICK_MS = 1000
 // Ao abrir, o Resumo começa a própria sincronização, e só ele pode renovar o acesso ao Google.
 const LET_OVERVIEW_START_MS = 3000
 
+const SCREENS = ['/', '/transactions', '/settings']
+/** A tela do app em `address`, com os filtros dela. Ausente se for outro endereço: a volta do Google não leva a outro site. */
+function screenAt(address: string | undefined) {
+  if (!address) return
+  const url = URL.parse(address, location.origin)
+  if (url?.origin === location.origin && SCREENS.includes(url.pathname)) return url.pathname + url.search
+}
+
 const SAVED = 'Guardado. Abra o Resumo para sincronizar.'
 
 async function readFields(c: Context): Promise<Record<string, string | undefined>> {
@@ -50,7 +58,7 @@ export function createApp(deps: Deps) {
     // Lida antes do conteúdo: se algo mudar no meio, a conexão ao vivo atualiza a tela.
     const revision = await readRevision()
     const content = await render(c)
-    const badge = (isLive ? liveUpdates : syncBadge)(await readSyncStatus(), revision)
+    const badge = (isLive ? liveUpdates : syncBadge)(await readSyncStatus(c.req.url), revision)
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
     c.header(
       'Content-Security-Policy',
@@ -67,8 +75,8 @@ export function createApp(deps: Deps) {
     return [size, report?.attemptedAt, report?.finishedAt, driveReport?.finishedAt].map((part) => part ?? 0).join('-')
   }
 
-  /** Ausente se não há nada para sincronizar. */
-  async function readSyncStatus(): Promise<SyncBadgeData | undefined> {
+  /** Ausente se não há nada para sincronizar. `address` é a tela aberta, para onde a renovação volta. */
+  async function readSyncStatus(address: string): Promise<SyncBadgeData | undefined> {
     const [connected, driveState, report, driveReport, isSyncing, isExchanging, nextAt] = await Promise.all([
       hasCredential(secrets),
       drive && driveStatus(deps),
@@ -85,7 +93,9 @@ export function createApp(deps: Deps) {
       lastAt: connected ? report?.finishedAt : driveReport?.finishedAt,
       nextAt,
       banks: { isConnected: connected, lastAt: report?.finishedAt },
-      drive: driveState?.connected ? { lastAt: driveReport?.finishedAt } : undefined,
+      drive: driveState?.connected
+        ? { lastAt: driveReport?.finishedAt, isExpired: driveState.expired, screen: screenAt(address) ?? '/' }
+        : undefined,
       problems: [
         ...(report?.problems ?? []),
         ...(driveReport?.problem ? [`Google Drive: ${driveReport.problem}`] : []),
@@ -186,7 +196,9 @@ export function createApp(deps: Deps) {
     '/transactions': renderTransactions,
   }
   app.post('/live/*', async (c) => {
-    const render = liveScreens[c.req.path.slice('/live'.length)]
+    const { pathname, search } = new URL(c.req.url)
+    const screen = pathname.slice('/live'.length)
+    const render = liveScreens[screen]
     const signals = await c.req.json<{ revision?: string }>()
     const keepAlive = (work: Promise<void>) => c.executionCtx.waitUntil(work)
     const openedAt = now()
@@ -200,7 +212,7 @@ export function createApp(deps: Deps) {
       while (isWatched() && canGoOn()) {
         // Pedido antes de ler: um aviso dado durante a leitura também conta.
         const changed = activity.changed()
-        const [revision, status] = await Promise.all([readRevision(), readSyncStatus()])
+        const [revision, status] = await Promise.all([readRevision(), readSyncStatus(screen + search)])
         const isDue = status?.isOnline && !status.isRunning && status.now >= status.nextAt
         if (isDue && isWatched() && status.now - openedAt >= LET_OVERVIEW_START_MS) {
           // Não renova o acesso ao Google: isso tiraria o dono da tela no meio do uso.
@@ -261,18 +273,19 @@ export function createApp(deps: Deps) {
       return c.redirect(
         await startLogin(driveDeps, {
           silent: c.req.query('silent') === '1',
-          fromOverview: c.req.query('from') === 'overview',
+          returnTo: screenAt(c.req.query('from')),
         }),
       )
     })
     // Endereço autorizado no Google Cloud: mudar aqui exige mudar lá.
     app.get('/drive', (c) => page(c, { title: 'Google Drive', section: 'settings', isLive: false }, driveCallback))
     app.post('/drive/token', async (c) => {
-      const { fromOverview, problem } = await finishLogin(driveDeps, await c.req.text())
-      if (!fromOverview) return problem ? c.text(problem, 400) : c.text('/settings')
+      const { returnTo, problem } = await finishLogin(driveDeps, await c.req.text())
+      if (!returnTo) return problem ? c.text(problem, 400) : c.text('/settings')
       // A sincronização parou para renovar o acesso: o Resumo a recomeça, mesmo se o Google recusou.
-      await sync.resumeOnOpen()
-      return c.text('/')
+      // As outras telas trocam com o Drive assim que abrem.
+      if (returnTo === '/') await sync.resumeOnOpen()
+      return c.text(returnTo)
     })
     app.post('/drive/disconnect', async (c) => {
       await exchange.whenIdle(() => disconnectDrive(secrets, driveReports))
