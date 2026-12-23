@@ -450,6 +450,69 @@ try {
     await exchange()
     expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
   })
+  await check('apagar é recusado durante a sincronização; fora dela, não deixa nada no aparelho', async () => {
+    const stored = () =>
+      page.evaluate(async () => {
+        const db = await new Promise((resolve) => {
+          indexedDB.open('open-financial').onsuccess = (e) => resolve(e.target.result)
+        })
+        const counts = await Promise.all(
+          [...db.objectStoreNames].map(
+            (name) =>
+              new Promise((resolve) => {
+                db.transaction(name).objectStore(name).count().onsuccess = (e) => resolve(e.target.result)
+              }),
+          ),
+        )
+        db.close()
+        return counts.reduce((total, count) => total + count, 0)
+      })
+    await page.goto(BASE + '/settings')
+    expect(!(await page.isVisible('#confirm-erase')), 'apagaria com um toque só')
+    await page.click('#erase summary')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'erase.png'), fullPage: true })
+    // Faz o papel de uma sincronização em andamento em outra aba.
+    await page.evaluate(
+      () =>
+        new Promise((ready) => {
+          navigator.locks.request('drive', () => {
+            ready()
+            return new Promise((release) => (window.finishSync = release))
+          })
+        }),
+    )
+    const before = await stored()
+    await page.click('#confirm-erase')
+    await visible('#erase-message', 'Nada foi apagado')
+    expect((await stored()) === before, 'apagou durante a sincronização')
+    await page.evaluate(() => window.finishSync())
+    if (!(await page.isVisible('#confirm-erase'))) await page.click('#erase summary')
+    await page.click('#confirm-erase')
+    await visible('#erase-message', 'Tudo foi apagado')
+    expect((await stored()) === 0, 'sobraram dados')
+    await visible('#connect-drive', 'Conectar')
+    await page.goto(BASE + '/')
+    await visible('#sync-panel', 'Conectar ao Pluggy')
+    expect((await page.locator('.transaction').count()) === 0, 'ainda há transações na tela')
+  })
+  await check('depois de apagar, o Drive devolve o histórico, e o aparelho tem outra identidade', async () => {
+    const devices = async () => new Set((await events()).map((event) => event.device))
+    await page.goto(BASE + '/settings')
+    await page.click('#connect-drive')
+    await visible('#drive-settings', 'pessoa@example.com')
+    await page.goto(BASE + '/')
+    await visible('.total', '4.321,09')
+    const before = await devices()
+    expect(before.size === 2, before.size + ' aparelhos no histórico')
+    await page.goto(BASE + '/settings')
+    await page.click('#dev-credential')
+    await visible('#credential-form', 'Guardado')
+    bank.transactions.push(transaction('t15', 'checking', 0, -9, 'DEBIT', 'Padaria'))
+    await sync()
+    await visible('.transaction', 'Padaria')
+    const bakery = (await events()).find((event) => event.description === 'Padaria')
+    expect(!before.has(bakery.device), 'reaproveitou a identidade apagada')
+  })
   await check('banco apagado por fora do app renasce vazio, sem erro', async () => {
     const cdp = await context.newCDPSession(page)
     const erasures = {

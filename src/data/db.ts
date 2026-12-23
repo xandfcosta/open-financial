@@ -52,3 +52,10 @@ export const readValue = async <T>(key: string) => (await (await database()).get
 export const writeValue = async (key: string, value: unknown) =>
   void (await (await database()).put('values', value, key))
 export const deleteValue = async (key: string) => void (await (await database()).delete('values', key))
+
+/** Esvazia tudo numa transação só, inclusive a identidade do aparelho, para nenhum número de evento se repetir. */
+export async function eraseDatabase() {
+  const stores = ['values', 'events', 'accounts', 'transactions'] as const
+  const tx = (await database()).transaction(stores, 'readwrite')
+  await Promise.all([...stores.map((name) => tx.objectStore(name).clear()), tx.done])
+}

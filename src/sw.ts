@@ -1,6 +1,7 @@
 import { handle } from '@hono/service-worker'
 import { parseItemIds } from './app/credential.ts'
 import { createApp } from './app/routes.ts'
+import { eraseDatabase } from './data/db.ts'
 import { createGoogleDrive } from './data/google-drive.ts'
 import { driveReports, ledger, syncReports } from './data/ledger.ts'
 import { createPluggy } from './data/pluggy.ts'
@@ -51,6 +52,7 @@ const app = createApp({
   now: Date.now,
   isOnline: () => navigator.onLine,
   isStoragePersistent: () => navigator.storage.persisted(),
+  eraseDevice: eraseDatabase,
   readDevCredential: location.hostname === 'localhost' ? readDevCredential : undefined,
 })
 

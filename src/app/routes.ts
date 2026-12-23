@@ -12,7 +12,7 @@ import { syncAll } from './sync.ts'
 import { driveCallback, driveRenewal, driveSettings } from './views/drive.ts'
 import { layout, mainClass, type Section } from './views/layout.ts'
 import { overview, syncProgress } from './views/overview.ts'
-import { settings } from './views/settings.ts'
+import { type SettingsData, settings } from './views/settings.ts'
 import { transactionsPage } from './views/transactions.ts'
 
 const SYNC_EVERY_MS = 15 * 60_000
@@ -61,7 +61,7 @@ export function createApp(deps: Deps) {
   const receive = (from: Drive) => withLock('drive', receiveEvents({ ...deps, drive: from }))
   const publish = (to: Drive) => withLock('drive', publishEvents({ ...deps, drive: to }))
   const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
-  async function renderSettings(message?: string) {
+  async function renderSettings(messages: Pick<SettingsData, 'message' | 'eraseMessage'> = {}) {
     const [connected, persistent, driveState] = await Promise.all([
       hasCredential(secrets),
       deps.isStoragePersistent(),
@@ -72,7 +72,7 @@ export function createApp(deps: Deps) {
       persistent,
       drive: driveState,
       hasDevCredential: Boolean(readDevCredential),
-      message,
+      ...messages,
     })
   }
 
@@ -105,13 +105,24 @@ export function createApp(deps: Deps) {
       clientSecret: field('clientSecret'),
       itemIds: parseItemIds(field('itemIds')),
     }
-    if (!isComplete(credential)) return c.html(await renderSettings('Preencha os três campos.'))
+    if (!isComplete(credential)) return c.html(await renderSettings({ message: 'Preencha os três campos.' }))
     await saveCredential(secrets, credential)
-    return c.html(await renderSettings(SAVED))
+    return c.html(await renderSettings({ message: SAVED }))
   })
   app.post('/credential/forget', async (c) => {
     await Promise.all([forgetCredential(secrets), bank.forgetSession()])
-    return c.html(await renderSettings('Desconectado. Suas contas e transações continuam aqui.'))
+    return c.html(await renderSettings({ message: 'Desconectado. Suas contas e transações continuam aqui.' }))
+  })
+
+  app.post('/erase', async (c) => {
+    async function* erase() {
+      yield await deps.eraseDevice()
+    }
+    let eraseMessage = 'O app está sincronizando. Nada foi apagado: tente de novo quando terminar.'
+    // Com as duas travas, nenhuma sincronização regrava o que acabou de sair.
+    for await (const _ of withLock('sync', withLock('drive', erase())))
+      eraseMessage = 'Tudo foi apagado deste aparelho.'
+    return c.html(await renderSettings({ eraseMessage }))
   })
 
   if (drive) {
@@ -155,9 +166,9 @@ export function createApp(deps: Deps) {
     app.post('/dev/credential', async (c) => {
       const credential = await readDevCredential()
       if (!credential || !isComplete(credential))
-        return c.html(await renderSettings('Preencha os dados do Pluggy no .env e rode pnpm dev de novo.'))
+        return c.html(await renderSettings({ message: 'Preencha os dados do Pluggy no .env e rode pnpm dev de novo.' }))
       await saveCredential(secrets, credential)
-      return c.html(await renderSettings(SAVED))
+      return c.html(await renderSettings({ message: SAVED }))
     })
   }
 

@@ -9,6 +9,7 @@ export type SettingsData = {
   /** A seção do Google Drive, quando o app a oferece. */
   drive?: Fragment
   message?: string
+  eraseMessage?: string
 }
 
 const credentialForm = ({
@@ -27,7 +28,7 @@ ${hasCredential ? html`<button type="button" id="disconnect" class="button-quiet
 </form>`
 
 export function settings(data: SettingsData) {
-  const { persistent, drive } = data
+  const { persistent, drive, eraseMessage } = data
   const block = 'mt-8 space-y-3 rounded-xl border border-line bg-panel p-4'
   return html`<main id="settings" class="${mainClass}">
 <h1 class="text-2xl font-semibold tracking-tight">Ajustes</h1>
@@ -45,6 +46,14 @@ ${drive}
 <p class="text-sm text-muted">O arquivo traz o histórico completo em JSON, sem as credenciais.</p>
 <a id="export" class="button-quiet" href="/export">Exportar tudo</a>
 <p id="storage-status" class="text-sm ${persistent ? 'text-muted' : 'text-warning'}">${persistent ? 'O navegador protege estes dados contra limpeza automática.' : 'O navegador pode apagar estes dados se faltar espaço. Instalar o app costuma evitar isso; exporte de vez em quando.'}</p>
+</section>
+<section class="${block}"><h2 class="font-semibold">Apagar deste aparelho</h2>
+<p class="text-sm text-muted">Remove daqui as contas, as transações, o histórico e os acessos ao Pluggy e ao Google.</p>
+${eraseMessage ? html`<p id="erase-message" role="status" class="text-sm font-medium text-accent">${eraseMessage}</p>` : ''}
+<details id="erase" class="space-y-3"><summary class="button-quiet">Apagar os dados locais…</summary>
+<p class="text-sm font-medium text-warning">Não dá para desfazer. O que ainda não foi para o Google Drive se perde: se quiser guardar, exporte antes.</p>
+<p class="text-sm text-muted">O que já está no Drive continua lá e volta para cá se você conectar o Drive de novo.</p>
+<button type="button" id="confirm-erase" class="button" data-on:click="@post('/erase')" data-indicator:erasing data-attr:disabled="$erasing">Apagar tudo deste aparelho</button></details>
 </section>
 </main>`
 }
