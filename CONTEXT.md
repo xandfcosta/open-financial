@@ -4,6 +4,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 
 - **Troca** (`exchange`): receber do Google Drive o que falta neste aparelho e enviar o que
   falta lá. Dá certo só quando as duas partes dão certo. Não fala com o banco.
+- **Consulta** (`check`): perguntar se há o que trocar, e trocar só se houver. É o app que faz,
+  sem o dono pedir.
 - **Sincronização** (`sync`): uma troca, a leitura dos bancos pelo Pluggy e outra troca. Sem
   Drive, é só a leitura dos bancos.
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.

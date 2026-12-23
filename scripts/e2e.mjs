@@ -1,4 +1,6 @@
 // Usa o app num Chromium real, contra um Pluggy e um Google de mentira. Uso: pnpm e2e [pasta para capturas]
+
+import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -85,9 +87,17 @@ const google = {
   unreachable: false,
   down: false,
   downloads: 0,
-  folders: [],
+  /** Pastas e o LEIA-ME. */
+  others: [],
   files: [],
+  /** Pedidos feitos à API, sem os de login. */
+  requests: 0,
 }
+/** O ponto na história do Drive: aqui, um resumo dos arquivos que existem. */
+const driveMarker = () =>
+  createHash('sha256')
+    .update(JSON.stringify([...google.others, ...google.files].map(({ id }) => id)))
+    .digest('hex')
 const googleServer = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
   if (google.unreachable) return req.destroy()
@@ -115,7 +125,11 @@ const googleServer = createServer(async (req, res) => {
   let body = ''
   for await (const chunk of req.setEncoding('utf8')) body += chunk
   if (url.pathname === '/drive/v3/about') return send({ user: { emailAddress: 'pessoa@example.com' } })
+  google.requests++
   if (google.down) return send({}, 500)
+  if (url.pathname === '/drive/v3/changes/startPageToken') return send({ startPageToken: driveMarker() })
+  if (url.pathname === '/drive/v3/changes')
+    return send({ changes: url.searchParams.get('pageToken') === driveMarker() ? [] : [{ fileId: 'algum' }] })
   if (url.pathname.startsWith('/drive/v3/files/')) {
     google.downloads++
     return send(google.files.find((sent) => url.pathname.endsWith('/' + sent.id)).content)
@@ -124,14 +138,21 @@ const googleServer = createServer(async (req, res) => {
     const [metadata, content] = body
       .split('\r\n\r\n')
       .slice(1)
-      .map((part) => JSON.parse(part.split('\r\n--')[0]))
-    google.files.push({ ...metadata, content, id: 'arquivo-' + crypto.randomUUID() })
-    return send({ id: 'arquivo' })
+      .map((part) => part.split('\r\n--')[0])
+    const sent = { ...JSON.parse(metadata), id: 'arquivo-' + crypto.randomUUID() }
+    if (sent.name.endsWith('.json')) google.files.push({ ...sent, content: JSON.parse(content) })
+    else google.others.push({ ...sent, content })
+    return send({ id: sent.id })
   }
   if (url.searchParams.get('q')?.includes('ledger-events'))
     return send({ files: google.files.map(({ id, name }) => ({ id, name })) })
-  if (req.method === 'POST') google.folders.push({ id: 'pasta' })
-  send(req.method === 'POST' ? google.folders[0] : { files: google.folders })
+  if (req.method === 'POST') {
+    const folder = { ...JSON.parse(body), id: 'pasta-' + google.others.length }
+    google.others.push(folder)
+    return send(folder)
+  }
+  const wanted = [...url.searchParams.get('q').matchAll(/key='(.*?)' and value='(.*?)'/g)]
+  send({ files: google.others.filter((item) => wanted.every(([, key, value]) => item.appProperties[key] === value)) })
 })
 await new Promise((resolve) => googleServer.listen(4197, '127.0.0.1', resolve))
 const built = Object.fromEntries(
@@ -324,6 +345,10 @@ try {
     await tagOf(description).selectOption({ label: name })
     await (await saved).finished()
   }
+  const waitTag = async (description, name) => {
+    for (let i = 0; i < 80 && (await shownTag(description)) !== name; i++) await page.waitForTimeout(100)
+    expect((await shownTag(description)) === name, `${description}: ${await shownTag(description)}`)
+  }
   const shownTag = (description) => tagOf(description).evaluate((select) => select.selectedOptions[0].text)
   const tagEvents = async () => (await events()).filter((event) => event.type === 'TagSet')
   await check('marcar, trocar e tirar a tag na lista, sem o banco apagar a escolha', async () => {
@@ -443,9 +468,18 @@ try {
     await exchange()
     await visible('#drive-settings', 'Última troca em')
     await exchange()
-    expect(google.folders.length === 1 && google.files.length === 1, google.files.length + ' arquivos')
+    expect(google.files.length === 1, google.files.length + ' arquivos')
     const [sent] = google.files
-    expect(/^[0-9a-f-]{36}-000000-0000\d\d\.json$/.test(sent.name) && sent.parents[0] === 'pasta', sent.name)
+    const pathOf = ({ name, parents }) =>
+      (parents ? pathOf(google.others.find(({ id }) => id === parents[0])) + '/' : '') + name
+    const device = sent.content.device
+    expect(pathOf(sent) === `open-financial/eventos/${device}/${sent.name}`, pathOf(sent))
+    const others = google.others.map(pathOf).sort().join()
+    expect(
+      others === `open-financial,open-financial/LEIA-ME.md,open-financial/eventos,open-financial/eventos/${device}`,
+      others,
+    )
+    expect(/^[0-9a-f-]{36}-000000-0000\d\d\.json$/.test(sent.name), sent.name)
     const ids = (list) => JSON.stringify(list.map((event) => event.id).sort())
     expect(ids(sent.content.events) === ids(await events()), 'faltou ou sobrou evento')
     expect(!/(id|segredo|chave|token)-inventad/.test(JSON.stringify(sent)), 'há segredo no arquivo')
@@ -546,6 +580,87 @@ try {
     await page.goto(BASE + '/transactions')
     expect((await shownTag('Supermercado')) === 'Alimentação', 'a troca não voltou')
     use(second)
+  })
+  await check('com os dois abertos, a escolha feita em um aparece no outro sem tocar em nada', async () => {
+    use(first)
+    await page.goto(BASE + '/transactions')
+    // O relógio parado mostra que nada depende de recarregar: só do aviso dado à tela.
+    await page.clock.install()
+    await page.reload()
+    await page.evaluate(() => (window.sameDocument = true))
+    // Já mexido neste aparelho: o que o dono escolheu na tela não pode encobrir o que chega.
+    await chooseTag('Supermercado', 'Lazer')
+    use(second)
+    const total = google.files.length
+    for (let i = 0; i < 80 && google.files.length === total; i++) {
+      await first.page.clock.fastForward(100)
+      await page.waitForTimeout(100)
+    }
+    await page.goto(BASE + '/transactions')
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await waitTag('Supermercado', 'Lazer')
+
+    const before = google.files.length
+    await chooseTag('Supermercado', 'Contas')
+    await chooseTag('Salário', 'Educação')
+    await chooseTag('Salário', 'Investimento')
+    for (let i = 0; i < 80 && google.files.length === before; i++) await page.waitForTimeout(100)
+    expect(google.files.length === before + 1, google.files.length - before + ' arquivos para três escolhas')
+
+    use(first)
+    await page.clock.fastForward(31_000)
+    await waitTag('Supermercado', 'Contas')
+    await waitTag('Salário', 'Investimento')
+    expect(await page.evaluate(() => window.sameDocument), 'a tela recarregou')
+  })
+  await check('em segundo plano ou sem novidade, quase não se fala com o Drive', async () => {
+    await page.clock.fastForward(31_000)
+    await page.waitForTimeout(500)
+    let before = google.requests
+    await page.clock.fastForward(31_000)
+    await page.waitForTimeout(500)
+    expect(google.requests === before + 1, google.requests - before + ' pedidos sem novidade')
+    await page.evaluate(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }))
+    before = google.requests
+    await page.clock.fastForward(120_000)
+    await page.waitForTimeout(500)
+    expect(google.requests === before, 'perguntou em segundo plano')
+  })
+  await check('escolha feita com o Drive fora do ar vai sozinha quando ele volta, sem aviso', async () => {
+    await page.goto(BASE + '/transactions')
+    google.down = true
+    const before = google.files.length
+    await chooseTag('Salário', 'Lazer')
+    await page.clock.fastForward(4000)
+    await page.waitForTimeout(3500)
+    google.down = false
+    expect(google.files.length === before, 'enviou com o Drive fora do ar')
+    await page.goto(BASE + '/settings')
+    expect((await page.locator('#drive-problem').count()) === 0, 'avisou de uma falha automática')
+    // O Drive reclamou, então o app espera antes de insistir.
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          indexedDB.open('open-financial').onsuccess = ({ target: { result: db } }) => {
+            const tx = db.transaction('values', 'readwrite')
+            const values = tx.objectStore('values')
+            values.get('drive.last').onsuccess = ({ target: { result: last } }) => {
+              if (!last.pause) throw new Error('sem espera')
+              values.put({ ...last, pause: { ...last.pause, until: 0 } }, 'drive.last')
+            }
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+          }
+        }),
+    )
+    await page.goto(BASE + '/transactions')
+    await page.clock.fastForward(31_000)
+    for (let i = 0; i < 80 && google.files.length === before; i++) await page.waitForTimeout(100)
+    expect(google.files.length === before + 1, 'a escolha não foi enviada')
+    use(second)
+    await exchange()
   })
   await check('ligar o banco no aparelho novo não repete o que veio do Drive', async () => {
     const before = await eventIds()

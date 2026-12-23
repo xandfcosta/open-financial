@@ -12,8 +12,8 @@ Estes limites são esperados e conhecidos:
   várias usando ao mesmo tempo.
 - **Segurança dos dados:** é a mínima. Quem abre o aparelho desbloqueado vê tudo, e os
   arquivos no Google Drive não têm cifra própria.
-- **Latência:** é relativamente alta. Uma mudança só chega ao outro aparelho quando os dois
-  trocam dados pelo Drive, e o Pluggy lê o banco cerca de uma vez por dia.
+- **Latência:** é relativamente alta. Uma mudança leva cerca de meio minuto para chegar ao outro
+  aparelho, com os dois abertos, e o Pluggy lê o banco cerca de uma vez por dia.
 
 ## Rodar
 

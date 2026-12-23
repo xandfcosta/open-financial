@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type EventFile, joinSpans, type Span, writeEventFile } from '../domain/event-file.ts'
 import type { LedgerEvent } from '../domain/events.ts'
-import { DriveAccessRefused, type DriveReport } from '../domain/ports.ts'
+import { DriveAccessRefused, DriveOverloaded, type DriveReport } from '../domain/ports.ts'
 import { disconnectDrive, driveStatus, type ExchangeDeps } from './drive.ts'
 import { createExchange } from './exchange.ts'
 
@@ -32,11 +32,13 @@ function setup({ total = 0, files = [] as { name: string; content: string }[] } 
     files,
     downloads: [] as string[],
     /** Roda antes de cada pedido ao Drive. Serve para falhar ou para mudar algo no meio. */
-    before: async (_request: 'list' | 'read' | 'create', _name?: string) => {},
+    before: async (_request: 'marker' | 'news' | 'list' | 'read' | 'create', _name?: string) => {},
   }
+  const clock = { now: 50 }
+  const inDrive = () => JSON.stringify(drive.files.map((file) => file.name))
   let report: DriveReport | undefined
   const deps = {
-    now: () => 50,
+    now: () => clock.now,
     ledger: {
       heldSpans: async () =>
         new Map([...received, ...(own.length ? [['phone', [{ after: 0, through: own.length }]] as const] : [])]),
@@ -64,6 +66,15 @@ function setup({ total = 0, files = [] as { name: string; content: string }[] } 
       },
     },
     drive: {
+      // Aqui, o ponto na história do Drive é a própria lista de arquivos.
+      newsMarker: async () => {
+        await drive.before('marker')
+        return inDrive()
+      },
+      hasNews: async (_token: string, marker: string) => {
+        await drive.before('news')
+        return marker !== inDrive()
+      },
       openFolder: async () => 'pasta',
       listEventFiles: async () => {
         await drive.before('list')
@@ -84,11 +95,28 @@ function setup({ total = 0, files = [] as { name: string; content: string }[] } 
     deps,
     drive,
     received,
-    exchange: createExchange(deps),
+    clock,
+    exchange: createExchange(deps, 20),
+    /** Os pedidos feitos ao Drive enquanto `work` roda. */
+    async requests(work: () => Promise<unknown>) {
+      const { before } = drive
+      const made: string[] = []
+      drive.before = async (request, name) => {
+        made.push(request)
+        await before(request, name)
+      }
+      await work()
+      drive.before = before
+      return made
+    },
     grow: () => own.push(balance('phone', own.length + 1)),
     names: () => drive.files.map((file) => file.name),
     receivedIds: () => others.map((event) => event.id),
-    report: () => report,
+    /** O que as telas mostram do relatório. */
+    report: () => {
+      const { settled: _settled, ...shown } = report ?? {}
+      return shown
+    },
     setReport: (next: DriveReport) => (report = next),
   }
 }
@@ -167,10 +195,10 @@ test('arquivo inválido é avisado e não impede de enviar, mas a troca só cont
   await exchange.run()
   assert.deepEqual(receivedIds(), ['desktop:4'])
   assert.ok(names().includes('phone-000000-000001.json'))
-  assert.match(report()!.problem!, /desktop-000004-000009\.json do Drive está inválido/)
-  assert.equal(report()!.finishedAt, 7)
+  assert.match(report().problem!, /desktop-000004-000009\.json do Drive está inválido/)
+  assert.equal(report().finishedAt, 7)
   // O Drive aceitou o acesso, então ele pode se renovar sozinho da próxima vez.
-  assert.equal(report()!.renewalTried, undefined)
+  assert.equal(report().renewalTried, undefined)
   drive.files[1] = good
   await exchange.run()
   assert.deepEqual(receivedIds(), ['desktop:4', 'desktop:9'])
@@ -209,12 +237,12 @@ test('acesso recusado passa a valer como vencido e encerra a rodada', async () =
   drive.before = failOn('read', new DriveAccessRefused('recusado'))
   await exchange.run()
   assert.equal(names().length, 1)
-  assert.equal(report()!.problem, 'recusado')
+  assert.equal(report().problem, 'recusado')
   const status = await driveStatus(deps)
   assert.ok(status.connected && status.expired)
   drive.before = async () => assert.fail('usou o acesso vencido')
   await exchange.run()
-  assert.equal(report()!.problem, 'recusado')
+  assert.equal(report().problem, 'recusado')
 })
 
 test('mudança feita durante uma troca vai na rodada seguinte, e vários pedidos viram uma só', async () => {
@@ -258,4 +286,94 @@ test('a recusa de um acesso antigo não derruba o que foi renovado no meio', asy
   await exchange.run()
   const status = await driveStatus(deps)
   assert.ok(status.connected && !status.expired)
+})
+
+test('consulta sem novidade não lista nem baixa nada', async () => {
+  const { exchange, requests } = setup({ total: 1 })
+  // O próprio envio também é uma mudança no Drive: a primeira consulta a confere.
+  await exchange.run()
+  await exchange.check()
+  assert.deepEqual(await requests(exchange.check), ['news'])
+})
+
+test('consulta recebe o que chegou ao Drive e envia o que mudou aqui', async () => {
+  const { exchange, drive, grow, names, receivedIds } = setup({ total: 1 })
+  await exchange.run()
+  drive.files.push(fileOf('desktop', 0, 4))
+  await exchange.check()
+  assert.deepEqual(receivedIds(), ['desktop:4'])
+  grow()
+  await exchange.check()
+  assert.equal(names().at(-1), 'phone-000001-000002.json')
+})
+
+test('escolhas em seguida vão num arquivo só', async () => {
+  const { exchange, grow, names } = setup({ total: 1 })
+  await exchange.run()
+  const soon = [1, 2, 3].map(() => {
+    grow()
+    return exchange.checkSoon()
+  })
+  assert.equal(names().length, 1)
+  await Promise.all(soon)
+  assert.deepEqual(names().slice(1), ['phone-000001-000004.json'])
+})
+
+test('consulta que falha não avisa, e a próxima envia o que ficou', async () => {
+  const { exchange, drive, grow, names, report } = setup({ total: 1 })
+  await exchange.run()
+  grow()
+  drive.before = async () => {
+    throw new Error('sem internet')
+  }
+  await exchange.check()
+  assert.deepEqual(report(), { finishedAt: 50 })
+  drive.before = works
+  await exchange.check()
+  assert.equal(names().length, 2)
+})
+
+test('pedido do dono junto de uma consulta avisa a falha', async () => {
+  const { exchange, drive, report } = setup({ total: 1 })
+  drive.before = async () => {
+    throw new Error('sem internet')
+  }
+  await Promise.all([exchange.check(), exchange.run()])
+  assert.equal(report().problem, 'sem internet')
+})
+
+test('arquivo inválido não é baixado de novo a cada consulta', async () => {
+  const { exchange, drive, requests } = setup({ files: [{ ...fileOf('desktop', 0, 4), content: '{' }] })
+  await exchange.check()
+  assert.equal(drive.downloads.length, 1)
+  assert.deepEqual(await requests(exchange.check), ['news'])
+})
+
+test('Drive sobrecarregado faz as consultas esperarem cada vez mais, mas não o dono', async () => {
+  const { deps, exchange, drive, clock, requests, report } = setup({ total: 1 })
+  await deps.secrets.save('drive.access', JSON.stringify({ token: 't', expiresAt: 1e9 }))
+  drive.before = async () => {
+    throw new DriveOverloaded('muitos pedidos')
+  }
+  await exchange.check()
+  assert.deepEqual(report().pause, { until: 60_050, ms: 60_000 })
+  assert.deepEqual(await requests(exchange.check), [])
+  clock.now = 60_050
+  await exchange.check()
+  assert.deepEqual(report().pause, { until: 180_050, ms: 120_000 })
+  for (let i = 0; i < 8; i++) {
+    clock.now = report().pause!.until
+    await exchange.check()
+  }
+  assert.equal(report().pause!.ms, 900_000)
+  assert.deepEqual(await requests(exchange.check), [])
+  drive.before = works
+  await exchange.run()
+  assert.equal(report().pause, undefined)
+})
+
+test('sem acesso, a consulta não faz nada', async () => {
+  const { deps, exchange, requests } = setup({ total: 1 })
+  await disconnectDrive(deps.secrets, deps.driveReports)
+  assert.deepEqual(await requests(exchange.check), [])
 })

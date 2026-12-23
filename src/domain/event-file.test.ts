@@ -66,7 +66,7 @@ test('arquivo válido é aceito, mesmo com saltos nos números', () => {
 test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
   const account = { accountId: 'a1', connectionId: 'i1', institution: 'Banco', name: 'Conta', currency: 'BRL' }
   const transaction = { transactionId: 'a1:t1', accountId: 'a1', day: '2026-12-01', cents: -500, currency: 'BRL' }
-  // Um tipo novo sem exemplo aqui não compila.
+  // O editor acusa um tipo novo sem exemplo aqui; o `pnpm check` não confere os testes.
   const facts: { [T in Fact['type']]: Extract<Fact, { type: T }> } = {
     AccountImported: { type: 'AccountImported', ...account, kind: 'bank' },
     BalanceRecorded: { type: 'BalanceRecorded', accountId: 'a1', day: '2026-12-01', cents: 100 },

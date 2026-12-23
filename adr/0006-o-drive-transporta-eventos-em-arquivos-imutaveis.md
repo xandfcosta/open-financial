@@ -27,6 +27,15 @@ de outro; só recria o que sumiu.
   outro aparelho. Um buraco não impede de usar os outros arquivos.
 - Uma troca recebe e depois envia, e só uma roda por vez. Um pedido feito durante outra
   gera mais uma rodada no fim: a que está em andamento pode já ter passado da mudança.
+- O Drive não avisa o navegador: o aviso dele exige um servidor nosso. Então o app pergunta
+  se algo mudou desde a última troca (`changes.list`), a cada 30 segundos e ao voltar à
+  tela, só com ela visível. Se nada mudou lá nem aqui, para por aí.
+- Uma mudança do dono vai ao Drive 3 segundos depois, junto com as que vierem nesse tempo.
+- Falha de uma troca automática não vira aviso. Se o Drive reclamar (429, 5xx ou limite de
+  pedidos), as automáticas esperam de 1 a 15 minutos, dobrando a cada vez. O toque do dono
+  não espera.
+- Os arquivos ficam em `open-financial/eventos/<aparelho>/`. É só para o dono se achar: os
+  de versões antigas, soltos na raiz, valem igual.
 - Sincronizar é trocar, ler o banco e trocar de novo. Assim, o que outro aparelho já leu do
   banco não vira evento de novo.
 - Arquivo recebido é conferido por inteiro antes de entrar. Um evento errado, ou de uma
@@ -52,7 +61,11 @@ de outro; só recria o que sumiu.
   o Google responder a um pedido de teste: sem internet, o navegador trocaria o app por
   uma página de erro. O app tenta sozinho uma vez; se não der, pede um toque até a
   próxima troca que funcionar.
-- A mudança chega ao outro aparelho só depois que os dois sincronizam.
+- Com os dois aparelhos abertos, uma mudança chega ao outro em cerca de meio minuto. Fechado,
+  ele a recebe ao abrir.
+- As consultas não renovam o acesso, porque isso tiraria o dono da tela. Vencido, elas param
+  até a próxima sincronização.
+- Cada consulta custa 100 unidades, de 325.000 por minuto. Dois aparelhos gastam 0,1% disso.
 - Arquivo apagado volta sozinho enquanto algum aparelho tiver aqueles eventos. Por isso,
   apagar no Drive não remove dados: antes é preciso desconectar os aparelhos.
 - Um aparelho novo não percebe que falta o último arquivo de outro. As transações ele

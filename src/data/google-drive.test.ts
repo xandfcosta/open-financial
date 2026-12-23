@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { DriveAccessRefused } from '../domain/ports.ts'
+import { DriveAccessRefused, DriveOverloaded } from '../domain/ports.ts'
 import { createGoogleDrive } from './google-drive.ts'
 
 afterEach(() => mock.restoreAll())
@@ -33,17 +33,42 @@ test('só uma resposta completa e com a permissão marcada libera o acesso', () 
     assert.ok('refusal' in answer({ ...complete, ...change }), JSON.stringify(change))
 })
 
-test('a pasta existente é reaproveitada, e só se cria quando falta', async () => {
-  const methods: string[] = []
-  let files = [{ id: 'antiga' }]
-  mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
-    methods.push(init.method ?? 'GET')
-    return Response.json(init.method === 'POST' ? { id: 'nova' } : { files })
+/** Um Drive que guarda o que se cria e só acha pelas marcas. */
+function fakeDrive() {
+  const created: { id: string; name: string; parents?: string[]; appProperties: Record<string, string> }[] = []
+  mock.method(globalThis, 'fetch', async (address: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      const body = init.body as string
+      const metadata = JSON.parse(body.startsWith('{') ? body : body.split('\r\n\r\n')[1].split('\r\n--')[0])
+      created.push({ ...metadata, id: String(created.length + 1) })
+      return Response.json({ id: String(created.length) })
+    }
+    const wanted = [...new URL(address).searchParams.get('q')!.matchAll(/key='(.*?)' and value='((?:\\.|[^'])*)'/g)]
+    const files = created.filter((file) =>
+      wanted.every(([, key, value]) => file.appProperties[key] === value.replace(/\\(.)/g, '$1')),
+    )
+    return Response.json({ files })
   })
-  assert.equal(await drive.openFolder('t'), 'antiga')
-  files = []
-  assert.equal(await drive.openFolder('t'), 'nova')
-  assert.deepEqual(methods, ['GET', 'GET', 'POST'])
+  return created
+}
+
+test('cada aparelho tem a sua pasta, e só se cria o que falta', async () => {
+  const created = fakeDrive()
+  const phone = await drive.openFolder('t', 'phone')
+  assert.deepEqual(
+    created.map(({ name, parents }) => [name, parents?.[0]]),
+    [
+      ['open-financial', undefined],
+      ['LEIA-ME.md', '1'],
+      ['eventos', '1'],
+      ['phone', '3'],
+    ],
+  )
+  assert.equal(await drive.openFolder('t', 'phone'), phone)
+  assert.equal(created.length, 4)
+  await drive.openFolder('t', "d'esktop")
+  assert.equal(await drive.openFolder('t', "d'esktop"), '5')
+  assert.deepEqual(created[4].parents, ['3'])
 })
 
 test('o arquivo vai inteiro, com acentos, na pasta do app', async () => {
@@ -61,12 +86,34 @@ test('o arquivo vai inteiro, com acentos, na pasta do app', async () => {
   assert.equal(end, '--')
 })
 
-test('acesso recusado se distingue das outras falhas', async () => {
-  let status = 401
-  mock.method(globalThis, 'fetch', async () => Response.json({}, { status }))
-  await assert.rejects(drive.openFolder('t'), DriveAccessRefused)
-  status = 500
-  await assert.rejects(drive.openFolder('t'), (error) => !(error instanceof DriveAccessRefused))
+test('acesso recusado e Drive sobrecarregado se distinguem das outras falhas', async () => {
+  let answer = { status: 401, reason: '' }
+  mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: { errors: [{ reason: answer.reason }] } }, { status: answer.status }),
+  )
+  const failure = async (status: number, reason = '') => {
+    answer = { status, reason }
+    return drive.newsMarker('t').then(
+      () => assert.fail('não falhou'),
+      (error) => error,
+    )
+  }
+  assert.ok((await failure(401)) instanceof DriveAccessRefused)
+  for (const [status, reason] of [[429], [500], [403, 'userRateLimitExceeded'], [403, 'rateLimitExceeded']] as const)
+    assert.ok((await failure(status, reason)) instanceof DriveOverloaded, status + ' ' + reason)
+  for (const other of [await failure(404), await failure(403, 'storageQuotaExceeded')])
+    assert.ok(!(other instanceof DriveOverloaded) && !(other instanceof DriveAccessRefused))
+})
+
+test('há novidade quando algo mudou desde o ponto guardado, ou quando a resposta continua', async () => {
+  let page: object = { changes: [], newStartPageToken: '8' }
+  const request = mock.method(globalThis, 'fetch', async (_: string) => Response.json(page))
+  assert.equal(await drive.hasNews('t', '7'), false)
+  assert.equal(new URL(request.mock.calls[0].arguments[0]).searchParams.get('pageToken'), '7')
+  page = { changes: [{ fileId: 'f' }] }
+  assert.equal(await drive.hasNews('t', '7'), true)
+  page = { changes: [], nextPageToken: '9' }
+  assert.equal(await drive.hasNews('t', '7'), true)
 })
 
 test('recusa também prova que há internet; só a falta de resposta diz que não', async () => {

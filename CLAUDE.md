@@ -8,7 +8,8 @@ ADR em "Proposta" ainda não foi provado: não trate como fato. Os termos do pro
 [CONTEXT.md](CONTEXT.md).
 
 **Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
-transações, que o dono marca com tags. Ao abrir, os aparelhos também trocam eventos pelo Google Drive. O que já se
+transações, que o dono marca com tags. Os aparelhos trocam eventos pelo Google Drive ao abrir e, com
+o app na tela, a cada 30 segundos. O que já se
 mediu, e o que falta provar, está em [docs/medicoes.md](docs/medicoes.md).
 
 ## Arquitetura
@@ -66,6 +67,8 @@ errada; não contorne a regra com `biome-ignore`.
 
 **Google Drive** ([0006](adr/0006-o-drive-transporta-eventos-em-arquivos-imutaveis.md))
 - Só a permissão `drive.file`. Arquivo de eventos nunca é alterado nem apagado.
+- Mudança do dono chama `checkSoon`; o que o app faz sozinho chama `check`, que não mostra
+  erro. `run` é para o toque do dono e para a sincronização.
 - Evento recebido pode ser anterior aos daqui: refaça a projeção, não aplique por cima.
 
 **Visual** ([0013](adr/0013-o-visual-usa-tailwind.md))

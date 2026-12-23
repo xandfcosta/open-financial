@@ -21,6 +21,8 @@ export interface Ledger {
   recentTransactions(limit: number): Promise<Transaction[]>
   monthTransactions(month: string, accountId?: string): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>
+  /** Quantos eventos há. O histórico só cresce, então o mesmo número é o mesmo estado. */
+  size(): Promise<number>
   /** Os trechos que este aparelho tem por inteiro, de cada aparelho, inclusive dele mesmo. */
   heldSpans(): Promise<Map<string, Span[]>>
   /** Eventos que o aparelho `device` criou dentro do trecho, em ordem. */
@@ -59,16 +61,22 @@ export interface Drive {
   loginUrl(request: { state: string; silent: boolean; account?: string }): string
   readLogin(answer: string): DriveLogin
   accountEmail(token: string): Promise<string | undefined>
-  /** Acha a pasta do app ou a cria, e devolve o ID dela. */
-  openFolder(token: string): Promise<string>
+  /** Acha a pasta dos eventos do aparelho ou a cria, e devolve o ID dela. */
+  openFolder(token: string, device: string): Promise<string>
   /** Os arquivos de eventos, de todos os aparelhos. */
   listEventFiles(token: string): Promise<{ id: string; name: string }[]>
   readEventFile(token: string, id: string): Promise<string>
   /** Só cria: nenhum arquivo muda depois de enviado. */
   createEventFile(token: string, folderId: string, name: string, json: string): Promise<void>
+  /** Um ponto na história do Drive, para depois perguntar o que mudou desde ele. */
+  newsMarker(token: string): Promise<string>
+  /** Algum arquivo do app surgiu, mudou ou sumiu desde `marker`? */
+  hasNews(token: string, marker: string): Promise<boolean>
 }
 /** O Drive não aceita mais este acesso, mesmo antes do prazo. */
 export class DriveAccessRefused extends Error {}
+/** O Drive está com problemas ou pediu para diminuir os pedidos. */
+export class DriveOverloaded extends Error {}
 
 export type DriveReport = {
   /** Fim da última troca em que receber e enviar deram certo. */
@@ -76,6 +84,13 @@ export type DriveReport = {
   problem?: string
   /** O app já tentou renovar o acesso sozinho desde que o Drive o aceitou. De novo, só com um toque. */
   renewalTried?: boolean
+  /**
+   * Quando nada ficou pendente: até onde a história do Drive foi vista e o que este aparelho
+   * tinha. Se nenhum dos dois mudou, não há o que trocar.
+   */
+  settled?: { marker: string; held: string }
+  /** Até quando as trocas automáticas esperam, depois de o Drive reclamar. */
+  pause?: { until: number; ms: number }
 }
 export interface DriveReports {
   last(): Promise<DriveReport | undefined>

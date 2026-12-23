@@ -4,6 +4,7 @@ import type { Account, Transaction } from '../../domain/projection.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { monthLabel } from '../format.ts'
 import { mainClass } from './layout.ts'
+import { liveAttributes } from './live.ts'
 import { transactionList } from './transaction-list.ts'
 
 function address(month: string, accountId?: string) {
@@ -23,14 +24,17 @@ export function transactionsPage({
   accounts,
   transactions,
   tags,
+  revision,
 }: {
   month: string
   accountId?: string
   accounts: Account[]
   transactions: Transaction[]
   tags: Tag[]
+  /** Ausente quando não há outros aparelhos para acompanhar. */
+  revision?: number
 }) {
-  return html`<main id="transactions" class="${mainClass}">
+  return html`<main id="transactions" class="${mainClass}" ${liveAttributes(revision)}>
 <h1 class="text-2xl font-semibold tracking-tight">Transações</h1>
 <nav aria-label="Conta" class="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
 ${chip('Todas', address(month), !accountId)}${accounts.map((account) => chip(account.name, address(month, account.accountId), account.accountId === accountId))}</nav>

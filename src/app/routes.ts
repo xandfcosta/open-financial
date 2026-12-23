@@ -10,6 +10,7 @@ import { type Fragment, streamFragments } from './stream.ts'
 import { createSync } from './sync.ts'
 import { driveCallback, driveRenewal, driveSettings } from './views/drive.ts'
 import { layout, mainClass, type Section } from './views/layout.ts'
+import { REVISION_HEADER } from './views/live.ts'
 import { overview, syncProgress } from './views/overview.ts'
 import { type SettingsData, settings } from './views/settings.ts'
 import { tagPicker, tagSettings } from './views/tags.ts'
@@ -39,7 +40,13 @@ export function createApp(deps: Deps) {
     return c.html(layout({ title, section, nonce, content }), status)
   }
 
+  /** Lido antes dos dados: se eles mudarem no meio, a próxima consulta atualiza a tela. */
+  async function liveRevision() {
+    if (exchange && (await driveStatus(deps)).connected) return ledger.size()
+  }
+
   async function renderOverview({ opening }: { opening: boolean }) {
+    const revision = await liveRevision()
     const [accounts, recent, tags, report, isDue, connected, driveState, driveReport] = await Promise.all([
       ledger.accounts(),
       ledger.recentTransactions(8),
@@ -58,7 +65,17 @@ export function createApp(deps: Deps) {
       hasCredential: connected,
       drive: driveState?.connected ? { status: driveState, report: driveReport ?? {} } : undefined,
       syncOnOpen: opening && isDue && deps.isOnline(),
+      revision,
     })
+  }
+  async function renderTransactions(c: Context) {
+    const revision = await liveRevision()
+    const asked = c.req.query('month') ?? ''
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : dayOf(now()).slice(0, 7)
+    const accounts = await ledger.accounts()
+    const accountId = accounts.find((account) => account.accountId === c.req.query('account'))?.accountId
+    const [transactions, tags] = await Promise.all([ledger.monthTransactions(month, accountId), ledger.tags()])
+    return transactionsPage({ month, accountId, accounts, transactions, tags, revision })
   }
   const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
   async function renderSettings(messages: Pick<SettingsData, 'message' | 'eraseMessage'> = {}) {
@@ -79,22 +96,21 @@ export function createApp(deps: Deps) {
     })
   }
 
+  /** Leva ao Drive o que o dono acabou de mudar, sem fazer a tela esperar. */
+  function sendSoon(c: Context) {
+    if (exchange) c.executionCtx.waitUntil(exchange.checkSoon())
+  }
+
   app.get('/', async (c) => page(c, 'Resumo', 'overview', await renderOverview({ opening: true })))
   app.get('/settings', async (c) => page(c, 'Ajustes', 'settings', await renderSettings()))
-  app.get('/transactions', async (c) => {
-    const asked = c.req.query('month') ?? ''
-    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : dayOf(now()).slice(0, 7)
-    const accounts = await ledger.accounts()
-    const accountId = accounts.find((account) => account.accountId === c.req.query('account'))?.accountId
-    const [transactions, tags] = await Promise.all([ledger.monthTransactions(month, accountId), ledger.tags()])
-    return page(c, 'Transações', 'transactions', transactionsPage({ month, accountId, accounts, transactions, tags }))
-  })
+  app.get('/transactions', async (c) => page(c, 'Transações', 'transactions', await renderTransactions(c)))
   app.post('/transactions/tag', async (c) => {
     const { commandId, transactionId, tagId } = await readFields(c)
     if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)
     await ledger.perform({ commandId, transactionId }, ({ transaction, tags }) =>
       setTag(tags, transaction, tagId || null),
     )
+    sendSoon(c)
     const [transaction, tags] = await Promise.all([ledger.transaction(transactionId), ledger.tags()])
     return transaction ? c.html(await tagPicker(transaction, tags)) : c.text('Transação não encontrada.', 404)
   })
@@ -102,6 +118,7 @@ export function createApp(deps: Deps) {
     const { commandId, name = '' } = await readFields(c)
     if (!commandId) return c.text('Pedido incompleto.', 400)
     const created = await ledger.perform({ commandId }, ({ tags }) => createTag(tags, name))
+    sendSoon(c)
     const message = created ? 'Tag criada.' : 'Escolha outro nome: este está vazio, é longo demais ou já existe.'
     return c.html(await tagSettings(await ledger.tags(), message))
   })
@@ -176,6 +193,14 @@ export function createApp(deps: Deps) {
       await exchange.whenIdle(() => disconnectDrive(secrets, driveReports))
       return c.html(await renderDrive())
     })
+    const refresh = (path: string, render: (c: Context) => Promise<Fragment>) =>
+      app.post('/refresh' + path, async (c) => {
+        await exchange.check()
+        if (String(await ledger.size()) === c.req.header(REVISION_HEADER)) return c.body(null, 204)
+        return c.html(await render(c))
+      })
+    refresh('/', () => renderOverview({ opening: false }))
+    refresh('/transactions', renderTransactions)
     app.post('/drive/sync', async (c) => {
       await exchange.run()
       return c.html(await renderDrive())

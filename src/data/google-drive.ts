@@ -1,4 +1,4 @@
-import { type Drive, DriveAccessRefused } from '../domain/ports.ts'
+import { type Drive, DriveAccessRefused, DriveOverloaded } from '../domain/ports.ts'
 
 // Só alcança os arquivos que o próprio app criou (ADR 0006).
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
@@ -11,7 +11,32 @@ const REFUSALS: Record<string, string> = {
 
 // Marcam o que é do app. O protótipo usou outras, e os arquivos de teste dele não podem entrar aqui.
 const FOLDER_MARK = 'ledger-folder'
+const EVENTS_FOLDER_MARK = 'events-folder'
+const DEVICE_FOLDER_MARK = 'device-folder'
+const README_MARK = 'readme'
 const EVENTS_MARK = 'ledger-events'
+
+const README = `# Open Financial
+
+Esta pasta é o banco de dados que os seus aparelhos dividem. O app cuida dela sozinho.
+
+- \`eventos/\`: o histórico, com uma pasta para cada aparelho. Cada arquivo é um pedaço dele e
+  nunca muda depois de enviado. Pode abrir e copiar, mas não edite: o app recusa um arquivo
+  alterado.
+- Arquivos \`.json\` soltos aqui são de versões antigas do app e continuam valendo.
+
+Você pode mover ou renomear pastas, porque o app acha os arquivos por uma marca. Um arquivo
+apagado volta enquanto algum aparelho tiver aqueles dados.
+`
+
+type Properties = Record<string, string>
+const quoted = (text: string) => "'" + text.replace(/[\\']/g, '\\$&') + "'"
+/** Pede ao Drive o que tem todas estas marcas. Quem está numa pasta apagada também não conta. */
+const having = (properties: Properties) =>
+  Object.entries(properties)
+    .map(([key, value]) => `appProperties has { key=${quoted(key)} and value=${quoted(value)} }`)
+    .concat('trashed = false')
+    .join(' and ')
 
 type Options = { clientId: string; redirectUri: string; loginUrl: string; apiUrl: string }
 
@@ -26,7 +51,60 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
     const body = await response.json().catch(() => null)
     const reason = body?.error?.errors?.[0]?.reason
     if (reason === 'storageQuotaExceeded') throw new Error('Seu Google Drive está sem espaço.')
-    throw new Error(`O Drive respondeu ${response.status} em ${step}${reason ? ` (${reason})` : ''}.`)
+    const problem = `O Drive respondeu ${response.status} em ${step}${reason ? ` (${reason})` : ''}.`
+    // O limite de pedidos chega como 429 ou como 403 com este motivo.
+    if (response.status === 429 || response.status >= 500 || /rateLimitExceeded/i.test(reason ?? ''))
+      throw new DriveOverloaded(problem)
+    throw new Error(problem)
+  }
+
+  async function find(token: string, properties: Properties) {
+    // Dois aparelhos podem criar a mesma pasta juntos: todos ficam com a mais antiga.
+    const query = new URLSearchParams({
+      q: having(properties),
+      fields: 'files(id)',
+      orderBy: 'createdTime',
+      pageSize: '1',
+    })
+    const found = await request('busca da pasta', token, '/drive/v3/files?' + query)
+    return ((await found.json()) as { files: { id: string }[] }).files[0]?.id
+  }
+
+  async function createFolder(token: string, name: string, properties: Properties, parent?: string) {
+    const created = await request('criação da pasta', token, '/drive/v3/files?fields=id', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: parent && [parent],
+        appProperties: properties,
+      }),
+    })
+    return ((await created.json()) as { id: string }).id
+  }
+
+  async function upload(token: string, metadata: object, type: string, content: string) {
+    const boundary = 'of-' + crypto.randomUUID()
+    const part = (partType: string, text: string) =>
+      `--${boundary}\r\nContent-Type: ${partType}; charset=UTF-8\r\n\r\n${text}\r\n`
+    await request('envio', token, '/upload/drive/v3/files?uploadType=multipart&fields=id', {
+      method: 'POST',
+      headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+      body: part('application/json', JSON.stringify(metadata)) + part(type, content) + `--${boundary}--`,
+    })
+  }
+
+  async function openEventsFolder(token: string) {
+    const marks = { openFinancial: EVENTS_FOLDER_MARK }
+    const found = await find(token, marks)
+    if (found) return found
+    const rootMarks = { openFinancial: FOLDER_MARK }
+    const root = (await find(token, rootMarks)) ?? (await createFolder(token, 'open-financial', rootMarks))
+    const readmeMarks = { openFinancial: README_MARK }
+    if (!(await find(token, readmeMarks)))
+      await upload(token, { name: 'LEIA-ME.md', parents: [root], appProperties: readmeMarks }, 'text/markdown', README)
+    return createFolder(token, 'eventos', marks, root)
   }
 
   return {
@@ -69,27 +147,9 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
       return ((await response.json()) as { user?: { emailAddress?: string } }).user?.emailAddress
     },
 
-    async openFolder(token) {
-      const query = new URLSearchParams({
-        q: `appProperties has { key='openFinancial' and value='${FOLDER_MARK}' } and trashed = false`,
-        fields: 'files(id)',
-        // Dois aparelhos podem criar a pasta juntos: todos ficam com a mais antiga.
-        orderBy: 'createdTime',
-        pageSize: '1',
-      })
-      const found = await request('busca da pasta', token, '/drive/v3/files?' + query)
-      const [folder] = ((await found.json()) as { files: { id: string }[] }).files
-      if (folder) return folder.id
-      const created = await request('criação da pasta', token, '/drive/v3/files?fields=id', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: 'open-financial',
-          mimeType: 'application/vnd.google-apps.folder',
-          appProperties: { openFinancial: FOLDER_MARK },
-        }),
-      })
-      return ((await created.json()) as { id: string }).id
+    async openFolder(token, device) {
+      const marks = { openFinancial: DEVICE_FOLDER_MARK, device }
+      return (await find(token, marks)) ?? createFolder(token, device, marks, await openEventsFolder(token))
     },
 
     async listEventFiles(token) {
@@ -97,7 +157,7 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
       let pageToken: string | undefined
       do {
         const query = new URLSearchParams({
-          q: `appProperties has { key='openFinancial' and value='${EVENTS_MARK}' } and trashed = false`,
+          q: having({ openFinancial: EVENTS_MARK }),
           fields: 'nextPageToken,files(id,name)',
           pageSize: '1000',
         })
@@ -115,16 +175,30 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
       return response.text()
     },
 
-    async createEventFile(token, folderId, name, json) {
-      const boundary = 'of-' + crypto.randomUUID()
-      const metadata = JSON.stringify({ name, parents: [folderId], appProperties: { openFinancial: EVENTS_MARK } })
-      const part = (content: string) =>
-        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${content}\r\n`
-      await request('envio', token, '/upload/drive/v3/files?uploadType=multipart&fields=id', {
-        method: 'POST',
-        headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
-        body: part(metadata) + part(json) + `--${boundary}--`,
+    createEventFile: (token, folderId, name, json) =>
+      upload(
+        token,
+        { name, parents: [folderId], appProperties: { openFinancial: EVENTS_MARK } },
+        'application/json',
+        json,
+      ),
+
+    async newsMarker(token) {
+      const response = await request('consulta de novidades', token, '/drive/v3/changes/startPageToken')
+      return ((await response.json()) as { startPageToken: string }).startPageToken
+    },
+
+    async hasNews(token, marker) {
+      const query = new URLSearchParams({
+        pageToken: marker,
+        fields: 'nextPageToken,changes(fileId)',
+        pageSize: '1',
+        spaces: 'drive',
       })
+      const response = await request('consulta de novidades', token, '/drive/v3/changes?' + query)
+      const page = (await response.json()) as { changes: unknown[]; nextPageToken?: string }
+      // Uma página vazia pode ter outra depois; na dúvida, há novidade.
+      return page.changes.length > 0 || Boolean(page.nextPageToken)
     },
   }
 }
