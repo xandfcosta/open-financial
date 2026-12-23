@@ -1,36 +1,70 @@
 @import 'tailwindcss' source('../');
 @source not '../assets';
 
+@font-face {
+  font-family: 'Archivo';
+  src: url('/fonts/archivo.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 100% 125%;
+  font-display: swap;
+}
+
+/* O sentido de cada cor está no ADR 0015. */
 @theme {
-  --color-surface: light-dark(#f6f8f7, #0d1412);
-  --color-panel: light-dark(#ffffff, #14201c);
-  --color-line: light-dark(#dce4e0, #26352f);
-  --color-ink: light-dark(#13201b, #e8efec);
-  --color-muted: light-dark(#566660, #96a8a1);
-  --color-brand: #0f3d2e;
-  --color-accent: light-dark(#0b6b4b, #6fd3a8);
-  --color-income: light-dark(#0a7048, #6fd3a8);
-  --color-warning: light-dark(#8a4b00, #f0b765);
+  --font-sans: 'Archivo', 'Noto Sans', system-ui, sans-serif;
+  --color-surface: light-dark(#edf0f7, #11162f);
+  --color-panel: light-dark(#ffffff, #1a2145);
+  --color-line: light-dark(#d3d9e8, #323b68);
+  --color-edge: light-dark(#8d98c4, #6c78ae);
+  --color-ink: light-dark(#1b2350, #e8ebfa);
+  --color-on-ink: light-dark(#ffffff, #11162f);
+  --color-muted: light-dark(#566088, #a3acd0);
+  --color-focus: light-dark(#0f74e0, #3b8ef0);
+  --color-good: light-dark(#12834f, #4cc38a);
+  --color-bad: light-dark(#b8231f, #f0605a);
+  --color-attention: #ffe14d;
+  --color-on-attention: #1b2350;
 }
 
 @layer base {
   :root {
     color-scheme: light dark;
   }
+  h1,
+  h2 {
+    font-stretch: 120%;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  h1 {
+    @apply text-2xl;
+  }
+  h2 {
+    @apply text-lg;
+  }
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 3px solid var(--color-focus);
     outline-offset: 2px;
   }
 }
 
 @layer components {
+  .panel {
+    @apply rounded-xl border border-line bg-panel p-4;
+  }
   .field {
-    @apply mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-base text-ink;
+    @apply mt-1 block w-full rounded-lg border border-edge bg-panel px-3 py-2 text-base text-ink;
   }
   .button {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg bg-brand px-4 font-medium text-white hover:opacity-90 disabled:cursor-default disabled:opacity-60;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg bg-ink px-4 font-semibold text-on-ink hover:opacity-90 disabled:cursor-default disabled:opacity-45;
   }
   .button-quiet {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-line px-4 font-medium text-ink hover:bg-surface disabled:cursor-default disabled:opacity-60;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-edge px-4 font-semibold text-ink hover:bg-surface disabled:cursor-default disabled:opacity-45;
+  }
+  .link {
+    @apply font-medium text-ink underline underline-offset-4;
+  }
+  .attention {
+    @apply rounded-lg bg-attention px-3 py-2 font-medium text-on-attention;
   }
 }

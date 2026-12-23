@@ -8,10 +8,10 @@ const transactionRow = (
   transaction: Transaction,
   account: Account | undefined,
   tags: Tag[],
-) => html`<li class="transaction flex items-start justify-between gap-4 border-b border-line py-3">
+) => html`<li class="transaction flex items-start justify-between gap-4 border-b border-line py-3 last:border-0">
 <div class="min-w-0"><p class="truncate">${transaction.description}</p>
 <p class="truncate text-sm text-muted">${account?.name ?? 'Conta'}${transaction.pending ? ' · pendente' : ''}</p></div>
-<div class="shrink-0 text-right"><p class="tabular-nums ${transaction.cents > 0 ? 'text-income' : ''}">${movement(transaction.cents, transaction.currency)}</p>
+<div class="shrink-0 text-right"><p class="tabular-nums ${transaction.cents > 0 ? 'text-good' : 'text-bad'}">${movement(transaction.cents, transaction.currency)}</p>
 ${tagPicker(transaction, tags)}</div></li>`
 
 /** Lista já ordenada por dia, com um cabeçalho a cada dia novo. */
@@ -27,7 +27,7 @@ export function transactionList(transactions: Transaction[], accounts: Account[]
     ([
       day,
       items,
-    ]) => html`<section class="mt-6"><h3 class="border-b border-line pb-2 text-sm font-medium text-muted">${dayLabel(day)}</h3>
-<ul>${items.map((transaction) => transactionRow(transaction, byId.get(transaction.accountId), tags))}</ul></section>`,
+    ]) => html`<section class="mt-4"><h3 class="px-4 pb-2 text-sm font-medium text-muted">${dayLabel(day)}</h3>
+<ul class="panel py-0">${items.map((transaction) => transactionRow(transaction, byId.get(transaction.accountId), tags))}</ul></section>`,
   )}`
 }

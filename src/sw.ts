@@ -16,6 +16,7 @@ const SHELL_FILES = [
   '/assets/styles.css',
   '/assets/client.js',
   '/assets/drive-callback.js',
+  '/fonts/archivo.woff2',
   '/datastar.js',
   '/icon.svg',
   '/manifest.webmanifest',

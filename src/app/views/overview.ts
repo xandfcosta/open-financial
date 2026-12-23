@@ -19,7 +19,7 @@ export type OverviewData = {
 /** As ações da sincronização. O estado dela fica no badge do menu. */
 function syncActions({ hasCredential, hasDrive, needsConfirmation, syncOnOpen }: OverviewData) {
   return html`<section id="sync-actions" aria-label="Sincronização" class="mt-4 flex flex-wrap items-center gap-2">
-${needsConfirmation ? html`<p class="w-full text-sm font-medium text-warning">O Google pediu que você confirme o acesso ao Drive.</p><a id="confirm-drive" class="button" href="/drive/connect?from=/">Confirmar acesso</a>` : ''}
+${needsConfirmation ? html`<p class="attention w-full text-sm">O Google pediu que você confirme o acesso ao Drive.</p><a id="confirm-drive" class="button" href="/drive/connect?from=/">Confirmar acesso</a>` : ''}
 ${hasCredential ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`}
 ${
   hasCredential || hasDrive
@@ -28,7 +28,7 @@ ${
 }</section>`
 }
 
-/** Leva o dono ao Google, que volta sozinho ao Resumo. */
+/** Leva o dono ao Google, que volta sozinho ao Início. */
 export const driveRenewal = () =>
   html`<section id="sync-actions" aria-label="Sincronização" class="mt-4" data-init="location.replace('/drive/connect?silent=1&amp;from=/')"><button class="button-quiet" disabled>Sincronizar</button></section>`
 
@@ -41,18 +41,18 @@ function totals(accounts: Account[]) {
 
 const accountRow = (
   account: Account,
-) => html`<li class="border-b border-line last:border-0"><a class="flex items-baseline justify-between gap-4 py-3 hover:text-accent" href="/transactions?account=${encodeURIComponent(account.accountId)}">
+) => html`<li class="border-b border-line last:border-0"><a class="flex items-baseline justify-between gap-4 py-3 hover:underline" href="/transactions?account=${encodeURIComponent(account.accountId)}">
 <span class="min-w-0"><span class="block truncate">${account.name}</span><span class="block truncate text-sm text-muted">${account.institution}</span></span>
 <span class="shrink-0 tabular-nums">${account.balance ? money(account.balance.cents, account.currency) : '—'}</span></a></li>`
 
 const accountGroup = (title: string, accounts: Account[]) =>
   accounts.length
-    ? html`<section class="mt-8"><h2 class="font-semibold">${title}</h2><ul class="mt-2">${accounts.map(accountRow)}</ul></section>`
+    ? html`<section class="panel"><h2>${title}</h2><ul class="mt-1">${accounts.map(accountRow)}</ul></section>`
     : ''
 
 const recentSection = (recent: Transaction[], accounts: Account[], tags: Tag[]) =>
   recent.length
-    ? html`<section class="mt-8"><div class="flex items-baseline justify-between"><h2 class="font-semibold">Últimas transações</h2><a class="text-sm font-medium text-accent hover:underline" href="/transactions">Ver todas</a></div>
+    ? html`<section class="mt-8"><div class="flex items-baseline justify-between"><h2>Últimas transações</h2><a class="link text-sm" href="/transactions">Ver todas</a></div>
 ${transactionList(recent, accounts, tags)}</section>`
     : ''
 
@@ -63,20 +63,20 @@ export function overview(data: OverviewData) {
   const bank = accounts.filter((account) => account.kind === 'bank')
   const cards = accounts.filter((account) => account.kind === 'credit')
   return html`<main id="overview" class="${mainClass}">
-<header class="rounded-2xl bg-brand p-6 text-white">
-<h1 class="text-sm font-medium text-white/80">Saldo em contas</h1>
+<h1>Início</h1>
+<section class="panel mt-4"><h2 class="text-base font-medium text-muted">Saldo em contas</h2>
 ${
   bank.length
     ? totals(bank).map(
         ([currency, cents]) =>
-          html`<p class="total mt-1 text-4xl font-semibold tracking-tight tabular-nums">${money(cents, currency)}</p>`,
+          html`<p class="total mt-1 text-4xl font-semibold tracking-tight tabular-nums [font-stretch:120%] ${cents < 0 ? 'text-bad' : 'text-good'}">${money(cents, currency)}</p>`,
       )
     : html`<p class="mt-2 text-lg">Sincronize para ver suas contas aqui.</p>`
 }
-</header>
+</section>
 ${syncActions(data)}
-${accountGroup('Contas', bank)}
-${accountGroup('Cartões', cards)}
+<div class="mt-4 grid items-start gap-4 lg:grid-cols-2">${accountGroup('Contas', bank)}
+${accountGroup('Cartões', cards)}</div>
 ${recentSection(data.recent, accounts, data.tags)}
 </main>`
 }

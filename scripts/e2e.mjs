@@ -268,7 +268,7 @@ try {
   await openBrowser()
   await check('primeiro acesso instala o app', async () => {
     await page.goto(BASE + '/')
-    await visible('h1', 'Saldo em contas')
+    await visible('h2', 'Saldo em contas')
     await visible('#sync-actions', 'Conectar ao Pluggy')
     expect(!(await page.isVisible('#sync-badge')), 'o badge apareceu sem nada conectado')
   })
@@ -319,7 +319,7 @@ try {
     await page.waitForTimeout(2500)
     expect(await page.isVisible('#sync-badge .problem'), 'os detalhes se fecharam sozinhos')
     if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-problem.png') })
-    expect((await page.locator('main .problem').count()) === 0, 'o aviso continua no Resumo')
+    expect((await page.locator('main .problem').count()) === 0, 'o aviso continua no Início')
     await visible('.total', '4.321,09')
     expect((await events()).length === before, 'o histórico mudou')
     bank.down = false
@@ -511,7 +511,7 @@ try {
     await visible('#drive-settings', 'Última troca em')
     expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
   })
-  await check('sair do Resumo no meio não interrompe, e voltar espera o resultado', async () => {
+  await check('sair do Início no meio não interrompe, e voltar espera o resultado', async () => {
     const sent = google.files.length
     bank.transactions.push(transaction('c9', 'card', 0, 21, 'DEBIT', 'Padaria Nova'))
     bank.delay = 300
@@ -1110,6 +1110,22 @@ try {
     await page.goto(BASE + '/')
     await visible('.total', '4.321,09')
   })
+  await check('no celular nenhuma tela rola para o lado', async () => {
+    for (const path of ['/', '/transactions', '/settings']) {
+      await page.goto(BASE + path)
+      const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      expect(extra <= 0, path + ' sobra ' + extra + ' px')
+    }
+  })
+  await check('no computador a sincronização fica no pé do menu', async () => {
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.goto(BASE + '/')
+    const [menu, badge, content] = await Promise.all(
+      ['nav[aria-label=Principal]', '#sync-badge', 'main'].map((selector) => page.locator(selector).boundingBox()),
+    )
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(badge.y > menu.height / 2 && content.x >= menu.x + menu.width, 'menu fora do lugar')
+  })
   await check('CSP sem unsafe e página desconhecida', async () => {
     const [csp, status] = await page.evaluate(async () => [
       (await fetch('/')).headers.get('content-security-policy'),
@@ -1151,6 +1167,13 @@ try {
       (await page.evaluate(() => getComputedStyle(document.querySelector('header')).backgroundColor)) !==
         'rgba(0, 0, 0, 0)',
       'sem estilos',
+    )
+    expect(
+      await page.evaluate(async () => {
+        await document.fonts.ready
+        return [...document.fonts].some((font) => font.family.includes('Archivo') && font.status === 'loaded')
+      }),
+      'a fonte não abriu sem rede',
     )
     await page.goto(BASE + '/transactions')
     await visible('.transaction', 'Supermercado')

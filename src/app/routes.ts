@@ -22,7 +22,7 @@ import { versionStatus, versionUpdating } from './views/version.ts'
 // tela abre a próxima em seguida; o intervalo entre elas também deixa uma versão nova assumir.
 const CONNECTION_MS = 30_000
 const TICK_MS = 1000
-// Ao abrir, o Resumo começa a própria sincronização, e só ele pode renovar o acesso ao Google.
+// Ao abrir, o Início começa a própria sincronização, e só ele pode renovar o acesso ao Google.
 const LET_OVERVIEW_START_MS = 3000
 
 const SCREENS = ['/', '/transactions', '/settings']
@@ -33,7 +33,7 @@ function screenAt(address: string | undefined) {
   if (url?.origin === location.origin && SCREENS.includes(url.pathname)) return url.pathname + url.search
 }
 
-const SAVED = 'Guardado. Abra o Resumo para sincronizar.'
+const SAVED = 'Guardado. Abra o Início para sincronizar.'
 
 async function readFields(c: Context): Promise<Record<string, string | undefined>> {
   return Object.fromEntries([...(await c.req.formData())].map(([name, value]) => [name, String(value)]))
@@ -157,7 +157,7 @@ export function createApp(deps: Deps) {
     if (exchange) c.executionCtx.waitUntil(exchange.checkSoon())
   }
 
-  app.get('/', async (c) => page(c, { title: 'Resumo', section: 'overview' }, () => renderOverview({ opening: true })))
+  app.get('/', async (c) => page(c, { title: 'Início', section: 'overview' }, () => renderOverview({ opening: true })))
   app.get('/settings', async (c) => page(c, { title: 'Ajustes', section: 'settings' }, () => renderSettings()))
   app.get('/transactions', async (c) => page(c, { title: 'Transações', section: 'transactions' }, renderTransactions))
   app.post('/transactions/tag', async (c) => {
@@ -282,7 +282,7 @@ export function createApp(deps: Deps) {
     app.post('/drive/token', async (c) => {
       const { returnTo, problem } = await finishLogin(driveDeps, await c.req.text())
       if (!returnTo) return problem ? c.text(problem, 400) : c.text('/settings')
-      // A sincronização parou para renovar o acesso: o Resumo a recomeça, mesmo se o Google recusou.
+      // A sincronização parou para renovar o acesso: o Início a recomeça, mesmo se o Google recusou.
       // As outras telas trocam com o Drive assim que abrem.
       if (returnTo === '/') await sync.resumeOnOpen()
       return c.text(returnTo)
@@ -318,7 +318,7 @@ export function createApp(deps: Deps) {
       c,
       { title: 'Não encontrada', section: 'overview', status: 404 },
       () =>
-        html`<main class="${mainClass}"><h1 class="text-2xl font-semibold">Esta página não existe</h1><p class="mt-4"><a class="button" href="/">Ir para o Resumo</a></p></main>`,
+        html`<main class="${mainClass}"><h1>Esta página não existe</h1><p class="mt-4"><a class="button" href="/">Ir para o Início</a></p></main>`,
     ),
   )
   return app

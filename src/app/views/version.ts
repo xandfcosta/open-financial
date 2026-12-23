@@ -17,7 +17,7 @@ export const versionSettings = (
 export function versionStatus(current: AppVersion, latest: AppVersion | undefined) {
   if (!latest) return status('Não deu para conferir se há uma versão nova: o site do app não respondeu.')
   if (latest.id === current.id) return status('Este aparelho está na versão mais recente.')
-  return status(html`<p class="font-medium text-warning">Há outra versão publicada, de ${label(latest)}.</p>
+  return status(html`<p class="font-medium text-ink">Há outra versão publicada, de ${label(latest)}.</p>
 <button type="button" id="update-app" class="button" data-on:click="@post('/version/update')">Atualizar</button>
 <p>Seus dados continuam aqui.</p>`)
 }
