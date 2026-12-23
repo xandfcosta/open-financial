@@ -1,5 +1,6 @@
 import { handle } from '@hono/service-worker'
 import { parseItemIds } from './app/credential.ts'
+import type { AppVersion } from './app/deps.ts'
 import { createApp } from './app/routes.ts'
 import { eraseDatabase } from './data/db.ts'
 import { createGoogleDrive } from './data/google-drive.ts'
@@ -8,9 +9,9 @@ import { createPluggy } from './data/pluggy.ts'
 import { secrets } from './data/secrets.ts'
 
 declare const self: ServiceWorkerGlobalScope
-declare const BUILD_ID: string
+declare const APP_VERSION: AppVersion
 
-const SHELL_CACHE = 'shell-' + BUILD_ID
+const SHELL_CACHE = 'shell-' + APP_VERSION.id
 const SHELL_FILES = [
   '/assets/styles.css',
   '/assets/client.js',
@@ -29,6 +30,15 @@ async function readDevCredential() {
     itemId = '',
   } = (await response.json()) as Record<string, string | undefined>
   return { clientId, clientSecret, itemIds: parseItemIds(itemId) }
+}
+
+async function latestVersion() {
+  try {
+    const response = await fetch('/version.json', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+    if (response.ok) return (await response.json()) as AppVersion
+  } catch {
+    // Sem rede, o app segue na versão que tem.
+  }
 }
 
 // Não é segredo: aparece no endereço de login, e o Google só responde aos endereços autorizados.
@@ -53,6 +63,9 @@ const app = createApp({
   isOnline: () => navigator.onLine,
   isStoragePersistent: () => navigator.storage.persisted(),
   eraseDevice: eraseDatabase,
+  version: APP_VERSION,
+  latestVersion,
+  updateApp: () => self.registration.update(),
   readDevCredential: location.hostname === 'localhost' ? readDevCredential : undefined,
 })
 

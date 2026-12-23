@@ -14,6 +14,7 @@ import { layout, mainClass, type Section } from './views/layout.ts'
 import { overview, syncProgress } from './views/overview.ts'
 import { type SettingsData, settings } from './views/settings.ts'
 import { transactionsPage } from './views/transactions.ts'
+import { versionStatus, versionUpdating } from './views/version.ts'
 
 const SYNC_EVERY_MS = 15 * 60_000
 const SAVED = 'Guardado. Abra o Resumo para sincronizar.'
@@ -72,6 +73,7 @@ export function createApp(deps: Deps) {
       persistent,
       drive: driveState,
       hasDevCredential: Boolean(readDevCredential),
+      version: deps.version,
       ...messages,
     })
   }
@@ -112,6 +114,15 @@ export function createApp(deps: Deps) {
   app.post('/credential/forget', async (c) => {
     await Promise.all([forgetCredential(secrets), bank.forgetSession()])
     return c.html(await renderSettings({ message: 'Desconectado. Suas contas e transações continuam aqui.' }))
+  })
+
+  app.get('/version', async (c) => c.html(await versionStatus(deps.version, await deps.latestVersion())))
+  app.post('/version/update', async (c) => {
+    const updating = await deps.updateApp().then(
+      () => true,
+      () => false,
+    )
+    return c.html(await (updating ? versionUpdating() : versionStatus(deps.version, undefined)))
   })
 
   app.post('/erase', async (c) => {
