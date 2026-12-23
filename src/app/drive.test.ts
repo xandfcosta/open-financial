@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Drive, DriveLogin, DriveReport, Secrets } from '../domain/ports.ts'
-import { disconnectDrive, driveStatus, finishLogin, startLogin } from './drive.ts'
+import type { Drive, DriveLogin, DriveReport, Ledger, Secrets } from '../domain/ports.ts'
+import { disconnectDrive, driveStatus, finishLogin, shouldRenewAlone, startLogin } from './drive.ts'
 
 function setup() {
   const saved = new Map<string, string>()
@@ -24,16 +24,19 @@ function setup() {
   }
   // O endereço e a resposta são o próprio pedido em JSON, para o teste ler e montar.
   const drive: Drive = {
+    isReachable: async () => true,
     loginUrl: (request) => JSON.stringify(request),
     readLogin: (answer) => JSON.parse(answer) as DriveLogin,
     accountEmail: async () => 'pessoa@example.com',
     openFolder: async () => 'p',
     listEventFiles: async () => [],
+    readEventFile: async () => '',
     createEventFile: async () => {},
   }
-  const deps = { drive, secrets, now: () => clock.now }
-  const start = async (silent = false) => JSON.parse(await startLogin(deps, silent))
-  const finish = (answer: object) => finishLogin(deps, JSON.stringify(answer))
+  const deps = { drive, driveReports: reports, secrets, ledger: {} as Ledger, now: () => clock.now }
+  const start = async (silent = false, fromOverview = false) =>
+    JSON.parse(await startLogin(deps, { silent, fromOverview }))
+  const finish = async (answer: object) => (await finishLogin(deps, JSON.stringify(answer))).problem
   return { deps, reports, saved, clock, start, finish }
 }
 const granted = { token: 't', lifetimeMs: 3_600_000 }
@@ -80,4 +83,41 @@ test('desconectar não deixa nada para trás', async () => {
   await disconnectDrive(deps.secrets, reports)
   assert.equal(saved.size, 0)
   assert.deepEqual(await reports.last(), {})
+})
+
+test('o app renova sozinho uma vez, e depois disso só com um toque', async () => {
+  const { deps, reports, clock, start, finish } = setup()
+  assert.equal(await shouldRenewAlone(deps), false)
+  await finish({ ...granted, state: (await start()).state })
+  assert.equal(await shouldRenewAlone(deps), false)
+  clock.now = 3_600_000
+  assert.equal(await shouldRenewAlone(deps), true)
+  const request = await start(true, true)
+  assert.equal(request.account, 'pessoa@example.com')
+  // Vale desde a saída: o Google pode nem responder.
+  assert.equal(await shouldRenewAlone(deps), false)
+  await finish({ refusal: 'motivo', state: request.state })
+  assert.equal(await shouldRenewAlone(deps), false)
+  assert.equal((await start(false, true)).account, 'pessoa@example.com')
+  // Uma troca que dá certo libera a próxima renovação.
+  await reports.save({ finishedAt: 2 })
+  assert.equal(await shouldRenewAlone(deps), true)
+})
+
+test('sem internet o app não sai para renovar', async () => {
+  const { deps, clock, start, finish } = setup()
+  await finish({ ...granted, state: (await start()).state })
+  clock.now = 3_600_000
+  deps.drive.isReachable = async () => false
+  assert.equal(await shouldRenewAlone(deps), false)
+})
+
+test('a volta do login vai para a tela que o pediu', async () => {
+  const { deps, start } = setup()
+  const back = async (fromOverview: boolean) => {
+    const { state } = await start(true, fromOverview)
+    return finishLogin(deps, JSON.stringify({ refusal: 'motivo', state }))
+  }
+  assert.deepEqual(await back(true), { fromOverview: true, problem: 'motivo' })
+  assert.deepEqual(await back(false), { fromOverview: false, problem: 'motivo' })
 })

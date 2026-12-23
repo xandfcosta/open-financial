@@ -69,6 +69,13 @@ test('acesso recusado se distingue das outras falhas', async () => {
   await assert.rejects(drive.openFolder('t'), (error) => !(error instanceof DriveAccessRefused))
 })
 
+test('recusa também prova que há internet; só a falta de resposta diz que não', async () => {
+  const request = mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 401 }))
+  assert.equal(await drive.isReachable(), true)
+  request.mock.mockImplementation(() => Promise.reject(new TypeError('sem rede')))
+  assert.equal(await drive.isReachable(), false)
+})
+
 test('a lista de arquivos percorre todas as páginas', async () => {
   mock.method(globalThis, 'fetch', async (address: string) => {
     const page = new URL(address).searchParams.get('pageToken')

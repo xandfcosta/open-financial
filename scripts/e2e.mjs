@@ -72,10 +72,21 @@ const pluggy = createServer((req, res) => {
   send(200, { results: all.slice(index, index + 1), next: index + 1 < all.length ? '?after=' + (index + 1) : null })
 })
 await new Promise((resolve) => pluggy.listen(4198, '127.0.0.1', resolve))
-const google = { answer: {}, lastLogin: undefined, down: false, downloads: 0, folders: [], files: [] }
+const google = {
+  answer: {},
+  logins: 0,
+  lastLogin: undefined,
+  unreachable: false,
+  down: false,
+  downloads: 0,
+  folders: [],
+  files: [],
+}
 const googleServer = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
+  if (google.unreachable) return req.destroy()
   if (url.pathname === '/login') {
+    google.logins++
     google.lastLogin = url.searchParams
     const answer = new URLSearchParams({
       state: url.searchParams.get('state'),
@@ -383,9 +394,10 @@ try {
     await page.goto(BASE + '/settings')
     await page.click('#connect-drive')
     await visible('#drive-settings', 'pessoa@example.com')
-    await exchange()
+    // Abrir basta: nem o banco nem um botão são precisos.
     await page.goto(BASE + '/')
     await visible('.total', '4.321,09')
+    await visible('#drive-exchange', 'Última troca em')
     await visible('.transaction', 'Pastel')
     expect(await same(eventIds), 'os históricos são diferentes')
     expect(await same(projection), 'as telas mostrariam coisas diferentes')
@@ -438,8 +450,193 @@ try {
     await exchange()
     expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
   })
+  await check('apagar é recusado durante a sincronização; fora dela, não deixa nada no aparelho', async () => {
+    const stored = () =>
+      page.evaluate(async () => {
+        const db = await new Promise((resolve) => {
+          indexedDB.open('open-financial').onsuccess = (e) => resolve(e.target.result)
+        })
+        const counts = await Promise.all(
+          [...db.objectStoreNames].map(
+            (name) =>
+              new Promise((resolve) => {
+                db.transaction(name).objectStore(name).count().onsuccess = (e) => resolve(e.target.result)
+              }),
+          ),
+        )
+        db.close()
+        return counts.reduce((total, count) => total + count, 0)
+      })
+    await page.goto(BASE + '/settings')
+    expect(!(await page.isVisible('#confirm-erase')), 'apagaria com um toque só')
+    await page.click('#erase summary')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'erase.png'), fullPage: true })
+    // Faz o papel de uma sincronização em andamento em outra aba.
+    await page.evaluate(
+      () =>
+        new Promise((ready) => {
+          navigator.locks.request('drive', () => {
+            ready()
+            return new Promise((release) => (window.finishSync = release))
+          })
+        }),
+    )
+    const before = await stored()
+    await page.click('#confirm-erase')
+    await visible('#erase-message', 'Nada foi apagado')
+    expect((await stored()) === before, 'apagou durante a sincronização')
+    await page.evaluate(() => window.finishSync())
+    if (!(await page.isVisible('#confirm-erase'))) await page.click('#erase summary')
+    await page.click('#confirm-erase')
+    await visible('#erase-message', 'Tudo foi apagado')
+    expect((await stored()) === 0, 'sobraram dados')
+    await visible('#connect-drive', 'Conectar')
+    await page.goto(BASE + '/')
+    await visible('#sync-panel', 'Conectar ao Pluggy')
+    expect((await page.locator('.transaction').count()) === 0, 'ainda há transações na tela')
+  })
+  await check('depois de apagar, o Drive devolve o histórico, e o aparelho tem outra identidade', async () => {
+    const devices = async () => new Set((await events()).map((event) => event.device))
+    await page.goto(BASE + '/settings')
+    await page.click('#connect-drive')
+    await visible('#drive-settings', 'pessoa@example.com')
+    await page.goto(BASE + '/')
+    await visible('.total', '4.321,09')
+    const before = await devices()
+    expect(before.size === 2, before.size + ' aparelhos no histórico')
+    await page.goto(BASE + '/settings')
+    await page.click('#dev-credential')
+    await visible('#credential-form', 'Guardado')
+    bank.transactions.push(transaction('t15', 'checking', 0, -9, 'DEBIT', 'Padaria'))
+    await sync()
+    await visible('.transaction', 'Padaria')
+    const bakery = (await events()).find((event) => event.description === 'Padaria')
+    expect(!before.has(bakery.device), 'reaproveitou a identidade apagada')
+  })
+  await check('banco apagado por fora do app renasce vazio, sem erro', async () => {
+    const cdp = await context.newCDPSession(page)
+    const erasures = {
+      'pelas ferramentas do navegador': () =>
+        cdp.send('IndexedDB.deleteDatabase', { securityOrigin: BASE, databaseName: 'open-financial' }),
+      'por uma página': () =>
+        page.evaluate(
+          () =>
+            new Promise((resolve, reject) => {
+              const request = indexedDB.deleteDatabase('open-financial')
+              request.onsuccess = resolve
+              request.onblocked = () => reject(new Error('o app segurou o banco'))
+            }),
+        ),
+      // O painel do Firefox deixa assim: o banco existe, mas sem nenhuma tabela.
+      'deixando um banco sem tabelas': () =>
+        page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              indexedDB.deleteDatabase('open-financial').onsuccess = () => {
+                indexedDB.open('open-financial').onsuccess = ({ target: { result: db } }) => {
+                  db.close()
+                  resolve()
+                }
+              }
+            }),
+        ),
+    }
+    for (const [how, erase] of Object.entries(erasures)) {
+      await page.goto(BASE + '/settings')
+      await page.click('#dev-credential')
+      await visible('#credential-form', 'Guardado')
+      await erase()
+      const response = await page.goto(BASE + '/')
+      expect(response.status() === 200, how + ': respondeu ' + response.status())
+      await visible('#sync-panel', 'Conectar ao Pluggy')
+    }
+  })
   await second.context.close()
   use(first)
+  // Deixa o acesso vencido e a sincronização atrasada, como ao abrir o app horas depois.
+  const waitHours = async () => {
+    google.answer = { expires_in: '30' }
+    await page.goto(BASE + '/drive/connect')
+    await visible('#renew-drive', 'Renovar')
+    google.answer = {}
+    google.logins = 0
+    await makeDue()
+  }
+  const makeDue = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          indexedDB.open('open-financial').onsuccess = ({ target: { result: db } }) => {
+            const tx = db.transaction('values', 'readwrite')
+            tx.objectStore('values').put({ attemptedAt: 0, problems: [] }, 'sync.last')
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+          }
+        }),
+    )
+  const inDrive = (description) => JSON.stringify(google.files).includes(description)
+  const onceInDrive = async (description) => {
+    for (let i = 0; i < 80 && !inDrive(description); i++) await page.waitForTimeout(100)
+    expect(inDrive(description), description + ' não chegou ao Drive')
+  }
+  await check('abrir com o acesso vencido renova sem tela e sincroniza banco e Drive', async () => {
+    await waitHours()
+    bank.transactions.push(transaction('t12', 'checking', 0, -12, 'DEBIT', 'Livraria'))
+    await page.goto(BASE + '/')
+    await visible('.transaction', 'Livraria')
+    await onceInDrive('Livraria')
+    await visible('#drive-exchange', 'Última troca em')
+    expect(google.logins === 1 && google.lastLogin.get('prompt') === 'none', google.logins + ' idas ao Google')
+    expect(google.lastLogin.get('login_hint') === 'pessoa@example.com', 'a conta não foi indicada')
+    expect(page.url() === BASE + '/', page.url())
+    await page.reload()
+    await page.waitForTimeout(500)
+    expect(google.logins === 1, 'renovou de novo sem precisar')
+  })
+  await check('renovação recusada ao abrir pede um toque, e o app não insiste', async () => {
+    await waitHours()
+    google.answer = { error: 'interaction_required' }
+    bank.transactions.push(transaction('t13', 'checking', 0, -13, 'DEBIT', 'Floricultura'))
+    await page.goto(BASE + '/')
+    await visible('.transaction', 'Floricultura')
+    await visible('#confirm-drive', 'Confirmar acesso')
+    await makeDue()
+    await page.goto(BASE + '/')
+    await visible('#sync-progress', 'Atualizado em')
+    expect(google.logins === 1, google.logins + ' idas ao Google')
+    google.answer = {}
+    await page.click('#confirm-drive')
+    await onceInDrive('Floricultura')
+    await visible('#sync-progress', 'Atualizado em')
+    expect(!google.lastLogin.has('prompt') && google.lastLogin.has('login_hint'), 'o toque deveria permitir uma tela')
+    expect((await page.locator('#confirm-drive').count()) === 0, 'o pedido ficou depois de resolver')
+  })
+  await check('sem resposta do Google, o app não sai da tela e o banco sincroniza', async () => {
+    await waitHours()
+    google.unreachable = true
+    bank.transactions.push(transaction('t14', 'checking', 0, -14, 'DEBIT', 'Sapataria'))
+    await page.goto(BASE + '/')
+    await visible('.transaction', 'Sapataria')
+    expect(page.url() === BASE + '/' && google.logins === 0, 'saiu do app')
+    google.unreachable = false
+    await makeDue()
+    await page.goto(BASE + '/')
+    await onceInDrive('Sapataria')
+  })
+  await check('abrir sem rede não tenta nada nem mostra erro', async () => {
+    await waitHours()
+    await context.setOffline(true)
+    await page.goto(BASE + '/')
+    await visible('.total', '4.321,09')
+    await page.waitForTimeout(800)
+    expect(google.logins === 0 && page.url() === BASE + '/', 'tentou renovar')
+    expect((await page.locator('.problem').count()) === 0, 'mostrou erro')
+    await context.setOffline(false)
+    await page.goto(BASE + '/')
+    await visible('#sync-progress', 'Atualizado em')
+  })
   await check('resposta do Google que o app não pediu é recusada', async () => {
     google.answer = { state: 'forjado' }
     await page.goto(BASE + '/drive/connect')

@@ -7,9 +7,8 @@ O porquê de cada regra está em `adr/`. **Leia o ADR antes de contrariar a regr
 ADR em "Proposta" ainda não foi provado: não trate como fato.
 
 **Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
-transações. Os aparelhos trocam eventos pelo Google Drive quando o acesso está no
-prazo; renovar sozinho ao abrir ainda não existe. O que já se mediu, e o que falta
-provar, está em [docs/medicoes.md](docs/medicoes.md).
+transações. Ao abrir, os aparelhos também trocam eventos pelo Google Drive. O que já se
+mediu, e o que falta provar, está em [docs/medicoes.md](docs/medicoes.md).
 
 ## Arquitetura
 

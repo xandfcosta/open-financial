@@ -10,9 +10,10 @@ type SyncDeps = { bank: Bank; ledger: Ledger; secrets: Secrets; reports: SyncRep
  */
 export async function* syncAll({ bank, ledger, secrets, reports, now }: SyncDeps): AsyncGenerator<string> {
   const credential = await readCredential(secrets)
-  if (!credential) return
   const attemptedAt = now()
   const previous = await reports.last()
+  // Só com o Drive também se sincroniza, e a próxima vez conta a partir daqui.
+  if (!credential) return reports.save({ attemptedAt, finishedAt: previous?.finishedAt, problems: [] })
   await reports.save({ attemptedAt, finishedAt: previous?.finishedAt, problems: previous?.problems ?? [] })
   yield 'Conectando ao Pluggy…'
 

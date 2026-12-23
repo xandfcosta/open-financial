@@ -42,6 +42,8 @@ export interface Secrets {
 /** Resposta do login no Drive. `state` diz a qual pedido ela responde. */
 export type DriveLogin = { state: string | null } & ({ token: string; lifetimeMs: number } | { refusal: string })
 export interface Drive {
+  /** Há internet até o Google? Não usa o acesso do dono. */
+  isReachable(): Promise<boolean>
   /** Endereço da tela de login. `silent` pede para renovar sem mostrar nada. */
   loginUrl(request: { state: string; silent: boolean; account?: string }): string
   readLogin(answer: string): DriveLogin
@@ -57,8 +59,14 @@ export interface Drive {
 /** O Drive não aceita mais este acesso, mesmo antes do prazo. */
 export class DriveAccessRefused extends Error {}
 
-/** `finishedAt` e `problem` falam do envio; `receiveProblem`, do recebimento. */
-export type DriveReport = { finishedAt?: number; problem?: string; receiveProblem?: string }
+export type DriveReport = {
+  /** Fim da última troca que deu certo. */
+  finishedAt?: number
+  problem?: string
+  receiveProblem?: string
+  /** O app já tentou renovar o acesso sozinho desde a última troca. De novo, só com um toque. */
+  renewalTried?: boolean
+}
 export interface DriveReports {
   last(): Promise<DriveReport | undefined>
   save(report: DriveReport): Promise<void>

@@ -45,8 +45,11 @@ de outro; só recria o que sumiu.
 
 - Não há disputa de escrita, e repetir um envio que falhou é seguro.
 - Sem backend, o acesso do Google dura cerca de uma hora. Ele se renova sem tela
-  quando o app indica a conta, cujo e-mail fica guardado cifrado. Se o Google
-  recusar, a renovação pede um toque.
+  quando o app indica a conta, cujo e-mail fica guardado cifrado.
+- A renovação sai do app e volta. Ao abrir, ela acontece antes da sincronização, e só se
+  o Google responder a um pedido de teste: sem internet, o navegador trocaria o app por
+  uma página de erro. O app tenta sozinho uma vez; se não der, pede um toque até a
+  próxima troca que funcionar.
 - A mudança chega ao outro aparelho só depois que os dois sincronizam.
 - Arquivo apagado volta sozinho enquanto algum aparelho tiver aqueles eventos. Por isso,
   apagar no Drive não remove dados: antes é preciso desconectar os aparelhos.

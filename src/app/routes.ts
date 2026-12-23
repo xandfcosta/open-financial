@@ -4,15 +4,15 @@ import { dayOf } from '../domain/day.ts'
 import type { Drive } from '../domain/ports.ts'
 import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
-import { disconnectDrive, driveStatus, finishLogin, startLogin } from './drive.ts'
+import { disconnectDrive, driveStatus, finishLogin, shouldRenewAlone, startLogin } from './drive.ts'
 import { publishEvents } from './publish.ts'
 import { receiveEvents } from './receive.ts'
 import { type Fragment, streamFragments, withLock } from './stream.ts'
 import { syncAll } from './sync.ts'
-import { driveCallback, driveSettings } from './views/drive.ts'
+import { driveCallback, driveRenewal, driveSettings } from './views/drive.ts'
 import { layout, mainClass, type Section } from './views/layout.ts'
 import { overview, syncProgress } from './views/overview.ts'
-import { settings } from './views/settings.ts'
+import { type SettingsData, settings } from './views/settings.ts'
 import { transactionsPage } from './views/transactions.ts'
 
 const SYNC_EVERY_MS = 15 * 60_000
@@ -33,20 +33,35 @@ export function createApp(deps: Deps) {
     return c.html(layout({ title, section, nonce, content }), status)
   }
 
-  async function renderOverview() {
-    const [accounts, recent, report, connected] = await Promise.all([
+  async function renderOverview({ opening }: { opening: boolean }) {
+    const [accounts, recent, report, connected, driveState, driveReport] = await Promise.all([
       ledger.accounts(),
       ledger.recentTransactions(8),
       reports.last(),
       hasCredential(secrets),
+      drive && driveStatus(deps),
+      driveReports.last(),
     ])
-    const syncOnOpen = now() - (report?.attemptedAt ?? 0) > SYNC_EVERY_MS
-    return overview({ accounts, recent, report, hasCredential: connected, syncOnOpen })
+    const isDue = now() - (report?.attemptedAt ?? 0) > SYNC_EVERY_MS
+    return overview({
+      accounts,
+      recent,
+      report,
+      hasCredential: connected,
+      drive: driveState?.connected ? { status: driveState, report: driveReport ?? {} } : undefined,
+      syncOnOpen: opening && isDue && deps.isOnline(),
+    })
+  }
+  async function* syncEverything() {
+    // Primeiro o Drive: o que outro aparelho já leu do banco não vira evento de novo aqui.
+    if (drive) yield* receive(drive)
+    yield* syncAll(deps)
+    if (drive) yield* publish(drive)
   }
   const receive = (from: Drive) => withLock('drive', receiveEvents({ ...deps, drive: from }))
   const publish = (to: Drive) => withLock('drive', publishEvents({ ...deps, drive: to }))
   const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
-  async function renderSettings(message?: string) {
+  async function renderSettings(messages: Pick<SettingsData, 'message' | 'eraseMessage'> = {}) {
     const [connected, persistent, driveState] = await Promise.all([
       hasCredential(secrets),
       deps.isStoragePersistent(),
@@ -57,11 +72,11 @@ export function createApp(deps: Deps) {
       persistent,
       drive: driveState,
       hasDevCredential: Boolean(readDevCredential),
-      message,
+      ...messages,
     })
   }
 
-  app.get('/', async (c) => page(c, 'Resumo', 'overview', await renderOverview()))
+  app.get('/', async (c) => page(c, 'Resumo', 'overview', await renderOverview({ opening: true })))
   app.get('/settings', async (c) => page(c, 'Ajustes', 'settings', await renderSettings()))
   app.get('/transactions', async (c) => {
     const asked = c.req.query('month') ?? ''
@@ -75,11 +90,9 @@ export function createApp(deps: Deps) {
   app.post('/sync', () =>
     streamFragments(
       (async function* () {
-        // Primeiro o Drive: o que outro aparelho já leu do banco não vira evento de novo aqui.
-        if (drive) for await (const text of receive(drive)) yield syncProgress(text)
-        for await (const text of withLock('sync', syncAll(deps))) yield syncProgress(text)
-        if (drive) for await (const text of publish(drive)) yield syncProgress(text)
-        yield renderOverview()
+        if (drive && (await shouldRenewAlone({ ...deps, drive }))) return yield driveRenewal()
+        for await (const text of withLock('sync', syncEverything())) yield syncProgress(text)
+        yield renderOverview({ opening: false })
       })(),
     ),
   )
@@ -92,26 +105,45 @@ export function createApp(deps: Deps) {
       clientSecret: field('clientSecret'),
       itemIds: parseItemIds(field('itemIds')),
     }
-    if (!isComplete(credential)) return c.html(await renderSettings('Preencha os três campos.'))
+    if (!isComplete(credential)) return c.html(await renderSettings({ message: 'Preencha os três campos.' }))
     await saveCredential(secrets, credential)
-    return c.html(await renderSettings(SAVED))
+    return c.html(await renderSettings({ message: SAVED }))
   })
   app.post('/credential/forget', async (c) => {
     await Promise.all([forgetCredential(secrets), bank.forgetSession()])
-    return c.html(await renderSettings('Desconectado. Suas contas e transações continuam aqui.'))
+    return c.html(await renderSettings({ message: 'Desconectado. Suas contas e transações continuam aqui.' }))
+  })
+
+  app.post('/erase', async (c) => {
+    async function* erase() {
+      yield await deps.eraseDevice()
+    }
+    let eraseMessage = 'O app está sincronizando. Nada foi apagado: tente de novo quando terminar.'
+    // Com as duas travas, nenhuma sincronização regrava o que acabou de sair.
+    for await (const _ of withLock('sync', withLock('drive', erase())))
+      eraseMessage = 'Tudo foi apagado deste aparelho.'
+    return c.html(await renderSettings({ eraseMessage }))
   })
 
   if (drive) {
-    const driveDeps = { drive, secrets, now }
+    const driveDeps = { drive, driveReports, secrets, now }
     app.get('/drive/connect', async (c) => {
       c.header('Cache-Control', 'no-store')
-      return c.redirect(await startLogin(driveDeps, c.req.query('silent') === '1'))
+      return c.redirect(
+        await startLogin(driveDeps, {
+          silent: c.req.query('silent') === '1',
+          fromOverview: c.req.query('from') === 'overview',
+        }),
+      )
     })
     // Endereço autorizado no Google Cloud: mudar aqui exige mudar lá.
     app.get('/drive', (c) => page(c, 'Google Drive', 'settings', driveCallback()))
     app.post('/drive/token', async (c) => {
-      const problem = await finishLogin(driveDeps, await c.req.text())
-      return problem ? c.text(problem, 400) : c.body(null, 204)
+      const { fromOverview, problem } = await finishLogin(driveDeps, await c.req.text())
+      if (!fromOverview) return problem ? c.text(problem, 400) : c.text('/settings')
+      // A sincronização parou para renovar o acesso: o Resumo a recomeça, mesmo se o Google recusou.
+      await reports.save({ problems: [], ...(await reports.last()), attemptedAt: 0 })
+      return c.text('/')
     })
     app.post('/drive/disconnect', async (c) => {
       await disconnectDrive(secrets, driveReports)
@@ -134,9 +166,9 @@ export function createApp(deps: Deps) {
     app.post('/dev/credential', async (c) => {
       const credential = await readDevCredential()
       if (!credential || !isComplete(credential))
-        return c.html(await renderSettings('Preencha os dados do Pluggy no .env e rode pnpm dev de novo.'))
+        return c.html(await renderSettings({ message: 'Preencha os dados do Pluggy no .env e rode pnpm dev de novo.' }))
       await saveCredential(secrets, credential)
-      return c.html(await renderSettings(SAVED))
+      return c.html(await renderSettings({ message: SAVED }))
     })
   }
 

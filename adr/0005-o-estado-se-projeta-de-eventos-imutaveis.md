@@ -23,6 +23,8 @@ projeções, que podem ser apagadas e refeitas.
 - Dado do banco vira evento só quando aparece, muda ou some. Saldo tem um
   registro por dia.
 - Preferência de aparelho não é evento.
+- O dono pode apagar tudo de um aparelho, nunca uma parte. A identidade do aparelho vai
+  junto. Se ela ficasse, o relógio recomeçaria do zero e repetiria IDs que já estão no Drive.
 
 ## Consequências
 

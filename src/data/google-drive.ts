@@ -30,6 +30,13 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
   }
 
   return {
+    isReachable: () =>
+      // Sem o acesso, a resposta é uma recusa, e ela já prova que há internet.
+      fetch(apiUrl + '/drive/v3/about', { signal: AbortSignal.timeout(5000) }).then(
+        () => true,
+        () => false,
+      ),
+
     loginUrl({ state, silent, account }) {
       const query = new URLSearchParams({
         client_id: clientId,
