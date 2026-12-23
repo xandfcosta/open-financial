@@ -13,7 +13,7 @@ export function tagPicker({ transactionId, tagId, description }: Transaction, ta
     html`<option value="${value}" ${value === (tagId ?? '') ? 'selected' : ''}>${name}</option>`
   return html`<form id="tag-${transactionId}" class="tag-picker" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/tag', {contentType: 'form'})">
 ${commandInput}<input type="hidden" name="transactionId" value="${transactionId}">
-<select name="tagId" aria-label="Tag de ${description}" class="mt-1 min-h-9 max-w-36 cursor-pointer rounded-lg border border-line bg-panel px-2 text-sm ${tagId ? 'text-ink' : 'text-muted'}">${option('', 'Sem tag')}${tags.map((tag) => option(tag.tagId, tag.name))}</select></form>`
+<select name="tagId" aria-label="Tag de ${description}" class="mt-1 min-h-9 max-w-36 cursor-pointer rounded-lg border border-edge bg-panel px-2 text-sm ${tagId ? 'text-ink' : 'text-muted'}">${option('', 'Sem tag')}${tags.map((tag) => option(tag.tagId, tag.name))}</select></form>`
 }
 
 export const tagSettings = (tags: Tag[], message?: string) => html`<div id="tag-settings" class="space-y-3">
@@ -24,4 +24,4 @@ ${
   html`<label class="block min-w-0 flex-1 text-sm font-medium">Nova tag <input id="tag-name-${tags.length}" class="field" name="name" required maxlength="${TAG_NAME_LIMIT}"></label>`
 }
 <button class="button">Criar</button></form>
-${message ? html`<p role="status" class="text-sm font-medium text-accent">${message}</p>` : ''}</div>`
+${message ? html`<p role="status" class="text-sm font-medium text-ink">${message}</p>` : ''}</div>`

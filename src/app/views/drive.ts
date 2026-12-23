@@ -10,7 +10,7 @@ const lastExchange = ({ finishedAt }: DriveReport) =>
 function connected({ expired, account }: ConnectedDrive, report: DriveReport) {
   const { problem } = report
   return html`<p class="text-sm">Conectado${account ? html` como <strong>${account}</strong>` : ''}. ${lastExchange(report)}${expired ? ' O acesso venceu, o que é normal depois de uma hora.' : ''}</p>
-${problem ? html`<p id="drive-problem" class="text-sm font-medium text-warning break-words">${problem}</p>` : ''}
+${problem ? html`<p id="drive-problem" class="attention text-sm break-words">${problem}</p>` : ''}
 <div class="flex flex-wrap gap-2">${
     expired
       ? html`<a id="renew-drive" class="button" href="/drive/connect?silent=1">Renovar acesso</a>`
@@ -30,7 +30,7 @@ ${status.connected ? connected(status, report) : html`<a id="connect-drive" clas
 
 /** Para onde o Google volta. O acesso vem depois do "#", que só a página enxerga. */
 export const driveCallback = () => html`<main class="${mainClass}">
-<h1 class="text-2xl font-semibold tracking-tight">Google Drive</h1>
+<h1>Google Drive</h1>
 <p id="drive-message" role="status" class="mt-4">Conectando…</p>
 <p id="drive-retry" class="mt-4 flex gap-2" hidden><a class="button" href="/drive/connect">Tentar de novo</a><a class="button-quiet" href="/settings">Voltar aos Ajustes</a></p>
 <script type="module" src="/assets/drive-callback.js"></script>

@@ -1,5 +1,6 @@
 import { html } from 'hono/html'
 import { countdownLabel, durationLabel, instantLabel } from '../format.ts'
+import { SYNC_EVERY_MS } from '../sync.ts'
 
 export type SyncBadgeData = {
   isRunning: boolean
@@ -30,10 +31,14 @@ function nextLabel({ nextAt, isOnline, now }: SyncBadgeData) {
   if (!isOnline) return 'Sem internet'
   return nextAt > now ? `Próxima em ${countdownLabel(nextAt - now)}` : 'Próxima em instantes'
 }
-function dotClass({ isRunning, drive, problems, lastAt }: SyncBadgeData) {
-  if (isRunning) return 'bg-accent animate-pulse'
-  if (drive?.isExpired || problems.length) return 'bg-warning'
-  return lastAt === undefined ? 'bg-muted' : 'bg-income'
+
+/** Um anel que se esvazia até a próxima sincronização, gira durante ela e vira um sinal amarelo se algo pede atenção. */
+function ring(data: SyncBadgeData) {
+  const { isRunning, nextAt, now } = data
+  if (!isRunning && warningLabel(data))
+    return html`<span class="grid size-6 shrink-0 place-items-center rounded-full bg-attention text-sm font-bold text-on-attention" aria-hidden="true">!</span>`
+  const left = Math.min(100, Math.max(0, Math.round((100 * (nextAt - now)) / SYNC_EVERY_MS)))
+  return html`<svg viewBox="0 0 24 24" class="size-6 shrink-0 -rotate-90 ${isRunning ? 'animate-spin' : ''}" fill="none" stroke-width="2.5" aria-hidden="true"><circle cx="12" cy="12" r="9" class="stroke-line"/><circle cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${isRunning ? 30 : left} 100" class="stroke-ink"/></svg>`
 }
 
 function warningLabel({ drive, problems }: SyncBadgeData) {
@@ -42,17 +47,18 @@ function warningLabel({ drive, problems }: SyncBadgeData) {
   return problems.length ? '1 aviso' : ''
 }
 
-function summary(data: SyncBadgeData) {
-  const { isRunning, step } = data
-  if (isRunning)
-    return html`<span class="font-medium text-ink">Sincronizando…</span>${step ? html` <span class="truncate">${step}</span>` : ''}`
+/** No celular só cabe a primeira linha; os detalhes trazem as duas. */
+function lines(data: SyncBadgeData): { first: string; second: string; isWarning?: boolean } {
+  if (data.isRunning) return { first: 'Sincronizando…', second: data.step ?? '' }
   const warning = warningLabel(data)
-  return html`<span class="font-medium text-ink">${lastLabel(data)}</span> <span class="tabular-nums">${nextLabel(data)}</span>${warning ? html` <span class="font-medium text-warning">${warning}</span>` : ''}`
+  if (warning) return { first: warning, second: nextLabel(data), isWarning: true }
+  if (!data.isOnline) return { first: nextLabel(data), second: lastLabel(data) }
+  return { first: lastLabel(data), second: nextLabel(data) }
 }
 
 function expiredDrive(screen: string, isOnline: boolean) {
   const link = html` <a id="renew-access" class="button mt-2" href="/drive/connect?from=${encodeURIComponent(screen)}">Renovar acesso</a>`
-  return html`<p class="font-medium text-warning">O acesso ao Google venceu. Suas mudanças ficam só neste aparelho até você renovar.</p>${isOnline ? link : ''}`
+  return html`<p class="attention">O acesso ao Google venceu. Suas mudanças ficam só neste aparelho até você renovar.</p>${isOnline ? link : ''}`
 }
 
 function details({ banks, drive, problems, isOnline }: SyncBadgeData) {
@@ -60,7 +66,7 @@ function details({ banks, drive, problems, isOnline }: SyncBadgeData) {
   return html`<p>Bancos: ${banks.isConnected ? bankLabel : 'nenhum conectado neste aparelho'}</p>
 ${drive ? html`<p id="drive-exchange">Google Drive: ${drive.lastAt ? `última troca em ${instantLabel(drive.lastAt)}` : 'nada foi trocado ainda'}</p>` : ''}
 ${drive?.isExpired ? expiredDrive(drive.screen, isOnline) : ''}
-${problems.map((problem) => html`<p class="problem font-medium text-warning break-words">${problem}</p>`)}`
+${problems.map((problem) => html`<p class="problem attention break-words">${problem}</p>`)}`
 }
 
 /**
@@ -71,13 +77,16 @@ ${problems.map((problem) => html`<p class="problem font-medium text-warning brea
 export function syncBadge(data: SyncBadgeData | undefined, revision = '') {
   const signals = `{revision: '${revision}'}`
   if (!data) return html`<details id="sync-badge" hidden data-signals="${signals}"></details>`
+  const { first, second, isWarning } = lines(data)
   // O estado é trocado a cada segundo: sem preservar o `open`, os detalhes se fechariam sozinhos.
-  return html`<details id="sync-badge" class="basis-full border-b border-line text-xs text-muted max-md:order-first md:mt-auto md:basis-auto md:rounded-lg md:border" data-preserve-attr="open" data-signals="${signals}">
-<summary class="flex min-h-8 cursor-pointer list-none items-center justify-center gap-2 px-4 py-1 md:items-start md:justify-start md:p-3">
-<span class="size-2 shrink-0 rounded-full md:mt-1 ${dotClass(data)}" aria-hidden="true"></span>
-<span class="flex min-w-0 gap-x-2 md:flex-col">${summary(data)}</span>
+  return html`<details id="sync-badge" class="text-sm text-muted max-md:fixed max-md:right-0 max-md:top-[env(safe-area-inset-top)] md:mt-auto md:border-t md:border-line md:pt-2" data-preserve-attr="open" data-signals="${signals}">
+<summary class="flex min-h-14 cursor-pointer list-none items-center gap-2.5 px-4 md:px-3">
+${ring(data)}
+<span class="min-w-0"><span class="${isWarning ? 'rounded-sm bg-attention px-1 font-medium text-on-attention' : 'font-medium text-ink'}">${first}</span> <span class="block truncate tabular-nums max-md:hidden">${second}</span></span>
 </summary>
-<div class="max-h-[40dvh] space-y-1 overflow-y-auto px-4 pb-3 md:px-3">${details(data)}</div></details>`
+<div class="max-h-[60dvh] space-y-2 overflow-y-auto px-4 pb-4 max-md:fixed max-md:inset-x-0 max-md:border-b max-md:border-line max-md:bg-panel max-md:pt-3 max-md:shadow-lg md:px-3">
+<p class="tabular-nums ${isWarning ? '' : 'md:hidden'}">${data.isRunning ? second : `${lastLabel(data)}. ${nextLabel(data)}.`}</p>
+${details(data)}</div></details>`
 }
 
 /**
