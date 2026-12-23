@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Fact, LedgerEvent } from './events.ts'
 import { project, type Transaction } from './projection.ts'
-import { allTags, createTag, setTag, TAG_NAME_LIMIT } from './tags.ts'
+import { allTags, createTag, isTagColor, setTag, TAG_NAME_LIMIT } from './tags.ts'
 
 const details = {
   transactionId: 't1',
@@ -28,16 +28,19 @@ test('as oito tags iniciais já existem, em ordem alfabética', () => {
 })
 
 test('criar tag limpa o nome e recusa vazio, longo ou repetido', () => {
-  const created = createTag(allTags([]), '  Viagem   de férias ')
-  assert.deepEqual(created, [{ type: 'TagCreated', tagId: 'custom:viagem de férias', name: 'Viagem de férias' }])
+  const created = createTag(allTags([]), '  Viagem   de férias ', 'teal')
+  assert.deepEqual(created, [
+    { type: 'TagCreated', tagId: 'custom:viagem de férias', name: 'Viagem de férias' },
+    { type: 'TagColorSet', tagId: 'custom:viagem de férias', color: 'teal' },
+  ])
   for (const name of ['', '   ', 'x'.repeat(TAG_NAME_LIMIT + 1), 'lazer', ' SAÚDE '])
-    assert.deepEqual(createTag(allTags([]), name), [], name)
+    assert.deepEqual(createTag(allTags([]), name, 'sky'), [], name)
 })
 
 test('a mesma tag criada em dois aparelhos sem conversar vira uma só', () => {
-  const events = ['Viagem', 'viagem'].flatMap((name, i) => inOrder(createTag(allTags([]), name), 'device' + i))
-  assert.deepEqual(project(events).tags, [{ tagId: 'custom:viagem', name: 'Viagem' }])
-  assert.deepEqual(project(events.reverse()).tags, [{ tagId: 'custom:viagem', name: 'Viagem' }])
+  const events = ['Viagem', 'viagem'].flatMap((name, i) => inOrder(createTag(allTags([]), name, 'sky'), 'device' + i))
+  assert.deepEqual(project(events).tags, [{ tagId: 'custom:viagem', name: 'Viagem', color: 'sky' }])
+  assert.deepEqual(project(events.reverse()).tags, [{ tagId: 'custom:viagem', name: 'Viagem', color: 'sky' }])
 })
 
 test('só vira evento a escolha que muda algo e que existe', () => {
@@ -68,4 +71,18 @@ test('entre dois aparelhos vale a última escolha, em qualquer ordem de chegada'
   assert.equal(tagAfter(events), 'health')
   assert.equal(tagAfter(events.reverse()), 'health')
   assert.equal(tagAfter([...events, ...inOrder([tagged(null)], 'phone', 4)]), undefined)
+})
+
+test('tag de antes de existir cor ganha uma, sempre a mesma', () => {
+  const [old] = project(inOrder([{ type: 'TagCreated', tagId: 'custom:pet', name: 'Pet' }])).tags
+  assert.deepEqual(old, { tagId: 'custom:pet', name: 'Pet' })
+  const colorNow = () =>
+    allTags([{ tagId: 'custom:pet', name: 'Pet' }]).find((tag) => tag.tagId === 'custom:pet')?.color
+  assert.ok(isTagColor(colorNow()))
+  assert.equal(colorNow(), colorNow())
+})
+
+test('cor que esta versão não conhece não quebra a tag', () => {
+  const [tag] = allTags([{ tagId: 'custom:a', name: ' A', color: 'infravermelho' }])
+  assert.ok(isTagColor(tag?.color))
 })

@@ -184,7 +184,7 @@ async function check(name, run) {
     console.log('OK    ' + name)
   } catch (error) {
     failures++
-    console.log('FALHA ' + name + ': ' + error.message.split('\n')[0])
+    console.log('FALHA ' + name + ': ' + error.message.trim().replace(/\s+/g, ' ').slice(0, 400))
   }
 }
 async function openBrowser(directory = profile) {
@@ -351,17 +351,34 @@ try {
     }
     expect(found === 1, 'não achou a transação antiga')
   })
-  const tagOf = (description) => page.locator('.transaction', { hasText: description }).first().locator('select')
+  const rowOf = (description) => page.locator('.transaction', { hasText: description }).first()
+  const pickTag = (name) =>
+    name === 'Sem tag'
+      ? page.click('#tag-choice button[value=""]')
+      : page.locator('#tag-choice button', { hasText: name }).click()
+  const openSheet = async (description) => {
+    await rowOf(description).locator('button').click()
+    await visible('#sheet-title', description)
+  }
+  const closeSheet = async () => {
+    await page.click('#sheet [aria-label=Fechar]')
+    await page.locator('#sheet').waitFor({ state: 'hidden' })
+  }
   const chooseTag = async (description, name) => {
+    await openSheet(description)
     const saved = page.waitForResponse((response) => response.url().endsWith('/transactions/tag'))
-    await tagOf(description).selectOption({ label: name })
+    await pickTag(name)
     await (await saved).finished()
+    await closeSheet()
   }
   const waitTag = async (description, name) => {
     for (let i = 0; i < 80 && (await shownTag(description)) !== name; i++) await page.waitForTimeout(100)
     expect((await shownTag(description)) === name, `${description}: ${await shownTag(description)}`)
   }
-  const shownTag = (description) => tagOf(description).evaluate((select) => select.selectedOptions[0].text)
+  const shownTag = async (description) => {
+    const shown = rowOf(description).locator('.shown-tag')
+    return (await shown.count()) ? shown.innerText() : 'Sem tag'
+  }
   const tagEvents = async () => (await events()).filter((event) => event.type === 'TagSet')
   await check('marcar, trocar e tirar a tag na lista, sem o banco apagar a escolha', async () => {
     await page.goto(BASE + '/transactions')
@@ -378,27 +395,111 @@ try {
     expect(shown.join() === 'Saúde,Alimentação,Sem tag', shown.join())
     expect((await tagEvents()).length === 5, 'esperava 5 escolhas no histórico')
   })
-  await check('criar tag nos Ajustes a oferece na lista, e nome repetido é recusado', async () => {
-    await page.goto(BASE + '/settings')
-    const create = async (name, place, answer) => {
-      expect(await page.isDisabled('#tag-settings .button'), 'deixaria criar sem nome')
-      await page.fill('#tag-settings [name=name]', name)
-      await page.click('#tag-settings .button')
-      await visible(place, answer)
+  await check('criar tag com cor a oferece na lista, e nome repetido é recusado', async () => {
+    await page.goto(BASE + '/tags')
+    expect((await page.locator('.tag').count()) === 8, 'esperava as 8 tags iniciais')
+    const create = async (name) => {
+      await page.click('#new-tag')
+      expect(await page.isDisabled('#tag-form .button'), 'deixaria criar sem nome')
+      await page.fill('#tag-form [name=name]', name)
+      await page.locator('#tag-form label', { hasText: 'Laranja' }).click()
+      await page.click('#tag-form .button')
     }
-    await create('<b>Viagem</b>', '#toast', 'Tag criada')
-    expect((await page.inputValue('#tag-settings [name=name]')) === '', 'o campo não voltou vazio')
-    await create('lazer', '#tag-settings [role=alert]', 'já existe')
-    expect((await page.inputValue('#tag-settings [name=name]')) === 'lazer', 'a recusa apagou o que foi digitado')
+    await create('<b>Viagem</b>')
+    await visible('#toast', 'Tag criada')
+    await page.locator('#sheet').waitFor({ state: 'hidden' })
+    await visible('.tag', '<b>Viagem</b>')
+    expect((await page.locator('.tag', { hasText: 'Viagem' }).locator('.bg-tag-orange').count()) === 1, 'sem a cor')
+    await create('lazer')
+    await visible('#tag-problem', 'já existe')
+    expect((await page.inputValue('#tag-form [name=name]')) === 'lazer', 'a recusa apagou o que foi digitado')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'new-tag.png') })
+    await closeSheet()
     expect((await page.locator('.tag').count()) === 9, 'esperava 9 tags')
     await page.goto(BASE + '/transactions')
     await chooseTag('Salário', '<b>Viagem</b>')
     await page.reload()
     expect((await shownTag('Salário')) === '<b>Viagem</b>', await shownTag('Salário'))
+    await page.goto(BASE + '/tags')
+    await visible('.tag', '1 transação no mês')
+  })
+  await check('busca e filtros valem juntos, ficam no endereço e seguem na conexão ao vivo', async () => {
+    await page.goto(BASE + '/transactions')
+    const names = () => page.locator('.transaction span.truncate:first-child').allInnerTexts()
+    const waitCount = async (total) => {
+      for (let i = 0; i < 50 && (await page.locator('.transaction').count()) !== total; i++)
+        await page.waitForTimeout(100)
+      expect((await page.locator('.transaction').count()) === total, (await names()).join(' | '))
+    }
+    const all = await page.locator('.transaction').count()
+    await page.click('#filters [name=q]')
+    await page.keyboard.type('farmacia')
+    await waitCount(1)
+    expect(new URL(page.url()).searchParams.get('q') === 'farmacia', page.url())
+    expect(await page.evaluate(() => document.activeElement.name === 'q'), 'a busca perdeu o foco')
+    await page.selectOption('#filters [name=account]', { label: 'Cartão Black' })
+    await page.selectOption('#filters [name=tag]', { label: 'Saúde' })
+    await waitCount(1)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'filters.png') })
+    // Uma mudança refaz a tela pela conexão ao vivo, que precisa respeitar os filtros de agora.
+    await chooseTag('Farmácia', 'Lazer')
+    await waitCount(0)
+    await visible('#transaction-results', 'Nenhuma transação com esses filtros')
+    await page.selectOption('#filters [name=tag]', { label: 'Lazer' })
+    await waitCount(1)
+    await page.reload()
+    await waitCount(1)
+    await chooseTag('Farmácia', 'Saúde')
+    await waitCount(0)
+    await page.click('#clear-filters')
+    await waitCount(all)
+  })
+  await check('"Não contar no mês" recua a transação, sai das somas e pode ser desfeito', async () => {
+    await page.goto(BASE + '/transactions')
+    const before = await page.textContent('#list-summary')
+    const toggle = async (isExcluded) => {
+      await openSheet('Supermercado')
+      await page.locator('#month-count input[type=checkbox]').setChecked(isExcluded)
+      await page
+        .locator('.transaction.excluded', { hasText: 'Supermercado' })
+        .waitFor({ state: isExcluded ? 'attached' : 'detached' })
+      await closeSheet()
+    }
+    await toggle(true)
+    await page.waitForFunction((text) => document.querySelector('#list-summary').textContent !== text, before)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'excluded.png'), fullPage: true })
+    await page.reload()
+    await visible('.transaction.excluded', 'Não conta no mês')
+    await toggle(false)
+    await page.waitForFunction((text) => document.querySelector('#list-summary').textContent === text, before)
+    expect((await shownTag('Supermercado')) === 'Alimentação', 'perdeu a tag')
+  })
+  await check('"Dar tags" passa pelas que estão sem tag, pula e fecha no fim', async () => {
+    await page.goto(BASE + '/transactions')
+    const missing = Number.parseInt(await page.innerText('#untagged strong'), 10)
+    expect(missing > 1, 'precisa de mais de uma sem tag: ' + missing)
+    await page.click('#triage')
+    await visible('#triage-left', String(missing))
+    const first = await page.textContent('#sheet-title')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'triage.png') })
+    await page.click('#skip')
+    await page.waitForFunction((title) => document.querySelector('#sheet-title').textContent !== title, first)
+    const tagged = []
+    for (let left = missing; left > 0; left--) {
+      await visible('#triage-left', String(left))
+      tagged.push(await page.textContent('#sheet-title'))
+      await pickTag('Lazer')
+    }
+    await visible('#toast', 'Tudo tem tag')
+    await page.locator('#sheet').waitFor({ state: 'hidden' })
+    await page.locator('#untagged').waitFor({ state: 'detached' })
+    expect(new Set(tagged).size === missing, tagged.join(' | '))
+    for (const description of tagged) await chooseTag(description, 'Sem tag')
   })
   await check('service worker encerrado no meio do comando não grava duas vezes', async () => {
     await page.goto(BASE + '/transactions')
     const before = (await tagEvents()).length
+    await openSheet('Supermercado')
     // Segura o banco para o app parar num ponto exato: depois de gravar e antes de responder.
     await page.evaluate(async () => {
       const db = await new Promise((resolve) => {
@@ -416,7 +517,7 @@ try {
       window.releaseFirst = window.hold()
     })
     const answered = page.waitForResponse((response) => response.url().endsWith('/transactions/tag'))
-    await tagOf('Supermercado').selectOption({ label: 'Transporte' })
+    await pickTag('Transporte')
     await page.waitForTimeout(500)
     await page.evaluate(() => {
       window.releaseSecond = window.hold()
@@ -633,25 +734,19 @@ try {
     await waitTag('Salário', 'Investimento')
     expect(await page.evaluate(() => window.sameDocument), 'a tela recarregou')
   })
-  await check('o badge mostra até o envio rápido de uma tag, e volta sozinho', async () => {
+  await check('o badge mostra o envio de uma tag, e volta sozinho', async () => {
     await page.goto(BASE + '/transactions')
     await visible('#sync-badge', 'Próxima em')
-    await page.evaluate(() => {
-      window.badgeTexts = []
-      new MutationObserver(() => window.badgeTexts.push(document.querySelector('#sync-badge').textContent)).observe(
-        document.querySelector('#sync-badge').parentElement,
-        { subtree: true, childList: true, characterData: true, attributes: true },
-      )
-    })
     const before = google.files.length
+    // Um envio instantâneo poderia terminar antes de a tela ser desenhada.
+    google.uploadDelay = 500
     await chooseTag('Salário', 'Educação')
-    for (let i = 0; i < 80 && google.files.length === before; i++) await page.waitForTimeout(100)
-    await visible('#sync-badge', 'Próxima em')
-    const texts = await page.evaluate(() => window.badgeTexts)
-    expect(
-      texts.some((text) => text.includes('Enviando ao Google Drive')),
-      'o envio não apareceu: ' + [...new Set(texts)].join(' | '),
+    await page.waitForFunction(() =>
+      document.querySelector('#sync-badge').textContent.includes('Enviando ao Google Drive'),
     )
+    await visible('#sync-badge', 'Próxima em')
+    google.uploadDelay = 0
+    expect(google.files.length === before + 1, 'a tag não foi enviada')
   })
   await check('em segundo plano ou sem novidade, quase não se fala com o Drive', async () => {
     await comeBack()
@@ -998,13 +1093,23 @@ try {
   )
   await check('a tela que se atualiza não apaga nem tira o foco do que está sendo digitado', async () => {
     await page.goto(BASE + '/settings')
-    await page.click('#tag-settings [name=name]')
+    await page.click('[name=clientId]')
     await page.keyboard.type('Pres')
     const shownBefore = await page.textContent('#sync-badge')
     await page.waitForFunction((text) => document.querySelector('#sync-badge').textContent !== text, shownBefore)
     await page.keyboard.type('ente')
-    expect((await page.inputValue('#tag-settings [name=name]')) === 'Presente', 'perdeu o texto ou o foco')
-    expect(await page.isEnabled('#tag-settings .button'), 'não deixa criar')
+    expect((await page.inputValue('[name=clientId]')) === 'Presente', 'perdeu o texto ou o foco')
+    await page.goto(BASE + '/tags')
+    await page.click('#new-tag')
+    await page.keyboard.press('Tab')
+    await page.click('#tag-form [name=name]')
+    await page.keyboard.type('Pres')
+    // A tela de tags inteira é refeita por baixo da folha.
+    await page.evaluate(() => fetch('/sync', { method: 'POST' }).then((response) => response.text()))
+    await page.waitForTimeout(1500)
+    await page.keyboard.type('ente')
+    expect((await page.inputValue('#tag-form [name=name]')) === 'Presente', 'a folha perdeu o texto ou o foco')
+    expect(await page.isEnabled('#tag-form .button'), 'não deixa criar')
   })
   await check('com menos movimento pedido no aparelho, nada gira nem desliza', async () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -1187,7 +1292,7 @@ try {
     await visible('.total', '4.321,09')
   })
   await check('no celular nenhuma tela rola para o lado', async () => {
-    for (const path of ['/', '/transactions', '/settings']) {
+    for (const path of ['/', '/transactions', '/tags', '/settings']) {
       await page.goto(BASE + path)
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
       expect(extra <= 0, path + ' sobra ' + extra + ' px')
@@ -1217,6 +1322,8 @@ try {
         ['mobile-transactions', 390, 844, '/transactions'],
         ['desktop', 1280, 860, '/'],
         ['mobile-settings', 390, 844, '/settings'],
+        ['mobile-tags', 390, 844, '/tags'],
+        ['desktop-transactions', 1280, 860, '/transactions'],
       ]) {
         await page.setViewportSize({ width, height })
         await page.goto(BASE + path)

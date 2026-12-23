@@ -86,6 +86,8 @@ errada; não contorne a regra com `biome-ignore`.
   inteiro no código.
 - Espera só aparece no que depende do Google, do Pluggy ou da internet. O que deu certo vira aviso
   curto (`toast`); o que falhou fica ao lado de quem pediu, com o texto digitado no lugar.
+- A folha (`sheet`) fica fora do que a conexão ao vivo redesenha. O que o dono digita mora nela ou
+  num formulário com `data-ignore-morph`.
 - `style="…"` no HTML é barrado pela CSP. Isso inclui o `display:none` que o
   `data-show` costuma pedir.
 

@@ -19,7 +19,7 @@ export interface Ledger {
   transaction(transactionId: string): Promise<Transaction | undefined>
   accounts(): Promise<Account[]>
   recentTransactions(limit: number): Promise<Transaction[]>
-  monthTransactions(month: string, accountId?: string): Promise<Transaction[]>
+  monthTransactions(month: string): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>
   /** Quantos eventos há. O histórico só cresce, então o mesmo número é o mesmo estado. */
   size(): Promise<number>

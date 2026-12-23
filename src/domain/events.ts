@@ -26,6 +26,9 @@ export type Fact =
   | { type: 'TagCreated'; tagId: string; name: string }
   /** `tagId` nulo tira a tag. */
   | { type: 'TagSet'; transactionId: string; accountId: string; tagId: string | null }
+  | { type: 'TagColorSet'; tagId: string; color: string }
+  /** `counts` falso deixa a transação fora das contas do mês. Ela continua no histórico. */
+  | { type: 'MonthCountSet'; transactionId: string; accountId: string; counts: boolean }
 
 export type LedgerEvent = Fact & { id: string; device: string; clock: number; version: 1 }
 

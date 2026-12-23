@@ -48,14 +48,18 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
   async function describe(change: OwnerChange): Promise<Change> {
     const { id, clock } = change
     if (change.type === 'TagCreated') return { id, clock, title: change.name, what: 'Tag nova' }
-    const { transactionId, tagId } = change
+    const { transactionId } = change
     const [transaction, tags] = await Promise.all([ledger.transaction(transactionId), ledger.tags()])
-    const tag = tags.find((known) => known.tagId === tagId)
+    const describeChoice = () => {
+      if (change.type === 'MonthCountSet') return change.counts ? 'Conta no mês' : 'Não conta no mês'
+      const tag = tags.find(({ tagId }) => tagId === change.tagId)
+      return tag ? 'Tag: ' + tag.name : 'Sem tag'
+    }
     return {
       id,
       clock,
       title: transaction?.description ?? 'Transação',
-      what: tag ? 'Tag: ' + tag.name : 'Sem tag',
+      what: describeChoice(),
       transactionId,
       day: transaction?.day,
     }

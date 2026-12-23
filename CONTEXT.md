@@ -12,6 +12,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 - **Conexão ao vivo** (`live`): o SSE por onde o service worker manda à tela, a cada segundo, o
   que mudou. Dura 30 segundos, e a tela abre a próxima. Ao abrir, faz uma consulta; na hora
   certa, começa a sincronização.
+- **Contar no mês** (`MonthCountSet`): toda transação conta, até o dono dizer que não. A que não
+  conta continua na lista e no histórico, e fica fora das somas.
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.
 - **Trecho** (`span`): um intervalo do histórico de um aparelho. O nome de cada arquivo do
   Drive diz o trecho que ele cobre.

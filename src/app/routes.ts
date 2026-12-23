@@ -1,7 +1,10 @@
 import { type Context, Hono } from 'hono'
 import { html } from 'hono/html'
 import { dayOf } from '../domain/day.ts'
-import { createTag, setTag } from '../domain/tags.ts'
+import type { Fact } from '../domain/events.ts'
+import { needsTag, setMonthCount } from '../domain/month-count.ts'
+import type { Transaction } from '../domain/projection.ts'
+import { createTag, isTagColor, setTag, type Tag } from '../domain/tags.ts'
 import { createActivity } from './activity.ts'
 import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
@@ -10,15 +13,17 @@ import { createExchange } from './exchange.ts'
 import { createPending } from './pending.ts'
 import { type Fragment, streamFragments } from './stream.ts'
 import { createSync } from './sync.ts'
-import { changeMark } from './views/changes.ts'
 import { driveCallback, driveSettings } from './views/drive.ts'
 import { toast } from './views/feedback.ts'
 import { layout, mainClass, type Section } from './views/layout.ts'
 import { driveRenewal, overview, recentSection } from './views/overview.ts'
 import { type SettingsData, settings } from './views/settings.ts'
+import { closedSheet } from './views/sheet.ts'
 import { liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
-import { tagPicker, tagSettings } from './views/tags.ts'
-import { transactionsPage } from './views/transactions.ts'
+import { newTagSheet, tagProblem, tagsPage } from './views/tags.ts'
+import { transactionRow } from './views/transaction-list.ts'
+import { transactionSheet } from './views/transaction-sheet.ts'
+import { transactionResults, transactionsPage } from './views/transactions.ts'
 import { versionStatus, versionUpdating } from './views/version.ts'
 
 // O navegador encerra um service worker que demora numa resposta só. Cada conexão é curta, e a
@@ -28,7 +33,7 @@ const TICK_MS = 1000
 // Ao abrir, o Início começa a própria sincronização, e só ele pode renovar o acesso ao Google.
 const LET_OVERVIEW_START_MS = 3000
 
-const SCREENS = ['/', '/transactions', '/settings']
+const SCREENS = ['/', '/transactions', '/tags', '/settings']
 /** A tela do app em `address`, com os filtros dela. Ausente se for outro endereço: a volta do Google não leva a outro site. */
 function screenAt(address: string | undefined) {
   if (!address) return
@@ -37,6 +42,8 @@ function screenAt(address: string | undefined) {
 }
 
 const SAVED = 'Guardado. Abra o Início para sincronizar.'
+
+const isMonth = (text: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(text)
 
 async function readFields(c: Context): Promise<Record<string, string | undefined>> {
   return Object.fromEntries([...(await c.req.formData())].map(([name, value]) => [name, String(value)]))
@@ -116,14 +123,14 @@ export function createApp(deps: Deps) {
     }
   }
 
+  /** O que uma linha de transação mostra além da própria transação. */
+  async function readRowContext() {
+    const [accounts, tags, changes] = await Promise.all([ledger.accounts(), ledger.tags(), pending.read()])
+    return { accounts, tags, marks: changes?.marks }
+  }
   async function readRecent() {
-    const [transactions, accounts, tags, changes] = await Promise.all([
-      ledger.recentTransactions(8),
-      ledger.accounts(),
-      ledger.tags(),
-      pending.read(),
-    ])
-    return { transactions, accounts, tags, marks: changes?.marks }
+    const [transactions, context] = await Promise.all([ledger.recentTransactions(8), readRowContext()])
+    return { transactions, ...context }
   }
   async function renderOverview({ opening }: { opening: boolean }) {
     const [recent, isDue, connected, driveState, driveReport] = await Promise.all([
@@ -142,23 +149,48 @@ export function createApp(deps: Deps) {
       syncOnOpen: opening && isDue && deps.isOnline(),
     })
   }
-  async function renderTransactions(c: Context) {
+  const thisMonth = () => dayOf(now()).slice(0, 7)
+  async function readTransactions(c: Context) {
     const asked = c.req.query('month') ?? ''
-    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : dayOf(now()).slice(0, 7)
-    const accounts = await ledger.accounts()
-    const accountId = accounts.find((account) => account.accountId === c.req.query('account'))?.accountId
-    const [transactions, tags, changes] = await Promise.all([
-      ledger.monthTransactions(month, accountId),
+    const month = isMonth(asked) ? asked : thisMonth()
+    const [transactions, context] = await Promise.all([ledger.monthTransactions(month), readRowContext()])
+    const filter = {
+      text: c.req.query('q') ?? '',
+      accountId: c.req.query('account') ?? '',
+      tagId: c.req.query('tag') ?? '',
+    }
+    return { month, filter, transactions, ...context }
+  }
+  const renderTransactions = async (c: Context) => transactionsPage(await readTransactions(c))
+  async function renderTags() {
+    const [tags, transactions] = await Promise.all([ledger.tags(), ledger.monthTransactions(thisMonth())])
+    const counts = new Map<string, number>()
+    for (const { tagId, excluded } of transactions)
+      if (tagId && !excluded) counts.set(tagId, (counts.get(tagId) ?? 0) + 1)
+    return tagsPage(tags, counts)
+  }
+  /** Ausente se a transação não existe. Com `month`, a folha segue pelas que estão sem tag. */
+  async function renderSheet(transaction: Transaction | undefined, { month = '', isOpening = false } = {}) {
+    if (!transaction) return
+    const [accounts, tags, inMonth] = await Promise.all([
+      ledger.accounts(),
       ledger.tags(),
-      pending.read(),
+      month ? ledger.monthTransactions(month) : [],
     ])
-    return transactionsPage({ month, accountId, accounts, transactions, tags, marks: changes?.marks })
+    const account = accounts.find(({ accountId }) => accountId === transaction.accountId)
+    const triage = month ? { month, left: inMonth.filter(needsTag).length } : undefined
+    return transactionSheet({ transaction, account, tags, isOpening, triage })
+  }
+  /** A primeira sem tag do mês ou, com `after`, a que vem depois dela, voltando ao começo no fim. */
+  async function nextUntagged(month: string, after?: string) {
+    const missing = (await ledger.monthTransactions(month)).filter(needsTag)
+    const current = missing.findIndex(({ transactionId }) => transactionId === after)
+    return missing[(current + 1) % missing.length]
   }
   const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
   async function renderSettings(messages: Pick<SettingsData, 'problem' | 'clearFields' | 'eraseMessage'> = {}) {
-    const [connected, tags, persistent, driveState] = await Promise.all([
+    const [connected, persistent, driveState] = await Promise.all([
       hasCredential(secrets),
-      ledger.tags(),
       deps.isStoragePersistent(),
       drive && renderDrive(),
     ])
@@ -167,7 +199,6 @@ export function createApp(deps: Deps) {
       persistent,
       drive: driveState,
       hasDevCredential: Boolean(readDevCredential),
-      tags,
       version: deps.version,
       ...messages,
     })
@@ -181,30 +212,53 @@ export function createApp(deps: Deps) {
   app.get('/', async (c) => page(c, { title: 'Início', section: 'overview' }, () => renderOverview({ opening: true })))
   app.get('/settings', async (c) => page(c, { title: 'Ajustes', section: 'settings' }, () => renderSettings()))
   app.get('/transactions', async (c) => page(c, { title: 'Transações', section: 'transactions' }, renderTransactions))
-  app.post('/transactions/tag', async (c) => {
-    const { commandId, transactionId, tagId } = await readFields(c)
-    if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)
-    await ledger.perform({ commandId, transactionId }, ({ transaction, tags }) =>
-      setTag(tags, transaction, tagId || null),
-    )
-    sendSoon(c)
-    const [transaction, tags, changes] = await Promise.all([
-      ledger.transaction(transactionId),
-      ledger.tags(),
-      pending.read(),
-    ])
-    if (!transaction) return c.text('Transação não encontrada.', 404)
-    return c.html(html`${tagPicker(transaction, tags)}${changeMark(transactionId, changes?.marks.get(transactionId))}`)
+  app.get('/transactions/list', async (c) => c.html(await transactionResults(await readTransactions(c))))
+  app.get('/transactions/sheet', async (c) => {
+    const { id, triage = '', after } = c.req.query()
+    const month = isMonth(triage) ? triage : ''
+    const transaction = month ? await nextUntagged(month, after) : await ledger.transaction(id ?? '')
+    const content = await renderSheet(transaction, { month, isOpening: true })
+    return content ? c.html(content) : c.text('Transação não encontrada.', 404)
   })
-  app.post('/tags', async (c) => {
-    const { commandId, name = '' } = await readFields(c)
-    if (!commandId) return c.text('Pedido incompleto.', 400)
-    const created = await ledger.perform({ commandId }, ({ tags }) => createTag(tags, name))
+
+  /** Grava o que o dono escolheu numa transação e mostra o resultado na linha dela, sem esperar a conexão ao vivo. */
+  async function changeTransaction(
+    c: Context,
+    fields: Record<string, string | undefined>,
+    decide: (current: { transaction?: Transaction; tags: Tag[] }) => Fact[],
+  ) {
+    const { commandId, transactionId, triage = '' } = fields
+    if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)
+    await ledger.perform({ commandId, transactionId }, decide)
     sendSoon(c)
-    const tags = await ledger.tags()
-    if (!created)
-      return c.html(await tagSettings(tags, 'Escolha outro nome: este está vazio, é longo demais ou já existe.'))
-    return c.html(html`${tagSettings(tags)}${toast('Tag criada.')}`)
+    // Acorda a conexão ao vivo, que refaz as somas da tela.
+    activity.report(activity.step())
+    const [transaction, context] = await Promise.all([ledger.transaction(transactionId), readRowContext()])
+    if (!transaction) return c.text('Transação não encontrada.', 404)
+    const row = transactionRow(transaction, context)
+    if (!isMonth(triage)) return c.html(html`${row}${renderSheet(transaction)}`)
+    const next = await nextUntagged(triage)
+    if (next) return c.html(html`${row}${renderSheet(next, { month: triage })}`)
+    return c.html(html`${row}${closedSheet()}${toast('Tudo tem tag neste mês.')}`)
+  }
+  app.post('/transactions/tag', async (c) => {
+    const fields = await readFields(c)
+    return changeTransaction(c, fields, ({ transaction, tags }) => setTag(tags, transaction, fields.tagId || null))
+  })
+  app.post('/transactions/month-count', async (c) => {
+    const fields = await readFields(c)
+    return changeTransaction(c, fields, ({ transaction }) => setMonthCount(transaction, !fields.excluded))
+  })
+
+  app.get('/tags', async (c) => page(c, { title: 'Tags', section: 'tags' }, renderTags))
+  app.get('/tags/new', async (c) => c.html(await newTagSheet()))
+  app.post('/tags', async (c) => {
+    const { commandId, name = '', color } = await readFields(c)
+    if (!commandId || !isTagColor(color)) return c.text('Pedido incompleto.', 400)
+    const created = await ledger.perform({ commandId }, ({ tags }) => createTag(tags, name, color))
+    if (!created) return c.html(await tagProblem('Escolha outro nome: este está vazio, é longo demais ou já existe.'))
+    sendSoon(c)
+    return c.html(html`${renderTags()}${closedSheet()}${toast('Tag criada.')}`)
   })
 
   app.post('/sync', (c) =>
@@ -222,6 +276,7 @@ export function createApp(deps: Deps) {
   const liveScreens: Record<string, Render> = {
     '/': () => renderOverview({ opening: false }),
     '/transactions': renderTransactions,
+    '/tags': renderTags,
   }
   // Só a parte que mostra onde está cada mudança. Pode ser trocada até durante uma sincronização.
   const liveLists: Record<string, Render> = {
