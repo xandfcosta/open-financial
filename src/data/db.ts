@@ -1,4 +1,4 @@
-import { type DBSchema, openDB } from 'idb'
+import { type DBSchema, deleteDB, openDB } from 'idb'
 import type { LedgerEvent } from '../domain/events.ts'
 import type { Account, Transaction } from '../domain/projection.ts'
 
@@ -9,8 +9,10 @@ interface Schema extends DBSchema {
   transactions: { key: string; value: Transaction; indexes: { byAccount: string; byDay: [string, string] } }
 }
 
-const open = () =>
-  openDB<Schema>('open-financial', 1, {
+const NAME = 'open-financial'
+
+const openCurrent = () =>
+  openDB<Schema>(NAME, 1, {
     upgrade(db) {
       db.createObjectStore('values')
       db.createObjectStore('events', { keyPath: 'id' })
@@ -19,9 +21,32 @@ const open = () =>
       transactions.createIndex('byAccount', 'accountId')
       transactions.createIndex('byDay', ['day', 'transactionId'])
     },
+    // O dono pode apagar o banco pelo navegador com o app vivo: solta a conexão, e a próxima leitura abre outra.
+    blocking(_current, _blocked, event) {
+      connection = undefined
+      ;(event.target as IDBDatabase).close()
+    },
+    terminated() {
+      connection = undefined
+    },
   })
+
+async function open() {
+  const db = await openCurrent()
+  if (db.objectStoreNames.length) return db
+  // Alguém de fora recriou o banco sem tabelas, como faz o painel do Firefox. Não há o que perder: recomeça.
+  db.close()
+  await deleteDB(NAME)
+  return openCurrent()
+}
+
 let connection: ReturnType<typeof open> | undefined
-export const database = () => (connection ??= open())
+export const database = () =>
+  (connection ??= open().catch((error) => {
+    // Sem isto, uma abertura que falhou uma vez falharia até o service worker morrer.
+    connection = undefined
+    throw error
+  }))
 
 export const readValue = async <T>(key: string) => (await (await database()).get('values', key)) as T | undefined
 export const writeValue = async (key: string, value: unknown) =>

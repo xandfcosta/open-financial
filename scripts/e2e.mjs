@@ -450,6 +450,44 @@ try {
     await exchange()
     expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
   })
+  await check('banco apagado por fora do app renasce vazio, sem erro', async () => {
+    const cdp = await context.newCDPSession(page)
+    const erasures = {
+      'pelas ferramentas do navegador': () =>
+        cdp.send('IndexedDB.deleteDatabase', { securityOrigin: BASE, databaseName: 'open-financial' }),
+      'por uma página': () =>
+        page.evaluate(
+          () =>
+            new Promise((resolve, reject) => {
+              const request = indexedDB.deleteDatabase('open-financial')
+              request.onsuccess = resolve
+              request.onblocked = () => reject(new Error('o app segurou o banco'))
+            }),
+        ),
+      // O painel do Firefox deixa assim: o banco existe, mas sem nenhuma tabela.
+      'deixando um banco sem tabelas': () =>
+        page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              indexedDB.deleteDatabase('open-financial').onsuccess = () => {
+                indexedDB.open('open-financial').onsuccess = ({ target: { result: db } }) => {
+                  db.close()
+                  resolve()
+                }
+              }
+            }),
+        ),
+    }
+    for (const [how, erase] of Object.entries(erasures)) {
+      await page.goto(BASE + '/settings')
+      await page.click('#dev-credential')
+      await visible('#credential-form', 'Guardado')
+      await erase()
+      const response = await page.goto(BASE + '/')
+      expect(response.status() === 200, how + ': respondeu ' + response.status())
+      await visible('#sync-panel', 'Conectar ao Pluggy')
+    }
+  })
   await second.context.close()
   use(first)
   // Deixa o acesso vencido e a sincronização atrasada, como ao abrir o app horas depois.
