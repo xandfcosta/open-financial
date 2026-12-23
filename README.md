@@ -3,6 +3,18 @@
 App pessoal de controle financeiro. Lê seus bancos pelo [Pluggy](https://pluggy.ai),
 guarda tudo no seu aparelho e funciona offline. Não existe servidor nosso.
 
+## Objetivo e limites
+
+O projeto é para uso pessoal, por um único usuário, sem gastar dinheiro com hospedagem.
+Estes limites são esperados e conhecidos:
+
+- **Concorrência:** o tratamento é mínimo. Supõe uma pessoa com poucos aparelhos, e não
+  várias usando ao mesmo tempo.
+- **Segurança dos dados:** é a mínima. Quem abre o aparelho desbloqueado vê tudo, e os
+  arquivos no Google Drive não têm cifra própria.
+- **Latência:** é relativamente alta. Uma mudança só chega ao outro aparelho quando os dois
+  trocam dados pelo Drive, e o Pluggy lê o banco cerca de uma vez por dia.
+
 ## Rodar
 
 ```sh
