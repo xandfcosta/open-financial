@@ -430,6 +430,8 @@ try {
       expect(await page.isDisabled('#tag-form .button'), 'deixaria criar sem nome')
       await page.fill('#tag-form [name=name]', name)
       await page.locator('#tag-form label', { hasText: 'Laranja' }).click()
+      expect(await page.isDisabled('#tag-form .button'), 'deixaria criar sem orçamento')
+      await page.selectOption('#tag-form [name=budgetId]', { label: 'Prazeres' })
       await page.click('#tag-form .button')
     }
     await create('<b>Viagem</b>')
@@ -522,6 +524,96 @@ try {
     await page.locator('#untagged').waitFor({ state: 'detached' })
     expect(new Set(tagged).size === missing, tagged.join(' | '))
     for (const description of tagged) await chooseTag(description, 'Sem tag')
+  })
+  const budgetText = async (month = '') => {
+    await page.goto(BASE + '/budget' + (month && '?month=' + month))
+    return (await page.innerText('#budget')).replace(/\s+/g, ' ')
+  }
+  const openPlan = async () => {
+    await page.click('#adjust-budget')
+    await visible('#plan-status', 'Nada mudou')
+    expect(await page.isDisabled('#plan-form .button'), 'deixaria salvar sem mudança')
+  }
+  const fillPlan = async (fields) => {
+    for (const [name, value] of Object.entries(fields)) await page.fill(`#plan-form [name=${name}]`, value)
+  }
+  const savePlan = async () => {
+    await page.click('#plan-form .button')
+    await visible('#toast', 'Divisão salva')
+    await page.locator('#sheet').waitFor({ state: 'hidden' })
+  }
+  const lastMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1)).toISOString().slice(0, 7)
+  await check('a divisão do mês só é salva com 100%, e um mês não altera o outro', async () => {
+    const past = await budgetText(lastMonth)
+    expect(past.includes('Custos Fixos 30%') && past.includes('Liberdade Financeira 25%'), past)
+    expect((await budgetText()).includes('Custos Fixos 30%'), 'o mês não começou com a divisão padrão')
+    await visible('#budget-untagged', 'Sem tag')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'budget.png'), fullPage: true })
+    await openPlan()
+    expect(await page.isDisabled('#restore-plan'), 'restauraria o que já é o padrão')
+    await fillPlan({ 'share-fixed': '20' })
+    await visible('#plan-status', 'Faltam 10% para distribuir')
+    expect(await page.isDisabled('#plan-form .button'), 'deixaria salvar 90%')
+    await fillPlan({ 'share-freedom': '35.5' })
+    await visible('#plan-status', 'Passou 0,5% do total')
+    await fillPlan({ 'share-freedom': '35' })
+    await visible('#plan-status', 'Tudo distribuído')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'plan.png') })
+    await savePlan()
+    await visible('#budget-fixed', '20%')
+    expect((await budgetText(lastMonth)) === past, 'o mês anterior mudou')
+
+    await openPlan()
+    await fillPlan({ 'share-fixed': '50', 'share-freedom': '5' })
+    await savePlan()
+    expect((await budgetText(lastMonth)).includes('Custos Fixos 50%'), 'o mês anterior não mudou')
+    expect((await budgetText()).includes('Custos Fixos 20%'), 'o mês atual mudou junto')
+  })
+  await check('a base pode ser um valor fixo, e a divisão padrão volta com um toque', async () => {
+    await budgetText()
+    await openPlan()
+    await page.locator('#plan-form label', { hasText: 'Um valor fixo' }).click()
+    await visible('#plan-status', 'Informe um valor maior que zero')
+    await fillPlan({ amount: '1000.01' })
+    await page.click('#restore-plan')
+    await savePlan()
+    await visible('#budget-base', 'valor fixo: R$ 1.000,01')
+    await visible('#budget-fixed', 'de R$ 300,01')
+    const recorded = (await events()).filter((event) => event.type === 'BudgetPlanSet').at(-1)
+    expect(recorded.base === 100001 && recorded.shares.fixed === 3000, JSON.stringify(recorded))
+    await openPlan()
+    await page.locator('#plan-form label', { hasText: 'O que entrou no mês' }).click()
+    await savePlan()
+    await visible('#budget-base', 'o que entrou no mês')
+  })
+  await check('o orçamento muda na tag inteira ou só numa transação', async () => {
+    await page.goto(BASE + '/tags')
+    const food = page.locator('.tag', { hasText: 'Alimentação' }).locator('.tag-budget')
+    expect((await food.innerText()) === 'Custos Fixos', await food.innerText())
+    await food.click()
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'tag-budget.png') })
+    await page.locator('#tag-budget button', { hasText: 'Conforto' }).click()
+    await visible('#toast', 'Orçamento da tag salvo')
+    expect((await food.innerText()) === 'Conforto', await food.innerText())
+    await budgetText()
+    await visible('#budget-comfort', '212,35')
+
+    await page.goto(BASE + '/transactions')
+    await openSheet('Supermercado')
+    await visible('#budget-choice', 'O da tag: Conforto')
+    await page.selectOption('#budget-choice select', { label: 'Metas' })
+    await visible('.own-budget', 'em Metas')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'transaction-budget.png') })
+    await closeSheet()
+    await visible('#list-summary', 'Guardou R$ 212,35')
+    await budgetText()
+    await visible('#budget-goals', '212,35 guardados')
+    await visible('#budget-comfort', 'R$ 0,00 gastos')
+    await page.goto(BASE + '/transactions')
+    await openSheet('Supermercado')
+    await page.selectOption('#budget-choice select', { label: 'O da tag: Conforto' })
+    await page.locator('.own-budget').waitFor({ state: 'detached' })
+    await closeSheet()
   })
   await check('service worker encerrado no meio do comando não grava duas vezes', async () => {
     await page.goto(BASE + '/transactions')
@@ -711,6 +803,7 @@ try {
     await visible('.transaction', 'Pastel')
     expect(await same(eventIds), 'os históricos são diferentes')
     expect(await same(projection), 'as telas mostrariam coisas diferentes')
+    expect(await same(() => budgetText(lastMonth)), 'a divisão do mês não chegou igual')
     const { downloads } = google
     await exchange()
     expect(google.downloads === downloads, 'baixou de novo o que já tinha')
@@ -1133,6 +1226,7 @@ try {
     await page.goto(BASE + '/tags')
     await page.click('#new-tag')
     await page.keyboard.press('Tab')
+    await page.selectOption('#tag-form [name=budgetId]', { label: 'Conforto' })
     await page.click('#tag-form [name=name]')
     await page.keyboard.type('Pres')
     // A tela de tags inteira é refeita por baixo da folha.
@@ -1460,7 +1554,7 @@ try {
     await visible('.total', '4.321,09')
   })
   await check('no celular nenhuma tela rola para o lado', async () => {
-    for (const path of ['/', '/transactions', '/tags', '/settings']) {
+    for (const path of ['/', '/transactions', '/budget', '/tags', '/settings']) {
       await page.goto(BASE + path)
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
       expect(extra <= 0, path + ' sobra ' + extra + ' px')
@@ -1491,6 +1585,8 @@ try {
         ['desktop', 1280, 860, '/'],
         ['mobile-settings', 390, 844, '/settings'],
         ['mobile-tags', 390, 844, '/tags'],
+        ['mobile-budget', 390, 844, '/budget'],
+        ['desktop-budget', 1280, 860, '/budget'],
         ['desktop-settings', 1280, 860, '/settings'],
         ['desktop-transactions', 1280, 860, '/transactions'],
       ]) {

@@ -1,7 +1,9 @@
+import { budgetWith } from '../domain/budgets.ts'
 import { type OwnerChange, ownerChanges } from '../domain/changes.ts'
 import { missingSpans, type Span } from '../domain/event-file.ts'
 import type { DriveReports, Ledger, Secrets } from '../domain/ports.ts'
 import { deliveredSpans, driveStatus } from './drive.ts'
+import { monthLabel } from './format.ts'
 
 // Por quanto tempo a tela confirma que a mudança chegou ao Drive.
 const CONFIRM_MS = 4000
@@ -50,10 +52,19 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
     if (change.type === 'TagCreated') return { id, clock, title: change.name, what: 'Tag nova' }
     if (change.type === 'BankNamed')
       return { id, clock, title: change.name ?? 'Nome automático', what: 'Nome do banco' }
+    if (change.type === 'BudgetPlanSet')
+      return { id, clock, title: monthLabel(change.month), what: 'Divisão do orçamento' }
+    const tags = await ledger.tags()
+    if (change.type === 'TagBudgetSet') {
+      const title = tags.find(({ tagId }) => tagId === change.tagId)?.name ?? 'Tag'
+      return { id, clock, title, what: 'Orçamento da tag: ' + (budgetWith(change.budgetId)?.name ?? 'outro') }
+    }
     const { transactionId } = change
-    const [transaction, tags] = await Promise.all([ledger.transaction(transactionId), ledger.tags()])
+    const transaction = await ledger.transaction(transactionId)
     const describeChoice = () => {
       if (change.type === 'MonthCountSet') return change.counts ? 'Conta no mês' : 'Não conta no mês'
+      if (change.type === 'TransactionBudgetSet')
+        return 'Orçamento: ' + (budgetWith(change.budgetId ?? undefined)?.name ?? 'o da tag')
       const tag = tags.find(({ tagId }) => tagId === change.tagId)
       return tag ? 'Tag: ' + tag.name : 'Sem tag'
     }

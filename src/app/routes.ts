@@ -1,7 +1,22 @@
 import { type Context, Hono } from 'hono'
 import { html } from 'hono/html'
 import { nameBank, withBankNames } from '../domain/bank-name.ts'
-import { dayOf } from '../domain/day.ts'
+import {
+  BUDGETS,
+  budgetOfTag,
+  budgetWith,
+  isBase,
+  isShares,
+  type MonthPlan,
+  monthBudget,
+  planOf,
+  type Shares,
+  setPlan,
+  setTagBudget,
+  setTransactionBudget,
+  withBudget,
+} from '../domain/budgets.ts'
+import { dayOf, isMonth } from '../domain/day.ts'
 import type { Fact } from '../domain/events.ts'
 import { needsTag, setMonthCount } from '../domain/month-count.ts'
 import { LOOKS } from '../domain/ports.ts'
@@ -17,6 +32,7 @@ import { createPending } from './pending.ts'
 import { type Fragment, streamFragments } from './stream.ts'
 import { createSync } from './sync.ts'
 import { bankProblem, bankSettings, bankSheet, keyProblem, keySheet, newBankSheet } from './views/banks.ts'
+import { budgetPage, planProblem, planSheet, tagBudgetSheet } from './views/budgets.ts'
 import {
   driveCallback,
   driveSettings,
@@ -44,7 +60,7 @@ const TICK_MS = 1000
 // Ao abrir, o Início começa a própria sincronização, e só ele pode renovar o acesso ao Google.
 const LET_OVERVIEW_START_MS = 3000
 
-const SCREENS = ['/', '/transactions', '/tags', '/settings']
+const SCREENS = ['/', '/transactions', '/budget', '/tags', '/settings']
 /** A tela do app em `address`, com os filtros dela. Ausente se for outro endereço: a volta do Google não leva a outro site. */
 function screenAt(address: string | undefined) {
   if (!address) return
@@ -54,7 +70,14 @@ function screenAt(address: string | undefined) {
 
 const sentence = (error: unknown) => capitalize((error as Error).message) + '.'
 
-const isMonth = (text: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(text)
+/** "30,5" ou "30.5" em centésimos inteiros. Vazio não é zero. */
+const hundredths = (text = '') => (text.trim() ? Math.round(Number(text.replace(',', '.')) * 100) : Number.NaN)
+
+function readPlan(fields: Record<string, string | undefined>): MonthPlan | undefined {
+  const shares = Object.fromEntries(BUDGETS.map(({ id }) => [id, hundredths(fields['share-' + id])])) as Shares
+  const base = fields.base === 'fixed' ? hundredths(fields.amount) : null
+  return isShares(shares) && isBase(base) ? { shares, base } : undefined
+}
 
 async function readFields(c: Context): Promise<Record<string, string | undefined>> {
   return Object.fromEntries([...(await c.req.formData())].map(([name, value]) => [name, String(value)]))
@@ -151,13 +174,14 @@ export function createApp(deps: Deps) {
 
   /** O que uma linha de transação mostra além da própria transação. */
   async function readRowContext() {
-    const [accounts, names, tags, changes] = await Promise.all([
+    const [accounts, names, tags, budgets, changes] = await Promise.all([
       ledger.accounts(),
       ledger.bankNames(),
       ledger.tags(),
+      ledger.budgets(),
       pending.read(),
     ])
-    return { accounts: withBankNames(accounts, names), tags, marks: changes?.marks }
+    return { accounts: withBankNames(accounts, names), tags, budgets, marks: changes?.marks }
   }
   async function readRecent() {
     const [transactions, context] = await Promise.all([ledger.recentTransactions(8), readRowContext()])
@@ -193,24 +217,36 @@ export function createApp(deps: Deps) {
     return { month, filter, transactions, ...context }
   }
   const renderTransactions = async (c: Context) => transactionsPage(await readTransactions(c))
+  async function renderBudget(asked = '') {
+    const currentMonth = thisMonth()
+    const month = isMonth(asked) && asked < currentMonth ? asked : currentMonth
+    const [budgets, transactions] = await Promise.all([ledger.budgets(), ledger.monthTransactions(month)])
+    return budgetPage({ month, currentMonth, budget: monthBudget(budgets, transactions, month) })
+  }
   async function renderTags() {
-    const [tags, transactions] = await Promise.all([ledger.tags(), ledger.monthTransactions(thisMonth())])
+    const month = thisMonth()
+    const [tags, budgets, transactions] = await Promise.all([
+      ledger.tags(),
+      ledger.budgets(),
+      ledger.monthTransactions(month),
+    ])
     const counts = new Map<string, number>()
     for (const { tagId, excluded } of transactions)
       if (tagId && !excluded) counts.set(tagId, (counts.get(tagId) ?? 0) + 1)
-    return tagsPage(tags, counts)
+    return tagsPage(tags, counts, ({ tagId }) => budgetOfTag(budgets, tagId, month))
   }
   /** Ausente se a transação não existe. Com `month`, a folha segue pelas que estão sem tag. */
   async function renderSheet(transaction: Transaction | undefined, { month = '', isOpening = false } = {}) {
     if (!transaction) return
-    const [accounts, tags, inMonth] = await Promise.all([
+    const [accounts, tags, budgets, inMonth] = await Promise.all([
       ledger.accounts(),
       ledger.tags(),
+      ledger.budgets(),
       month ? ledger.monthTransactions(month) : [],
     ])
     const account = accounts.find(({ accountId }) => accountId === transaction.accountId)
     const triage = month ? { month, left: inMonth.filter(needsTag).length } : undefined
-    return transactionSheet({ transaction, account, tags, isOpening, triage })
+    return transactionSheet({ transaction, account, tags, budgets, isOpening, triage })
   }
   /** A primeira sem tag do mês ou, com `after`, a que vem depois dela, voltando ao começo no fim. */
   async function nextUntagged(month: string, after?: string) {
@@ -304,12 +340,55 @@ export function createApp(deps: Deps) {
     return changeTransaction(c, fields, ({ transaction }) => setMonthCount(transaction, !fields.excluded))
   })
 
+  app.post('/transactions/budget', async (c) => {
+    const fields = await readFields(c)
+    return changeTransaction(c, fields, ({ transaction }) => setTransactionBudget(transaction, fields.budgetId || null))
+  })
+
+  app.get('/budget', async (c) =>
+    page(c, { title: 'Orçamento', section: 'budget' }, () => renderBudget(c.req.query('month'))),
+  )
+  app.get('/budget/sheet', async (c) => {
+    const month = c.req.query('month')
+    const currentMonth = thisMonth()
+    if (!isMonth(month) || month > currentMonth) return c.text('Mês inválido.', 400)
+    return c.html(await planSheet({ month, plan: planOf(await ledger.budgets(), month), isPast: month < currentMonth }))
+  })
+  app.post('/budget', async (c) => {
+    const fields = await readFields(c)
+    const { commandId, month } = fields
+    if (!commandId || !isMonth(month)) return c.text('Pedido incompleto.', 400)
+    const plan = readPlan(fields)
+    if (!plan) return c.html(await planProblem('As fatias precisam somar 100%, e o valor fixo, ser maior que zero.'))
+    await ledger.perform({ commandId }, ({ budgets }) => setPlan(budgets, { month, currentMonth: thisMonth(), plan }))
+    sendSoon(c)
+    return c.html(html`${renderBudget(month)}${closedSheet()}${toast('Divisão salva.')}`)
+  })
+
   app.get('/tags', async (c) => page(c, { title: 'Tags', section: 'tags' }, renderTags))
+  app.get('/tags/budget', async (c) => {
+    const [tags, budgets] = await Promise.all([ledger.tags(), ledger.budgets()])
+    const tag = tags.find(({ tagId }) => tagId === c.req.query('id'))
+    if (!tag) return c.text('Tag não encontrada.', 404)
+    const month = thisMonth()
+    return c.html(await tagBudgetSheet({ tag, budget: budgetOfTag(budgets, tag.tagId, month), month }))
+  })
+  app.post('/tags/budget', async (c) => {
+    const { commandId, tagId = '', budgetId = '' } = await readFields(c)
+    if (!commandId) return c.text('Pedido incompleto.', 400)
+    await ledger.perform({ commandId }, ({ tags, budgets }) =>
+      tags.some((tag) => tag.tagId === tagId) ? setTagBudget(budgets, { tagId, budgetId, month: thisMonth() }) : [],
+    )
+    sendSoon(c)
+    return c.html(html`${renderTags()}${closedSheet()}${toast('Orçamento da tag salvo.')}`)
+  })
   app.get('/tags/new', async (c) => c.html(await newTagSheet()))
   app.post('/tags', async (c) => {
-    const { commandId, name = '', color } = await readFields(c)
-    if (!commandId || !isTagColor(color)) return c.text('Pedido incompleto.', 400)
-    const created = await ledger.perform({ commandId }, ({ tags }) => createTag(tags, name, color))
+    const { commandId, name = '', color, budgetId = '' } = await readFields(c)
+    if (!commandId || !isTagColor(color) || !budgetWith(budgetId)) return c.text('Pedido incompleto.', 400)
+    const created = await ledger.perform({ commandId }, ({ tags }) =>
+      withBudget(createTag(tags, name, color), { budgetId, month: thisMonth() }),
+    )
     if (!created) return c.html(await tagProblem('Escolha outro nome: este está vazio, é longo demais ou já existe.'))
     sendSoon(c)
     return c.html(html`${renderTags()}${closedSheet()}${toast('Tag criada.')}`)
@@ -330,6 +409,7 @@ export function createApp(deps: Deps) {
   const liveScreens: Record<string, Render> = {
     '/': () => renderOverview({ opening: false }),
     '/transactions': renderTransactions,
+    '/budget': (c) => renderBudget(c.req.query('month')),
     '/tags': renderTags,
     '/settings': renderConnections,
   }

@@ -1,7 +1,8 @@
 import { html } from 'hono/html'
+import { type Budgets, budgetWith, isSaved } from '../../domain/budgets.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import type { Tag } from '../../domain/tags.ts'
-import { dayLabel, movement } from '../format.ts'
+import { dayLabel, money, movement } from '../format.ts'
 import type { ChangeState } from '../pending.ts'
 import { changeMark } from './changes.ts'
 import { tagDot } from './tags.ts'
@@ -10,8 +11,15 @@ export type TransactionListData = {
   transactions: Transaction[]
   accounts: Account[]
   tags: Tag[]
+  budgets: Budgets
   /** Onde está a última mudança do dono em cada transação. */
   marks?: Map<string, ChangeState>
+}
+
+/** O que se guarda aparece sem sinal: não é gasto. */
+export function transactionAmount({ cents, currency }: Transaction, isSaved: boolean) {
+  if (isSaved) return { text: money(-cents, currency), look: 'text-saved' }
+  return { text: movement(cents, currency), look: cents > 0 ? 'text-good' : 'text-bad' }
 }
 
 function label({ tagId, cents, excluded }: Transaction, tags: Tag[]) {
@@ -27,14 +35,15 @@ function label({ tagId, cents, excluded }: Transaction, tags: Tag[]) {
 /** Um toque abre a folha da transação. A que não conta no mês fica menor, recuada e riscada. */
 export function transactionRow(
   transaction: Transaction,
-  { accounts, tags, marks }: Omit<TransactionListData, 'transactions'>,
+  { accounts, tags, budgets, marks }: Omit<TransactionListData, 'transactions'>,
 ) {
-  const { transactionId, accountId, description, cents, currency, pending, excluded } = transaction
+  const { transactionId, accountId, description, cents, pending, excluded, budgetId } = transaction
   const account = accounts.find((known) => known.accountId === accountId)
-  const amountLook = cents > 0 ? 'text-good' : 'text-bad'
+  const ownBudget = cents < 0 && !excluded && budgetWith(budgetId)
+  const { text, look } = transactionAmount(transaction, isSaved(budgets, transaction))
   return html`<li id="transaction-${transactionId}" class="transaction border-b border-line last:border-0 ${excluded ? 'excluded pl-4 text-sm text-muted' : ''}"><button type="button" value="${transactionId}" class="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 text-left ${excluded ? 'py-2' : 'py-3'}" data-on:click="@get('/transactions/sheet?id=' + encodeURIComponent(el.value))">
-<span class="truncate ${excluded ? '' : 'font-medium'}">${description}</span><span class="text-right tabular-nums ${excluded ? 'line-through' : amountLook}">${movement(cents, currency)}</span>
-<span class="col-span-2 flex items-center gap-2 text-sm text-muted">${label(transaction, tags)}${changeMark(transactionId, marks?.get(transactionId))}<span class="ml-auto min-w-12 truncate pl-2">${account?.name ?? 'Conta'}${pending ? ' · pendente' : ''}</span></span></button></li>`
+<span class="truncate ${excluded ? '' : 'font-medium'}">${description}</span><span class="text-right tabular-nums ${excluded ? 'line-through' : look}">${text}</span>
+<span class="col-span-2 flex items-center gap-2 text-sm text-muted">${label(transaction, tags)}${ownBudget ? html`<span class="own-budget truncate">em ${ownBudget.name}</span>` : ''}${changeMark(transactionId, marks?.get(transactionId))}<span class="ml-auto min-w-12 truncate pl-2">${account?.name ?? 'Conta'}${pending ? ' · pendente' : ''}</span></span></button></li>`
 }
 
 /** Lista já ordenada por dia, com um cabeçalho a cada dia novo. */
