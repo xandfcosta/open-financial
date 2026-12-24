@@ -66,6 +66,7 @@ errada; não contorne a regra com `biome-ignore`.
   valor não serve: no cartão ele vem invertido. Normalize na entrada.
 - Transação só é dada como removida quando o banco terminou de atualizar e ela está
   dentro do período que ele mostrou.
+- A chave e cada Item ID são conferidos no Pluggy antes de serem guardados. Recusados, nada muda.
 - Reaproveite a API key enquanto valer e respeite o `429`.
 - Falha de sincronização nunca apaga dado local.
 
@@ -73,6 +74,8 @@ errada; não contorne a regra com `biome-ignore`.
 - Só a permissão `drive.file`. Arquivo de eventos nunca é alterado nem apagado.
 - Mudança do dono chama `checkSoon`; o que o app faz sozinho chama `check`, que não mostra
   erro. `run` é para o toque do dono e para a sincronização.
+- Trocar de conta apaga o que se sabia do Drive (`finishLogin`) e só acontece sem troca em andamento:
+  senão, o que está na conta antiga pareceria já entregue na nova.
 - Evento recebido pode ser anterior aos daqui: refaça a projeção, não aplique por cima.
 - O que falta enviar sai da comparação do histórico com o que se viu no Drive (`createPending`).
   Não guarde uma fila à parte: ela poderia discordar dos eventos.

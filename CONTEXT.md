@@ -14,6 +14,9 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   certa, começa a sincronização.
 - **Contar no mês** (`MonthCountSet`): toda transação conta, até o dono dizer que não. A que não
   conta continua na lista e no histórico, e fica fora das somas.
+- **Conexão** (`connection`): um banco que o dono ligou no Pluggy, com um Item ID. O nome vem do
+  Pluggy, ou do código do banco quando ela passa pelo Meu Pluggy. O dono pode dar outro
+  (`BankNamed`), que vale em todos os aparelhos.
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.
 - **Trecho** (`span`): um intervalo do histórico de um aparelho. O nome de cada arquivo do
   Drive diz o trecho que ele cobre.

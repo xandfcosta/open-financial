@@ -1,4 +1,4 @@
-import type { Bank, Ledger, Secrets, SyncReports } from '../domain/ports.ts'
+import type { Bank, ConnectionReport, Ledger, Secrets, SyncReport, SyncReports } from '../domain/ports.ts'
 import { reconcile } from '../domain/reconcile.ts'
 import type { Activity } from './activity.ts'
 import { readCredential } from './credential.ts'
@@ -64,41 +64,48 @@ async function syncOnce(deps: SyncDeps) {
   await reports.save({ problems: [], ...previous, attemptedAt, unfinished: true })
   // Primeiro o Drive: o que outro aparelho já leu do banco não vira evento de novo aqui.
   await exchange?.run()
-  const { finished, problems } = await readBanks(deps)
+  const { finished, problems, connections } = await readBanks(deps, previous?.connections)
   await exchange?.run()
-  await reports.save({ attemptedAt, finishedAt: finished ? now() : previous?.finishedAt, problems })
+  await reports.save({ attemptedAt, finishedAt: finished ? now() : previous?.finishedAt, problems, connections })
 }
 
 /**
  * Traz as novidades de todas as conexões. Cada conta é gravada por inteiro antes da
  * próxima, então interromper no meio não perde nem repete nada.
  */
-async function readBanks({ bank, ledger, secrets, activity }: SyncDeps) {
+async function readBanks({ bank, ledger, secrets, activity, now }: SyncDeps, previous: SyncReport['connections'] = {}) {
   const credential = await readCredential(secrets)
   const problems: string[] = []
   // Só com o Drive também se sincroniza.
-  if (!credential) return { finished: false, problems }
+  if (!credential?.itemIds.length) return { finished: false, problems }
   activity?.report('Conectando ao Pluggy…')
 
   let finished = true
+  const connections: Record<string, ConnectionReport> = {}
+  const names = await ledger.bankNames()
   for (const connectionId of credential.itemIds) {
-    let institution = 'Conexão'
+    let institution = names[connectionId] ?? 'Conexão'
+    const report: ConnectionReport = { ...previous[connectionId], problem: undefined }
+    connections[connectionId] = report
+    const warn = (problem: string) => {
+      report.problem = problem
+      problems.push(`${institution}: ${problem}`)
+    }
     try {
       const connection = await bank.open(credential, connectionId)
-      institution = connection.institution
-      if (!connection.healthy)
-        problems.push(
-          `${institution}: o banco não terminou a última atualização, então os dados podem estar incompletos`,
-        )
+      institution = names[connectionId] ?? connection.institution
+      report.authorizedUntil = connection.authorizedUntil
+      if (!connection.healthy) warn('o banco não terminou a última atualização, então os dados podem estar incompletos')
       activity?.report(`Lendo ${institution}…`)
       for await (const snapshot of connection.accounts) {
         await ledger.record(snapshot.account.accountId, (current) => reconcile(current, snapshot))
         activity?.report(`${institution}: ${snapshot.account.name} em dia`)
       }
+      report.readAt = now()
     } catch (error) {
       finished = false
-      problems.push(`${institution}: ${(error as Error).message}`)
+      warn((error as Error).message)
     }
   }
-  return { finished, problems }
+  return { finished, problems, connections }
 }

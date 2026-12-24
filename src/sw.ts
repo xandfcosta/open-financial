@@ -6,6 +6,7 @@ import { eraseDatabase } from './data/db.ts'
 import { createGoogleDrive } from './data/google-drive.ts'
 import { driveReports, ledger, syncReports } from './data/ledger.ts'
 import { createPluggy } from './data/pluggy.ts'
+import { preferences } from './data/preferences.ts'
 import { secrets } from './data/secrets.ts'
 
 declare const self: ServiceWorkerGlobalScope
@@ -60,6 +61,7 @@ const app = createApp({
   drive,
   driveReports,
   reports: syncReports,
+  preferences,
   now: Date.now,
   isOnline: () => navigator.onLine,
   isStoragePersistent: () => navigator.storage.persisted(),

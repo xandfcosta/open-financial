@@ -29,7 +29,10 @@ const instantFormatter = new Intl.DateTimeFormat('pt-BR', {
   hour: '2-digit',
   minute: '2-digit',
 })
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+const dateFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'long' })
+/** "2 de dezembro de 2027". */
+export const dateLabel = (instant: number) => dateFormatter.format(instant)
+export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 export const dayLabel = (day: string) => capitalize(dayFormatter.format(utcDay(day)))
 export const monthLabel = (month: string) => capitalize(monthFormatter.format(utcDay(month + '-01')))
 /** "5 min", "3 h" ou "2 dias", arredondado para baixo. Menos de um minuto conta como um. */

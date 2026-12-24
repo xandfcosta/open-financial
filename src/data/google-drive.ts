@@ -30,6 +30,7 @@ apagado volta enquanto algum aparelho tiver aqueles dados.
 `
 
 type Properties = Record<string, string>
+const ROOT_MARKS: Properties = { openFinancial: FOLDER_MARK }
 const quoted = (text: string) => "'" + text.replace(/[\\']/g, '\\$&') + "'"
 /** Pede ao Drive o que tem todas estas marcas. Quem está numa pasta apagada também não conta. */
 const having = (properties: Properties) =>
@@ -99,8 +100,7 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
     const marks = { openFinancial: EVENTS_FOLDER_MARK }
     const found = await find(token, marks)
     if (found) return found
-    const rootMarks = { openFinancial: FOLDER_MARK }
-    const root = (await find(token, rootMarks)) ?? (await createFolder(token, 'open-financial', rootMarks))
+    const root = (await find(token, ROOT_MARKS)) ?? (await createFolder(token, 'open-financial', ROOT_MARKS))
     const readmeMarks = { openFinancial: README_MARK }
     if (!(await find(token, readmeMarks)))
       await upload(token, { name: 'LEIA-ME.md', parents: [root], appProperties: readmeMarks }, 'text/markdown', README)
@@ -115,7 +115,7 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
         () => false,
       ),
 
-    loginUrl({ state, silent, account }) {
+    loginUrl({ state, silent, choose, account }) {
       const query = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -124,6 +124,7 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
         state,
       })
       if (silent) query.set('prompt', 'none')
+      else if (choose) query.set('prompt', 'select_account')
       // Com várias contas abertas, o Google só dispensa a escolha se souber qual usar.
       if (account) query.set('login_hint', account)
       return `${loginUrl}?${query}`
@@ -142,9 +143,19 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
       return { state, token, lifetimeMs }
     },
 
-    async accountEmail(token) {
-      const response = await request('identificação da conta', token, '/drive/v3/about?fields=user(emailAddress)')
-      return ((await response.json()) as { user?: { emailAddress?: string } }).user?.emailAddress
+    async account(token) {
+      const response = await request(
+        'identificação da conta',
+        token,
+        '/drive/v3/about?fields=user(displayName,emailAddress)',
+      )
+      const { user } = (await response.json()) as { user?: { displayName?: string; emailAddress?: string } }
+      return user?.emailAddress ? { email: user.emailAddress, name: user.displayName || undefined } : undefined
+    },
+
+    async folderUrl(token) {
+      const id = await find(token, ROOT_MARKS)
+      return id && 'https://drive.google.com/drive/folders/' + encodeURIComponent(id)
     },
 
     async openFolder(token, device) {

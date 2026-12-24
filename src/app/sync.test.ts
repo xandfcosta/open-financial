@@ -22,6 +22,7 @@ function setup({ connected = true, last = undefined as SyncReport | undefined } 
     },
   } as unknown as Bank
   const ledger = {
+    bankNames: async () => ({}),
     record: async (id: string) => {
       state.steps.push('banco ' + id)
       await state.onRecord()
@@ -52,7 +53,12 @@ test('troca com o Drive, lê todos os bancos e troca de novo', async () => {
   const { state, sync } = setup()
   await sync.run()
   assert.deepEqual(state.steps, ['troca', 'banco 1', 'banco 2', 'troca'])
-  assert.deepEqual(state.report, { attemptedAt: 1000, finishedAt: 1000, problems: [] })
+  assert.deepEqual(state.report, {
+    attemptedAt: 1000,
+    finishedAt: 1000,
+    problems: [],
+    connections: { 1: { readAt: 1000 }, 2: { readAt: 1000 } },
+  })
 })
 
 test('sem banco conectado, só troca com o Drive, e não diz que leu o banco', async () => {
@@ -63,7 +69,9 @@ test('sem banco conectado, só troca com o Drive, e não diz que leu o banco', a
 })
 
 test('um banco que falha é avisado e não impede o outro', async () => {
-  const { state, sync } = setup({ last: { attemptedAt: 1, finishedAt: 2, problems: [] } })
+  const { state, sync } = setup({
+    last: { attemptedAt: 1, finishedAt: 2, problems: [], connections: { 1: { readAt: 2 }, antiga: { readAt: 2 } } },
+  })
   state.failing = '1'
   await sync.run()
   assert.deepEqual(state.steps, ['troca', 'banco 2', 'troca'])
@@ -71,6 +79,7 @@ test('um banco que falha é avisado e não impede o outro', async () => {
     attemptedAt: 1000,
     finishedAt: 2,
     problems: ['Conexão: o Pluggy respondeu 500'],
+    connections: { 1: { readAt: 2, problem: 'o Pluggy respondeu 500' }, 2: { readAt: 1000 } },
   })
   assert.equal(await sync.isDue(), false)
 })

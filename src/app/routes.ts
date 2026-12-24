@@ -1,23 +1,34 @@
 import { type Context, Hono } from 'hono'
 import { html } from 'hono/html'
+import { nameBank, withBankNames } from '../domain/bank-name.ts'
 import { dayOf } from '../domain/day.ts'
 import type { Fact } from '../domain/events.ts'
 import { needsTag, setMonthCount } from '../domain/month-count.ts'
+import { LOOKS } from '../domain/ports.ts'
 import type { Transaction } from '../domain/projection.ts'
 import { createTag, isTagColor, setTag, type Tag } from '../domain/tags.ts'
 import { createActivity } from './activity.ts'
-import { forgetCredential, hasCredential, isComplete, parseItemIds, saveCredential } from './credential.ts'
+import { forgetCredential, hasBanks, isComplete, readCredential, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
-import { disconnectDrive, driveStatus, finishLogin, shouldRenewAlone, startLogin } from './drive.ts'
+import { disconnectDrive, driveStatus, finishLogin, readToken, shouldRenewAlone, startLogin } from './drive.ts'
 import { createExchange } from './exchange.ts'
+import { capitalize } from './format.ts'
 import { createPending } from './pending.ts'
 import { type Fragment, streamFragments } from './stream.ts'
 import { createSync } from './sync.ts'
-import { driveCallback, driveSettings } from './views/drive.ts'
+import { bankProblem, bankSettings, bankSheet, keyProblem, keySheet, newBankSheet } from './views/banks.ts'
+import {
+  driveCallback,
+  driveSettings,
+  leaveDriveSheet,
+  missingFolder,
+  switchDriveSheet,
+  toSendRow,
+} from './views/drive.ts'
 import { toast } from './views/feedback.ts'
-import { layout, mainClass, type Section } from './views/layout.ts'
+import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
 import { driveRenewal, overview, recentSection } from './views/overview.ts'
-import { type SettingsData, settings } from './views/settings.ts'
+import { connectionSettings, eraseProblem, eraseSheet, lookSettings, settings } from './views/settings.ts'
 import { closedSheet } from './views/sheet.ts'
 import { liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
 import { newTagSheet, tagProblem, tagsPage } from './views/tags.ts'
@@ -41,7 +52,7 @@ function screenAt(address: string | undefined) {
   if (url?.origin === location.origin && SCREENS.includes(url.pathname)) return url.pathname + url.search
 }
 
-const SAVED = 'Guardado. Abra o Início para sincronizar.'
+const sentence = (error: unknown) => capitalize((error as Error).message) + '.'
 
 const isMonth = (text: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(text)
 
@@ -50,7 +61,7 @@ async function readFields(c: Context): Promise<Record<string, string | undefined
 }
 
 export function createApp(deps: Deps) {
-  const { bank, drive, driveReports, ledger, secrets, reports, now, readDevCredential } = deps
+  const { bank, drive, driveReports, ledger, secrets, reports, preferences, now, readDevCredential } = deps
   const app = new Hono()
   const activity = createActivity()
   const exchange = drive && createExchange({ ...deps, drive, activity })
@@ -77,19 +88,34 @@ export function createApp(deps: Deps) {
     )
     c.header('Cache-Control', 'no-store')
     c.header('Referrer-Policy', 'no-referrer')
-    return c.html(layout({ title, section, nonce, badge, content }), status)
+    return c.html(layout({ title, section, nonce, look: await preferences.look(), badge, content }), status)
   }
 
   /** Muda sempre que há algo novo para as telas mostrarem. */
   async function readRevision() {
-    const [size, report, driveReport] = await Promise.all([ledger.size(), reports.last(), driveReports.last()])
-    return [size, report?.attemptedAt, report?.finishedAt, driveReport?.finishedAt].map((part) => part ?? 0).join('-')
+    const [size, report, driveReport, driveState] = await Promise.all([
+      ledger.size(),
+      reports.last(),
+      driveReports.last(),
+      drive && driveStatus(deps),
+    ])
+    const hasDriveWarning = Boolean(driveReport?.problem || (driveState?.connected && driveState.expired))
+    return [
+      size,
+      report?.attemptedAt,
+      report?.finishedAt,
+      Number(report?.unfinished ?? false),
+      driveReport?.finishedAt,
+      Number(hasDriveWarning),
+    ]
+      .map((part) => part ?? 0)
+      .join('-')
   }
 
   /** Ausente se não há nada para sincronizar. `address` é a tela aberta, para onde a renovação volta. */
   async function readSyncStatus(address: string): Promise<SyncBadgeData | undefined> {
     const [connected, driveState, report, driveReport, isSyncing, isExchanging, nextAt, changes] = await Promise.all([
-      hasCredential(secrets),
+      hasBanks(secrets),
       drive && driveStatus(deps),
       reports.last(),
       driveReports.last(),
@@ -125,8 +151,13 @@ export function createApp(deps: Deps) {
 
   /** O que uma linha de transação mostra além da própria transação. */
   async function readRowContext() {
-    const [accounts, tags, changes] = await Promise.all([ledger.accounts(), ledger.tags(), pending.read()])
-    return { accounts, tags, marks: changes?.marks }
+    const [accounts, names, tags, changes] = await Promise.all([
+      ledger.accounts(),
+      ledger.bankNames(),
+      ledger.tags(),
+      pending.read(),
+    ])
+    return { accounts: withBankNames(accounts, names), tags, marks: changes?.marks }
   }
   async function readRecent() {
     const [transactions, context] = await Promise.all([ledger.recentTransactions(8), readRowContext()])
@@ -136,14 +167,14 @@ export function createApp(deps: Deps) {
     const [recent, isDue, connected, driveState, driveReport] = await Promise.all([
       readRecent(),
       sync.isDue(),
-      hasCredential(secrets),
+      hasBanks(secrets),
       drive && driveStatus(deps),
       driveReports.last(),
     ])
     return overview({
       accounts: recent.accounts,
       recent,
-      hasCredential: connected,
+      hasBanks: connected,
       hasDrive: Boolean(driveState?.connected),
       needsConfirmation: Boolean(driveState?.connected && driveState.expired && driveReport?.renewalTried),
       syncOnOpen: opening && isDue && deps.isOnline(),
@@ -187,21 +218,44 @@ export function createApp(deps: Deps) {
     const current = missing.findIndex(({ transactionId }) => transactionId === after)
     return missing[(current + 1) % missing.length]
   }
-  const renderDrive = async () => driveSettings(await driveStatus(deps), await driveReports.last())
-  async function renderSettings(messages: Pick<SettingsData, 'problem' | 'clearFields' | 'eraseMessage'> = {}) {
-    const [connected, persistent, driveState] = await Promise.all([
-      hasCredential(secrets),
-      deps.isStoragePersistent(),
-      drive && renderDrive(),
+  async function readDrive() {
+    const [status, report, changes] = await Promise.all([driveStatus(deps), driveReports.last(), pending.read()])
+    return { status, report, changes }
+  }
+  const renderDrive = async () => driveSettings(await readDrive())
+  async function readBanks(problem?: string) {
+    const [credential, accounts, names, report] = await Promise.all([
+      readCredential(secrets),
+      ledger.accounts(),
+      ledger.bankNames(),
+      reports.last(),
     ])
-    return settings({
-      hasCredential: connected,
-      persistent,
-      drive: driveState,
-      hasDevCredential: Boolean(readDevCredential),
-      version: deps.version,
-      ...messages,
-    })
+    const connections = (credential?.itemIds ?? []).map((itemId) => ({
+      itemId,
+      chosenName: names[itemId],
+      accounts: accounts.filter(({ connectionId }) => connectionId === itemId),
+      report: report?.connections?.[itemId],
+    }))
+    return { hasKey: Boolean(credential), connections, hasDevCredential: Boolean(readDevCredential), problem }
+  }
+  const renderBanks = async (problem?: string) => bankSettings(await readBanks(problem))
+  async function readConnections() {
+    const [driveData, banks] = await Promise.all([drive && readDrive(), readBanks()])
+    return { drive: driveData, banks }
+  }
+  const renderConnections = async () => connectionSettings(await readConnections())
+  async function renderSettings() {
+    const [connections, look, persistent] = await Promise.all([
+      readConnections(),
+      preferences.look(),
+      deps.isStoragePersistent(),
+    ])
+    return settings({ connections, look, persistent, version: deps.version })
+  }
+  /** Lê já o banco que acabou de entrar. Uma sincronização que começou antes dele não o conhece. */
+  async function readNewBank(itemId: string) {
+    await sync.run()
+    if (!(await reports.last())?.connections?.[itemId]) await sync.run()
   }
 
   /** Leva ao Drive o que o dono acabou de mudar, sem fazer a tela esperar. */
@@ -277,11 +331,13 @@ export function createApp(deps: Deps) {
     '/': () => renderOverview({ opening: false }),
     '/transactions': renderTransactions,
     '/tags': renderTags,
+    '/settings': renderConnections,
   }
   // Só a parte que mostra onde está cada mudança. Pode ser trocada até durante uma sincronização.
   const liveLists: Record<string, Render> = {
     '/': async () => recentSection(await readRecent()),
     '/transactions': renderTransactions,
+    '/settings': async () => toSendRow(await pending.read()),
   }
   app.post('/live/*', async (c) => {
     const { pathname, search } = new URL(c.req.url)
@@ -323,21 +379,80 @@ export function createApp(deps: Deps) {
     }, keepAlive)
   })
 
+  app.get('/credential', async (c) => c.html(await keySheet(Boolean(await readCredential(secrets)))))
   app.post('/credential', async (c) => {
-    const form = await c.req.formData()
-    const field = (name: string) => String(form.get(name) ?? '').trim()
-    const credential = {
-      clientId: field('clientId'),
-      clientSecret: field('clientSecret'),
-      itemIds: parseItemIds(field('itemIds')),
+    const { clientId = '', clientSecret = '' } = await readFields(c)
+    const key = { clientId: clientId.trim(), clientSecret: clientSecret.trim() }
+    if (!key.clientId || !key.clientSecret) return c.html(await keyProblem('Preencha os dois campos.'))
+    try {
+      await bank.authenticate(key)
+    } catch (error) {
+      return c.html(await keyProblem(sentence(error)))
     }
-    if (!isComplete(credential)) return c.html(await renderSettings({ problem: 'Preencha os três campos.' }))
-    await saveCredential(secrets, credential)
-    return c.html(html`${renderSettings({ clearFields: true })}${toast(SAVED)}`)
+    // Lida depois da conferência, que demora: os bancos podem ter mudado nesse meio-tempo.
+    const itemIds = (await readCredential(secrets))?.itemIds ?? []
+    await saveCredential(secrets, { ...key, itemIds })
+    if (itemIds.length) return c.html(html`${renderBanks()}${closedSheet()}${toast('Chave do Pluggy trocada.')}`)
+    return c.html(html`${renderBanks()}${newBankSheet()}${toast('Pluggy conectado. Falta adicionar um banco.')}`)
   })
   app.post('/credential/forget', async (c) => {
     await Promise.all([forgetCredential(secrets), bank.forgetSession()])
-    return c.html(html`${renderSettings()}${toast('Desconectado. Suas contas e transações continuam aqui.')}`)
+    return c.html(
+      html`${renderBanks()}${closedSheet()}${toast('Desconectado. Suas contas e transações continuam aqui.')}`,
+    )
+  })
+
+  app.get('/banks/new', async (c) => c.html(await newBankSheet()))
+  app.post('/banks', async (c) => {
+    const itemId = ((await readFields(c)).itemId ?? '').trim()
+    if (!itemId) return c.html(await bankProblem('Cole o Item ID.'))
+    const before = await readCredential(secrets)
+    if (!before) return c.html(await bankProblem('Conecte o Pluggy primeiro.'))
+    if (before.itemIds.includes(itemId)) return c.html(await bankProblem('Este banco já está no app.'))
+    let institution: string
+    try {
+      institution = (await bank.open(before, itemId)).institution
+    } catch (error) {
+      return c.html(await bankProblem(sentence(error)))
+    }
+    // Lida depois da conferência, que demora: a chave pode ter mudado ou saído nesse meio-tempo.
+    const credential = await readCredential(secrets)
+    if (!credential) return c.html(await bankProblem('Conecte o Pluggy primeiro.'))
+    await saveCredential(secrets, { ...credential, itemIds: [...new Set([...credential.itemIds, itemId])] })
+    c.executionCtx.waitUntil(readNewBank(itemId))
+    return c.html(html`${renderBanks()}${closedSheet()}${toast(`${institution} adicionado. Lendo as contas…`)}`)
+  })
+  app.post('/banks/sheet', async (c) => {
+    const { itemId } = await readFields(c)
+    const connection = (await readBanks()).connections.find((each) => each.itemId === itemId)
+    return connection ? c.html(await bankSheet(connection)) : c.text('Banco não encontrado.', 404)
+  })
+  app.post('/banks/name', async (c) => {
+    const { commandId, itemId, bankName: typed = '' } = await readFields(c)
+    if (!commandId || !itemId) return c.text('Pedido incompleto.', 400)
+    const automatic = (await ledger.accounts()).find(({ connectionId }) => connectionId === itemId)?.institution
+    await ledger.perform({ commandId }, ({ bankNames }) =>
+      nameBank(bankNames, { connectionId: itemId, automatic, typed }),
+    )
+    sendSoon(c)
+    return c.html(html`${renderBanks()}${closedSheet()}${toast('Nome do banco guardado.')}`)
+  })
+  app.post('/banks/remove', async (c) => {
+    const { itemId } = await readFields(c)
+    const credential = await readCredential(secrets)
+    if (credential)
+      await saveCredential(secrets, { ...credential, itemIds: credential.itemIds.filter((each) => each !== itemId) })
+    return c.html(
+      html`${renderBanks()}${closedSheet()}${toast('Banco removido. As transações que já vieram continuam aqui.')}`,
+    )
+  })
+
+  app.post('/look', async (c) => {
+    const { look: asked } = await readFields(c)
+    const look = LOOKS.find((each) => each === asked)
+    if (!look) return c.text('Aparência desconhecida.', 400)
+    await preferences.saveLook(look)
+    return c.html(html`${lookSettings(look)}${themeColors(look)}`)
   })
 
   app.get('/version', async (c) => c.html(await versionStatus(deps.version, await deps.latestVersion())))
@@ -349,13 +464,16 @@ export function createApp(deps: Deps) {
     return c.html(await (updating ? versionUpdating() : versionStatus(deps.version, undefined)))
   })
 
+  app.get('/erase', async (c) => c.html(await eraseSheet()))
   app.post('/erase', async (c) => {
     // Sem sincronização nem troca junto, nada regrava o que acabou de sair.
     const erased = await sync.unlessRunning(() => (exchange ? exchange.whenIdle(deps.eraseDevice) : deps.eraseDevice()))
-    const eraseMessage = erased
-      ? 'Tudo foi apagado deste aparelho.'
-      : 'O app está sincronizando. Nada foi apagado: tente de novo quando terminar.'
-    return c.html(await renderSettings({ eraseMessage }))
+    if (!erased)
+      return c.html(await eraseProblem('O app está sincronizando. Nada foi apagado: tente de novo quando terminar.'))
+    const look = await preferences.look()
+    return c.html(
+      html`${renderConnections()}${lookSettings(look)}${themeColors(look)}${closedSheet()}${toast('Tudo foi apagado deste aparelho.')}`,
+    )
   })
 
   if (drive && exchange) {
@@ -365,6 +483,7 @@ export function createApp(deps: Deps) {
       return c.redirect(
         await startLogin(driveDeps, {
           silent: c.req.query('silent') === '1',
+          choose: c.req.query('choose') === '1',
           returnTo: screenAt(c.req.query('from')),
         }),
       )
@@ -372,7 +491,8 @@ export function createApp(deps: Deps) {
     // Endereço autorizado no Google Cloud: mudar aqui exige mudar lá.
     app.get('/drive', (c) => page(c, { title: 'Google Drive', section: 'settings', isLive: false }, driveCallback))
     app.post('/drive/token', async (c) => {
-      const { returnTo, problem } = await finishLogin(driveDeps, await c.req.text())
+      const answer = await c.req.text()
+      const { returnTo, problem } = await exchange.whenIdle(() => finishLogin(driveDeps, answer))
       if (!returnTo) return problem ? c.text(problem, 400) : c.text('/settings')
       // A sincronização parou para renovar o acesso: o Início a recomeça, mesmo se o Google recusou.
       // As outras telas trocam com o Drive assim que abrem.
@@ -381,7 +501,18 @@ export function createApp(deps: Deps) {
     })
     app.post('/drive/disconnect', async (c) => {
       await exchange.whenIdle(() => disconnectDrive(secrets, driveReports))
-      return c.html(await renderDrive())
+      return c.html(html`${renderDrive()}${closedSheet()}${toast('Drive desconectado deste aparelho.')}`)
+    })
+    app.get('/drive/switch', async (c) => c.html(await switchDriveSheet()))
+    app.get('/drive/leave', async (c) => c.html(await leaveDriveSheet((await pending.read())?.waiting.length ?? 0)))
+    app.get('/drive/folder', async (c) => {
+      const token = await readToken(deps)
+      const url = token && (await drive.folderUrl(token).catch(() => undefined))
+      if (url) return c.redirect(url)
+      const reason = token
+        ? 'O app não achou a pasta. Ela aparece depois da primeira troca com o Drive, e abrir precisa de internet.'
+        : 'O acesso ao Google venceu. Renove nos Ajustes e abra a pasta de novo.'
+      return page(c, { title: 'Pasta no Drive', section: 'settings', isLive: false }, () => missingFolder(reason))
     })
     app.post('/drive/sync', async (c) => {
       await exchange.run()
@@ -400,9 +531,14 @@ export function createApp(deps: Deps) {
     app.post('/dev/credential', async (c) => {
       const credential = await readDevCredential()
       if (!credential || !isComplete(credential))
-        return c.html(await renderSettings({ problem: 'Preencha os dados do Pluggy no .env e rode pnpm dev de novo.' }))
+        return c.html(await renderBanks('Preencha os dados do Pluggy no .env e rode pnpm dev de novo.'))
+      try {
+        await bank.authenticate(credential)
+      } catch (error) {
+        return c.html(await renderBanks(sentence(error)))
+      }
       await saveCredential(secrets, credential)
-      return c.html(html`${renderSettings({ clearFields: true })}${toast(SAVED)}`)
+      return c.html(html`${renderBanks()}${toast('Guardado. Abra o Início para sincronizar.')}`)
     })
   }
 

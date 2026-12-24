@@ -8,7 +8,7 @@ import { type TransactionListData, transactionList } from './transaction-list.ts
 export type OverviewData = {
   accounts: Account[]
   recent: TransactionListData
-  hasCredential: boolean
+  hasBanks: boolean
   hasDrive: boolean
   /** O Google não renova o acesso ao Drive sem um toque do dono. */
   needsConfirmation: boolean
@@ -16,12 +16,12 @@ export type OverviewData = {
 }
 
 /** As ações da sincronização. O estado dela fica no badge do menu. */
-function syncActions({ hasCredential, hasDrive, needsConfirmation, syncOnOpen }: OverviewData) {
+function syncActions({ hasBanks, hasDrive, needsConfirmation, syncOnOpen }: OverviewData) {
   return html`<section id="sync-actions" aria-label="Sincronização" class="mt-4 flex flex-wrap items-center gap-2">
 ${needsConfirmation ? html`<p class="attention w-full text-sm">O Google pediu que você confirme o acesso ao Drive.</p>${googleLink({ id: 'confirm-drive', href: '/drive/connect?from=/', look: 'button' }, 'Confirmar acesso')}` : ''}
-${hasCredential ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`}
+${hasBanks ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`}
 ${
-  hasCredential || hasDrive
+  hasBanks || hasDrive
     ? html`<div data-indicator:_syncing ${syncOnOpen ? html`data-init="@post('/sync')"` : ''}><button id="sync" class="button-quiet" data-on:click="@post('/sync')" data-indicator:_syncing ${waiting('_syncing', 'Sincronizar', 'Sincronizando…')}>Sincronizar</button></div>`
     : ''
 }</section>`

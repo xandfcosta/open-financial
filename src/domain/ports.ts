@@ -1,3 +1,4 @@
+import type { BankNames } from './bank-name.ts'
 import type { EventFile, Span } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import type { Account, Transaction } from './projection.ts'
@@ -12,12 +13,14 @@ export interface Ledger {
    */
   perform(
     command: { commandId: string; transactionId?: string },
-    decide: (current: { transaction?: Transaction; tags: Tag[] }) => Fact[],
+    decide: (current: { transaction?: Transaction; tags: Tag[]; bankNames: BankNames }) => Fact[],
   ): Promise<boolean>
   /** As iniciais e as que o dono criou, em ordem alfabética. */
   tags(): Promise<Tag[]>
   transaction(transactionId: string): Promise<Transaction | undefined>
+  /** Com o nome de banco que veio do Pluggy. O que o dono escolheu está em `bankNames`. */
   accounts(): Promise<Account[]>
+  bankNames(): Promise<BankNames>
   recentTransactions(limit: number): Promise<Transaction[]>
   monthTransactions(month: string): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>
@@ -31,14 +34,21 @@ export interface Ledger {
   receive(files: EventFile[]): Promise<void>
 }
 
-export type BankCredential = { clientId: string; clientSecret: string; itemIds: string[] }
+export type BankKey = { clientId: string; clientSecret: string }
+/** A chave e as conexões que o dono adicionou. Sem nenhuma, a chave vale, mas não há o que ler. */
+export type BankCredential = BankKey & { itemIds: string[] }
 export type Connection = {
   institution: string
   /** Falso quando o banco não terminou a última atualização. */
   healthy: boolean
+  /** Quando a autorização do banco vence. Ausente se ela não vence ou se o Pluggy não informou. */
+  authorizedUntil?: number
   accounts: AsyncIterable<AccountSnapshot>
 }
 export interface Bank {
+  /** Confere a chave. Falha com o motivo se ela não servir, e aí a sessão que havia continua valendo. */
+  authenticate(key: BankKey): Promise<void>
+  /** Confere a conexão. As contas só são lidas quando alguém as percorre. */
   open(credential: BankCredential, connectionId: string): Promise<Connection>
   /** Apaga o que guardou para não se autenticar a cada pedido. */
   forgetSession(): Promise<void>
@@ -54,13 +64,16 @@ export interface Secrets {
 
 /** Resposta do login no Drive. `state` diz a qual pedido ela responde. */
 export type DriveLogin = { state: string | null } & ({ token: string; lifetimeMs: number } | { refusal: string })
+export type DriveAccount = { email: string; name?: string }
 export interface Drive {
   /** Há internet até o Google? Não usa o acesso do dono. */
   isReachable(): Promise<boolean>
-  /** Endereço da tela de login. `silent` pede para renovar sem mostrar nada. */
-  loginUrl(request: { state: string; silent: boolean; account?: string }): string
+  /** Endereço da tela de login. `silent` pede para renovar sem mostrar nada, e `choose`, para escolher a conta. */
+  loginUrl(request: { state: string; silent: boolean; choose?: boolean; account?: string }): string
   readLogin(answer: string): DriveLogin
-  accountEmail(token: string): Promise<string | undefined>
+  account(token: string): Promise<DriveAccount | undefined>
+  /** Onde o dono vê a pasta do app. Ausente se ela ainda não existe. */
+  folderUrl(token: string): Promise<string | undefined>
   /** Acha a pasta dos eventos do aparelho ou a cria, e devolve o ID dela. */
   openFolder(token: string, device: string): Promise<string>
   /** Os arquivos de eventos, de todos os aparelhos. */
@@ -99,14 +112,27 @@ export interface DriveReports {
   save(report: DriveReport): Promise<void>
 }
 
+/** Como foi a última leitura de uma conexão. */
+export type ConnectionReport = { readAt?: number; authorizedUntil?: number; problem?: string }
 export type SyncReport = {
   attemptedAt: number
   finishedAt?: number
   problems: string[]
+  /** Por conexão. Ausente nos relatórios de antes deste campo. */
+  connections?: Record<string, ConnectionReport>
   /** Ainda em andamento, ou interrompida antes do fim. */
   unfinished?: boolean
 }
 export interface SyncReports {
   last(): Promise<SyncReport | undefined>
   save(report: SyncReport): Promise<void>
+}
+
+export const LOOKS = ['system', 'light', 'dark'] as const
+/** A aparência do app. `system` acompanha o aparelho. */
+export type Look = (typeof LOOKS)[number]
+/** O que o dono escolheu só para este aparelho. */
+export interface Preferences {
+  look(): Promise<Look>
+  saveLook(look: Look): Promise<void>
 }

@@ -1,72 +1,64 @@
 import { html } from 'hono/html'
+import { LOOKS, type Look } from '../../domain/ports.ts'
 import type { AppVersion } from '../deps.ts'
-import type { Fragment } from '../stream.ts'
+import { type BanksData, bankSettings } from './banks.ts'
+import { type DriveData, driveSettings } from './drive.ts'
 import { waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
+import { chevron, problemText } from './rows.ts'
+import { sheet } from './sheet.ts'
 import { versionSettings } from './version.ts'
 
+/** `drive` é ausente quando o app foi gerado sem ele. */
+export type ConnectionsData = { drive?: DriveData; banks: BanksData }
 export type SettingsData = {
-  hasCredential: boolean
+  connections: ConnectionsData
+  look: Look
   persistent: boolean
-  hasDevCredential: boolean
-  /** A seção do Google Drive, quando o app a oferece. */
-  drive?: Fragment
-  /** Por que o acesso não foi guardado. O que o dono digitou continua nos campos. */
-  problem?: string
-  /** Esvazia os campos do acesso, que acabou de ser guardado. */
-  clearFields?: boolean
-  eraseMessage?: string
   version: AppVersion
 }
 
-const credentialForm = ({
-  hasCredential,
-  hasDevCredential,
-  problem,
-  clearFields,
-}: SettingsData) => html`<form id="credential-form" class="space-y-3" data-indicator:_saving data-on:input="$_credential_ready = el.checkValidity()" data-on:submit="@post('/credential', {contentType: 'form'})">
-<p class="text-sm text-muted">${hasCredential ? 'Este aparelho já está conectado. Preencher de novo substitui o acesso.' : 'Os dados ficam cifrados neste aparelho e só são enviados ao Pluggy.'}</p>
-<p class="text-sm"><a id="pluggy-passport" class="link" href="https://passport.pluggy.ai/" target="_blank" rel="noopener noreferrer">Abrir o Pluggy Passport</a> para conectar seus bancos e criar este acesso.</p>
-<div id="credential-fields${clearFields ? `-${crypto.randomUUID()}` : ''}" class="space-y-3" data-init="$_credential_ready = el.closest('form').checkValidity()">
-<label class="block text-sm font-medium">Client ID <input class="field" name="clientId" required autocomplete="off" spellcheck="false"></label>
-<label class="block text-sm font-medium">Client Secret <input class="field" type="password" name="clientSecret" required autocomplete="off"></label>
-<label class="block text-sm font-medium">Item IDs, um por linha <textarea class="field" name="itemIds" rows="2" required autocomplete="off" spellcheck="false"></textarea></label></div>
-${problem ? html`<p role="alert" class="text-sm font-medium text-bad">${problem}</p>` : ''}
-<div class="flex flex-wrap gap-2"><button class="button" ${waiting('_saving', 'Guardar', 'Guardando…', '_credential_ready')} disabled>Guardar</button>
-${hasDevCredential ? html`<button type="button" id="dev-credential" class="button-quiet" data-on:click="@post('/dev/credential')">Usar o .env</button>` : ''}
-${hasCredential ? html`<button type="button" id="disconnect" class="button-quiet" data-on:click="@post('/credential/forget')">Desconectar</button>` : ''}</div>
-</form>`
+/** A parte dos Ajustes que se atualiza sozinha. */
+export const connectionSettings = ({ drive, banks }: ConnectionsData) =>
+  html`<div id="connections" class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">${drive ? driveSettings(drive) : ''}${bankSettings(banks)}</div>`
 
-export function settings(data: SettingsData) {
-  const { persistent, drive, eraseMessage, version } = data
-  const block = 'panel mt-4 space-y-3'
+const LOOK_LABELS: Record<Look, string> = { system: 'Igual ao sistema', light: 'Clara', dark: 'Escura' }
+
+const lookChoice = (look: Look, isChosen: boolean) =>
+  html`<label class="flex-auto cursor-pointer whitespace-nowrap"><input type="radio" name="look" value="${look}" class="peer sr-only" ${isChosen ? 'checked' : ''}><span class="flex min-h-11 items-center justify-center rounded-lg border border-edge px-3 text-center peer-checked:border-ink peer-checked:bg-ink peer-checked:font-semibold peer-checked:text-on-ink peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus">${LOOK_LABELS[look]}</span></label>`
+
+/** O `data-init` roda de novo quando a escolha muda e a aplica na página aberta. */
+export const lookSettings = (
+  current: Look,
+) => html`<form id="look" autocomplete="off" class="panel mt-4" data-init="document.documentElement.dataset.look = '${current}'" data-on:change="@post('/look', {contentType: 'form'})">
+<fieldset><legend class="text-lg font-semibold [font-stretch:120%]">Aparência</legend>
+<p class="text-sm text-muted">Vale só para este aparelho.</p>
+<div class="mt-3 flex flex-wrap gap-2">${LOOKS.map((look) => lookChoice(look, look === current))}</div></fieldset></form>`
+
+export const eraseProblem = (problem?: string) => problemText('erase-problem', problem)
+
+export const eraseSheet = () =>
+  sheet({
+    key: 'erase',
+    title: 'Apagar os dados deste aparelho',
+    isOpening: true,
+    content: html`<p>Remove daqui as contas, as transações, o histórico e os acessos ao Pluggy e ao Google.</p>
+<p class="font-medium text-bad">Não dá para desfazer. O que ainda não foi para o Google Drive se perde: se quiser guardar, exporte antes.</p>
+<p class="text-sm text-muted">O que já está no Drive continua lá e volta para cá se você conectar o Drive de novo.</p>
+${eraseProblem()}
+<button type="button" id="confirm-erase" class="button w-full bg-bad" data-on:click="@post('/erase')" data-indicator:_erasing ${waiting('_erasing', 'Apagar tudo deste aparelho', 'Apagando…')}>Apagar tudo deste aparelho</button>`,
+  })
+
+export const settings = ({ connections, look, persistent, version }: SettingsData) => {
+  const row = 'flex min-h-14 w-full cursor-pointer items-center gap-4 py-2 text-left hover:underline'
   return html`<main id="settings" class="${mainClass}">
 <h1>Ajustes</h1>
-<section class="${block}"><h2>Acesso ao Pluggy</h2>
-${credentialForm(data)}
-</section>
-${
-  drive
-    ? html`<section class="${block}"><h2>Google Drive</h2>
-${drive}
-</section>`
-    : ''
-}
-<section class="${block}"><h2>Seus dados</h2>
-<p class="text-sm text-muted">O arquivo traz o histórico completo em JSON, sem as credenciais.</p>
-<a id="export" class="button-quiet" href="/export">Exportar tudo</a>
-<p id="storage-status" class="text-sm ${persistent ? 'text-muted' : 'text-bad'}">${persistent ? 'O navegador protege estes dados contra limpeza automática.' : 'O navegador pode apagar estes dados se faltar espaço. Instalar o app costuma evitar isso; exporte de vez em quando.'}</p>
-</section>
-<section class="${block}"><h2>Apagar deste aparelho</h2>
-<p class="text-sm text-muted">Remove daqui as contas, as transações, o histórico e os acessos ao Pluggy e ao Google.</p>
-${eraseMessage ? html`<p id="erase-message" role="status" class="text-sm font-medium text-ink">${eraseMessage}</p>` : ''}
-<details id="erase" class="space-y-3"><summary class="button-quiet">Apagar os dados locais…</summary>
-<p class="text-sm font-medium text-bad">Não dá para desfazer. O que ainda não foi para o Google Drive se perde: se quiser guardar, exporte antes.</p>
-<p class="text-sm text-muted">O que já está no Drive continua lá e volta para cá se você conectar o Drive de novo.</p>
-<button type="button" id="confirm-erase" class="button bg-bad" data-on:click="@post('/erase')" data-indicator:_erasing ${waiting('_erasing', 'Apagar tudo deste aparelho', 'Apagando…')}>Apagar tudo deste aparelho</button></details>
-</section>
-<section class="${block}"><h2>Versão do app</h2>
-${versionSettings(version)}
-</section>
+${connectionSettings(connections)}
+${lookSettings(look)}
+<section class="panel mt-4"><h2>Este aparelho</h2>
+<ul class="divide-y divide-line"><li><a id="export" class="${row}" href="/export"><span class="min-w-0 flex-1">Exportar tudo<span class="block text-sm text-muted">Um arquivo com o histórico completo, sem as chaves</span></span>${chevron}</a></li>
+<li class="space-y-2 py-3">${versionSettings(version)}</li>
+<li class="py-3"><p id="storage-status" class="text-sm ${persistent ? 'text-muted' : 'text-bad'}">${persistent ? 'O navegador protege estes dados contra limpeza automática.' : 'O navegador pode apagar estes dados se faltar espaço. Instalar o app costuma evitar isso; exporte de vez em quando.'}</p></li>
+<li><button type="button" id="erase" class="${row}" data-on:click="@get('/erase')"><span class="min-w-0 flex-1"><span class="font-medium text-bad">Apagar os dados deste aparelho</span><span class="block text-sm text-muted">O que já está no Drive continua lá</span></span>${chevron}</button></li></ul></section>
 </main>`
 }

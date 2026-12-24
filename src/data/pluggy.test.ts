@@ -134,3 +134,54 @@ test('cursor que não avança vira erro, não histórico incompleto', async () =
     for await (const _ of connection.accounts);
   }, /cursor inválido/)
 })
+
+test('conferir a chave diz o motivo da recusa e mantém a sessão que havia', async () => {
+  const secrets = memorySecrets()
+  const pluggy = createPluggy({ apiUrl: 'https://pluggy.test', secrets })
+  mockApi(() => Response.json({ apiKey: 'k1' }))
+  await pluggy.authenticate(credential)
+  const session = await secrets.read('pluggy.apiKey')
+  assert.match(session ?? '', /k1/)
+  mock.restoreAll()
+  mockApi(() => Response.json({ codeDescription: 'CLIENT_KEYS_UNAUTHORIZED' }, { status: 401 }))
+  await assert.rejects(pluggy.authenticate({ clientId: 'id', clientSecret: 'errado' }), /recusou a chave: confira/)
+  assert.equal(await secrets.read('pluggy.apiKey'), session)
+})
+
+test('a conexão traz a validade da autorização, e um Item ID desconhecido é explicado', async () => {
+  mockApi((path) => {
+    if (path === '/auth') return Response.json({ apiKey: 'k1' })
+    if (path === '/items/i1') return Response.json({ status: 'UPDATED', consentExpiresAt: '2027-12-02T15:00:00.000Z' })
+    if (path === '/items/i2') return Response.json({ status: 'UPDATED', consentExpiresAt: null })
+    return Response.json({ codeDescription: 'ITEM_NOT_FOUND' }, { status: 404 })
+  })
+  const pluggy = createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() })
+  assert.equal((await pluggy.open(credential, 'i1')).authorizedUntil, Date.parse('2027-12-02T15:00:00.000Z'))
+  assert.equal((await pluggy.open(credential, 'i2')).authorizedUntil, undefined)
+  await assert.rejects(pluggy.open(credential, 'i3'), /não encontrou esse Item ID/)
+})
+
+test('pelo Meu Pluggy, o nome do banco sai do código da conta e vale para o cartão', async () => {
+  const read = async (connector: object, transferNumber: string | null) => {
+    mockApi((path) => {
+      if (path === '/auth') return Response.json({ apiKey: 'k1' })
+      if (path === '/items/i1') return Response.json({ status: 'UPDATED', connector })
+      if (path === '/accounts') return Response.json({ results: [card, { ...bank, bankData: { transferNumber } }] })
+      return Response.json({ next: null, results: [] })
+    })
+    const connection = await createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() }).open(
+      credential,
+      'i1',
+    )
+    const names = [connection.institution]
+    for await (const { account } of connection.accounts) names.push(account.institution)
+    mock.restoreAll()
+    return names
+  }
+  const proxy = { id: 200, name: 'MeuPluggy' }
+  assert.deepEqual(await read(proxy, '260/0001/12345-6'), ['Nubank', 'Nubank', 'Nubank'])
+  // Sem código, com um desconhecido ou só com agência e conta, fica o nome que o Pluggy deu.
+  for (const number of [null, '999/0001/12345-6', '001/12345-6'])
+    assert.deepEqual(await read(proxy, number), ['MeuPluggy', 'MeuPluggy', 'MeuPluggy'])
+  assert.deepEqual((await read({ id: 601, name: 'Itaú' }, '260/0001/12345-6'))[0], 'Itaú')
+})

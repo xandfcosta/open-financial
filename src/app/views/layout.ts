@@ -1,4 +1,5 @@
 import { html } from 'hono/html'
+import type { Look } from '../../domain/ports.ts'
 import type { Fragment } from '../stream.ts'
 import { SYNC_EVERY_MS } from '../sync.ts'
 import { toastPlace } from './feedback.ts'
@@ -29,24 +30,32 @@ function navLink({ section, href, label, icon }: (typeof LINKS)[number], current
 ${lineIcon(icon)}${label}</a>`
 }
 
+const LIGHT_BAR = '#edf0f7'
+const DARK_BAR = '#11162f'
+/** A cor da barra do navegador, que não enxerga os estilos do app. */
+export const themeColors = (look: Look) =>
+  html`<meta id="theme-light" name="theme-color" content="${look === 'dark' ? DARK_BAR : LIGHT_BAR}" media="(prefers-color-scheme: light)"><meta id="theme-dark" name="theme-color" content="${look === 'light' ? LIGHT_BAR : DARK_BAR}" media="(prefers-color-scheme: dark)">`
+
 export const layout = ({
   title,
   section,
   nonce,
+  look,
   badge,
   content,
 }: {
   title: string
   section: Section
   nonce: string
+  look: Look
   badge: Fragment
   content: Fragment
 }) => html`<!doctype html>
-<html lang="pt-BR" data-nonce="${nonce}">
+<html lang="pt-BR" data-nonce="${nonce}" data-look="${look}">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="sync-every-ms" content="${SYNC_EVERY_MS}">
 <title>${title} · Open Financial</title>
-<meta name="theme-color" content="#edf0f7" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#11162f" media="(prefers-color-scheme: dark)">
+${themeColors(look)}
 <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/assets/styles.css"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg">
 <script type="module" src="/datastar.js" nonce="${nonce}"></script>
 <script type="module" src="/assets/client.js" nonce="${nonce}"></script>

@@ -27,7 +27,8 @@ function setup() {
     isReachable: async () => true,
     loginUrl: (request) => JSON.stringify(request),
     readLogin: (answer) => JSON.parse(answer) as DriveLogin,
-    accountEmail: async () => 'pessoa@example.com',
+    account: async () => ({ email: 'pessoa@example.com', name: 'Pessoa Exemplo' }),
+    folderUrl: async () => undefined,
     openFolder: async () => 'p',
     listEventFiles: async () => [],
     readEventFile: async () => '',
@@ -45,9 +46,17 @@ const granted = { token: 't', lifetimeMs: 3_600_000 }
 test('conectar guarda a conta, e o acesso vence um pouco antes do prazo', async () => {
   const { deps, clock, start, finish } = setup()
   assert.equal(await finish({ ...granted, state: (await start()).state }), undefined)
-  assert.deepEqual(await driveStatus(deps), { connected: true, expired: false, account: 'pessoa@example.com' })
+  assert.deepEqual(await driveStatus(deps), {
+    connected: true,
+    expired: false,
+    account: { email: 'pessoa@example.com', name: 'Pessoa Exemplo' },
+  })
   clock.now = 3_540_000
-  assert.deepEqual(await driveStatus(deps), { connected: true, expired: true, account: 'pessoa@example.com' })
+  assert.deepEqual(await driveStatus(deps), {
+    connected: true,
+    expired: true,
+    account: { email: 'pessoa@example.com', name: 'Pessoa Exemplo' },
+  })
   assert.equal((await start(true)).account, 'pessoa@example.com')
   assert.equal((await start()).account, undefined)
 })
@@ -72,7 +81,7 @@ test('recusa do Google mantém a conexão que havia', async () => {
 
 test('sem o e-mail a conexão ainda vale', async () => {
   const { deps, start, finish } = setup()
-  deps.drive.accountEmail = () => Promise.reject(new Error('sem rede'))
+  deps.drive.account = () => Promise.reject(new Error('sem rede'))
   assert.equal(await finish({ ...granted, state: (await start()).state }), undefined)
   assert.deepEqual(await driveStatus(deps), { connected: true, expired: false, account: undefined })
 })
@@ -121,4 +130,30 @@ test('a volta do login vai para a tela que o pediu', async () => {
   }
   assert.deepEqual(await back('/transactions'), { returnTo: '/transactions', problem: 'motivo' })
   assert.deepEqual(await back(), { returnTo: undefined, problem: 'motivo' })
+})
+
+test('trocar de conta esquece o que se viu no Drive da outra; renovar a mesma, não', async () => {
+  const { deps, reports, start, finish } = setup()
+  const connect = async () => finish({ ...granted, state: (await start()).state })
+  await connect()
+  const seen: DriveReport = { finishedAt: 5, delivered: [['celular', [{ after: 0, through: 9 }]]] }
+  await reports.save(seen)
+  await connect()
+  assert.deepEqual((await reports.last())?.delivered, seen.delivered)
+  assert.equal((await reports.last())?.finishedAt, 5)
+  deps.drive.account = async () => ({ email: 'outra@example.com' })
+  await connect()
+  assert.equal((await reports.last())?.delivered, undefined)
+  assert.equal((await reports.last())?.finishedAt, undefined)
+})
+
+test('a conta guardada antes de o app conhecer o nome continua valendo', async () => {
+  const { deps, saved, start, finish } = setup()
+  await finish({ ...granted, state: (await start()).state })
+  saved.set('drive.account', 'pessoa@example.com')
+  assert.deepEqual(await driveStatus(deps), {
+    connected: true,
+    expired: false,
+    account: { email: 'pessoa@example.com' },
+  })
 })
