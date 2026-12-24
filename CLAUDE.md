@@ -54,6 +54,7 @@ errada; não contorne a regra com `biome-ignore`.
 - A divisão é de cada mês. Mudar um mês nunca altera outro que já começou.
 - Os limites somam sempre a base, ao centavo (`limitsOf`).
 - Metas e Liberdade Financeira guardam: o valor aparece em violeta, sem sinal, fora dos gastos.
+- O Início e o Orçamento somam com o mesmo `monthBudget`: um número novo sai dele ou de `month-summary.ts`.
 - O ajuste ainda não salvo mora no `sessionStorage` da aba, por mês. Só o que foi salvo vira evento.
 
 **Fora do mês** ([0017](adr/0017-dinheiro-que-so-muda-de-lugar-e-reconhecido-na-leitura.md))

@@ -14,6 +14,7 @@ import { commandInput, NEW_COMMAND } from './command.ts'
 import { waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
 import { problemText } from './rows.ts'
+import { SEGMENTS, segment } from './segment.ts'
 
 export type PlanData = { month: string; currentMonth: string; plan: MonthPlan; income: number }
 
@@ -55,10 +56,6 @@ const PLAN_STATUS = [
   `$_plan_left < 0 ? 'Passou ' + ${LEFT} + '% do total'`,
   "$_plan_changed ? '✓ Tudo distribuído' : 'Nada mudou desde que você salvou'",
 ].join(' : ')
-
-const segment = (name: string, value: string, label: string, isChosen: boolean, more = html``) =>
-  html`<label class="grid min-h-10 cursor-pointer place-items-center px-3 text-sm has-checked:bg-ink has-checked:font-semibold has-checked:text-on-ink has-disabled:cursor-default has-disabled:opacity-45 has-focus-visible:outline-3 has-focus-visible:-outline-offset-3 has-focus-visible:outline-focus"><input type="radio" class="sr-only" name="${name}" value="${value}" data-bind:_${name} ${isChosen ? 'checked' : ''} ${more}>${label}</label>`
-const SEGMENTS = 'inline-flex shrink-0 overflow-hidden rounded-lg border border-edge'
 
 const basePanel = ({ month, plan, income }: PlanData) =>
   html`<section class="panel mt-4 space-y-3"><h2 id="base-title">Base do orçamento</h2>

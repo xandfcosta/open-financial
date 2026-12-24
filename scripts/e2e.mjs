@@ -298,7 +298,8 @@ try {
   await openBrowser()
   await check('primeiro acesso instala o app', async () => {
     await page.goto(BASE + '/')
-    await visible('h2', 'Saldo em contas')
+    await visible('#empty-month', 'Conecte ao Pluggy')
+    expect(!(await page.textContent('#overview')).includes('R$'), 'mostrou zeros antes de ter dados')
     await visible('#sync-actions', 'Conectar ao Pluggy')
     expect(!(await page.isVisible('#sync-badge')), 'o badge apareceu sem nada conectado')
   })
@@ -684,6 +685,55 @@ try {
     bank.transactions = bank.transactions.filter(({ id }) => id !== 't20' && id !== 'c20')
     await sync()
   })
+  await check(
+    'o Início mostra os mesmos números do Orçamento, e os gastos por dia e por tag somam o total',
+    async () => {
+      const read = () =>
+        page.evaluate(() => {
+          const cents = (text) => Number(text.replace(/[^\d,]/g, '').replace(',', ''))
+          const sum = (selector, read) =>
+            [...document.querySelectorAll(selector)].reduce((s, e) => s + cents(read(e)), 0)
+          return {
+            month: ['income', 'spent', 'saved', 'left'].map((id) => document.getElementById(id).textContent).join(' '),
+            states: [...document.querySelectorAll('.budget')].map((e) => e.id + e.dataset.state).join(),
+            spent: cents(document.getElementById('spent').textContent),
+            byDay: sum('#spent-by-day a', (e) => e.getAttribute('aria-label').split(': ')[1]),
+            byTag: sum('.spent-tag', (e) => e.lastElementChild.textContent),
+          }
+        })
+      await budgetText()
+      const budget = await read()
+      await page.goto(BASE + '/')
+      const home = await read()
+      expect(home.month === budget.month && home.states === budget.states, JSON.stringify([home, budget]))
+      expect(home.byDay === home.spent && home.byTag === home.spent && home.spent > 0, JSON.stringify(home))
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'home.png'), fullPage: true })
+      await page.locator('.spent-tag', { hasText: 'Alimentação' }).click()
+      await visible('.transaction', 'Supermercado')
+      await page.goto(BASE + '/')
+      const link = await page.locator('#spent-by-day a').last().getAttribute('href')
+      await page.locator('#spent-by-day a').last().click()
+      await page.locator('#' + link.split('#')[1]).waitFor()
+    },
+  )
+  await check('o mês a mês mostra os valores pelo teclado e guarda a escolha depois de sincronizar', async () => {
+    await page.goto(BASE + '/')
+    const name = await page.locator('.month-details:visible h3').textContent()
+    const previous = page.locator('.history-month:visible').nth(-2)
+    await page.locator('.history-month:visible').last().focus()
+    await page.keyboard.press('Shift+Tab')
+    expect((await page.locator('.month-details:visible').count()) === 1, 'mostrou mais de um mês')
+    const shown = await page.locator('.month-details:visible h3').textContent()
+    expect(shown !== name && (await previous.getAttribute('aria-label')).startsWith(shown), shown)
+    bank.transactions.push(transaction('h1', 'checking', 0, -1.23, 'DEBIT', 'Balas'))
+    await sync()
+    await visible('#recent', 'Balas')
+    await previous.focus()
+    await previous.click()
+    expect((await page.locator('.month-details:visible h3').textContent()) === shown, 'perdeu a escolha')
+    bank.transactions = bank.transactions.filter(({ id }) => id !== 'h1')
+    await sync()
+  })
   await check('a parcela futura fica fora das últimas transações e continua no mês dela', async () => {
     const future = transaction('p2', 'card', -40, 77.7, 'DEBIT', 'Geladeira 2/10')
     bank.transactions.push(future)
@@ -696,6 +746,16 @@ try {
     bank.transactions = bank.transactions.filter(({ id }) => id !== 'p2')
     await page.goto(BASE + '/')
     await sync()
+  })
+  await check('o mês sem transações diz o que fazer, e as setas trocam o mês', async () => {
+    await page.goto(BASE + '/')
+    await page.click('[aria-label="Mês anterior"]')
+    await visible('#month', '')
+    expect(new URL(page.url()).searchParams.get('month') === lastMonth, page.url())
+    await page.goto(BASE + '/?month=2001-01')
+    await visible('#empty-month', 'Nenhuma transação em janeiro de 2001')
+    expect((await page.locator('#income, #spent-by-day, #budgets').count()) === 0, 'mostrou somas zeradas')
+    await visible('.total', '4.321,09')
   })
   await check('service worker encerrado no meio do comando não grava duas vezes', async () => {
     await page.goto(BASE + '/transactions')
@@ -1677,7 +1737,7 @@ try {
         await page.setViewportSize({ width, height })
         await page.goto(BASE + path)
         await page.waitForTimeout(300)
-        await page.screenshot({ path: join(screenshots, name + '-' + scheme + '.png') })
+        await page.screenshot({ path: join(screenshots, name + '-' + scheme + '.png'), fullPage: path === '/' })
       }
     }
     await page.setViewportSize({ width: 390, height: 844 })

@@ -7,21 +7,23 @@ import { waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
 import { sheet } from './sheet.ts'
 
-const COLORS: Record<TagColor, { label: string; look: string }> = {
-  orange: { label: 'Laranja', look: 'bg-tag-orange' },
-  mustard: { label: 'Mostarda', look: 'bg-tag-mustard' },
-  brown: { label: 'Marrom', look: 'bg-tag-brown' },
-  teal: { label: 'Petróleo', look: 'bg-tag-teal' },
-  sky: { label: 'Azul-claro', look: 'bg-tag-sky' },
-  blue: { label: 'Azul', look: 'bg-tag-blue' },
-  violet: { label: 'Violeta', look: 'bg-tag-violet' },
-  grape: { label: 'Uva', look: 'bg-tag-grape' },
-  pink: { label: 'Rosa', look: 'bg-tag-pink' },
-  gray: { label: 'Cinza', look: 'bg-tag-gray' },
+const COLORS: Record<TagColor, { label: string; look: string; bar: string }> = {
+  orange: { label: 'Laranja', look: 'bg-tag-orange', bar: 'fill-tag-orange' },
+  mustard: { label: 'Mostarda', look: 'bg-tag-mustard', bar: 'fill-tag-mustard' },
+  brown: { label: 'Marrom', look: 'bg-tag-brown', bar: 'fill-tag-brown' },
+  teal: { label: 'Petróleo', look: 'bg-tag-teal', bar: 'fill-tag-teal' },
+  sky: { label: 'Azul-claro', look: 'bg-tag-sky', bar: 'fill-tag-sky' },
+  blue: { label: 'Azul', look: 'bg-tag-blue', bar: 'fill-tag-blue' },
+  violet: { label: 'Violeta', look: 'bg-tag-violet', bar: 'fill-tag-violet' },
+  grape: { label: 'Uva', look: 'bg-tag-grape', bar: 'fill-tag-grape' },
+  pink: { label: 'Rosa', look: 'bg-tag-pink', bar: 'fill-tag-pink' },
+  gray: { label: 'Cinza', look: 'bg-tag-gray', bar: 'fill-tag-gray' },
 }
 /** A cor nunca aparece sem o nome da tag ao lado. */
 export const tagDot = ({ color }: Tag) =>
   html`<span class="size-3 shrink-0 rounded-full ${COLORS[color].look}" aria-hidden="true"></span>`
+
+export const tagBarColor = ({ color }: Tag) => COLORS[color].bar
 
 const tagRow = (tag: Tag, count: number, budget: Budget | undefined) =>
   html`<li class="tag flex items-center gap-3 border-b border-line last:border-0"><a class="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 hover:underline" href="/transactions?tag=${encodeURIComponent(tag.tagId)}">${tagDot(tag)}<span class="min-w-0 flex-1"><span class="block truncate">${tag.name}</span><span class="block text-sm text-muted tabular-nums">${count === 1 ? '1 transação' : `${count} transações`} no mês</span></span></a>

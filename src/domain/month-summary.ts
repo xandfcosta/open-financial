@@ -1,4 +1,73 @@
-import type { Transaction } from './projection.ts'
+import { BUDGET_CURRENCY, type Budgets, isSaved, monthBudget } from './budgets.ts'
+import { shiftMonth } from './day.ts'
+import type { Account, Transaction } from './projection.ts'
+
+/** O que conta como gasto no mês, em real. O que se guarda fica fora, como em `monthBudget`. */
+const isSpent = (budgets: Budgets, transaction: Transaction) =>
+  transaction.cents < 0 &&
+  !transaction.excluded &&
+  transaction.currency === BUDGET_CURRENCY &&
+  !isSaved(budgets, transaction)
+
+/** Quanto se gastou em cada valor de `keyOf`, em centavos positivos. */
+function spentBy<Key>(budgets: Budgets, transactions: Transaction[], keyOf: (transaction: Transaction) => Key) {
+  const spent = new Map<Key, number>()
+  for (const transaction of transactions) {
+    if (!isSpent(budgets, transaction)) continue
+    const key = keyOf(transaction)
+    spent.set(key, (spent.get(key) ?? 0) - transaction.cents)
+  }
+  return spent
+}
+
+/** Os gastos de cada dia. O dia sem gasto não aparece. */
+export const spentByDay = (budgets: Budgets, transactions: Transaction[]) =>
+  spentBy(budgets, transactions, ({ day }) => day)
+
+export type TagSpent = { tagId: string | undefined; cents: number }
+/** Os gastos de cada tag, do maior para o menor. O que está sem tag vem por último. */
+export const spentByTag = (budgets: Budgets, transactions: Transaction[]): TagSpent[] =>
+  [...spentBy(budgets, transactions, ({ tagId }) => tagId || undefined)]
+    .map(([tagId, cents]) => ({ tagId, cents }))
+    .sort((a, b) => Number(!a.tagId) - Number(!b.tagId) || b.cents - a.cents)
+
+export type MonthSummary = { month: string; income: number; spent: number; saved: number; left: number }
+/** Até `count` meses, terminando em `month`. Começa no primeiro que tem alguma transação. */
+export function monthHistory(
+  budgets: Budgets,
+  transactions: Transaction[],
+  { month, count }: { month: string; count: number },
+): MonthSummary[] {
+  const byMonth = new Map<string, Transaction[]>()
+  for (const transaction of transactions) {
+    const key = transaction.day.slice(0, 7)
+    const sameMonth = byMonth.get(key)
+    if (sameMonth) sameMonth.push(transaction)
+    else byMonth.set(key, [transaction])
+  }
+  const [first] = [...byMonth.keys()].sort()
+  if (!first) return []
+  return Array.from({ length: count }, (_, index) => shiftMonth(month, index + 1 - count))
+    .filter((each) => each >= first)
+    .map((each) => {
+      const { income, spent, saved, left } = monthBudget(budgets, byMonth.get(each) ?? [], each)
+      return { month: each, income, spent, saved, left }
+    })
+}
+
+export type NetWorth = { currency: string; bank: number; credit: number; total: number }
+/** O que há nas contas menos o que se deve nos cartões, por moeda. A conta sem saldo conhecido fica fora. */
+export function netWorth(accounts: Account[]): NetWorth[] {
+  const worth = new Map<string, NetWorth>()
+  for (const { currency, kind, balance } of accounts) {
+    if (!balance) continue
+    const sum = worth.get(currency) ?? { currency, bank: 0, credit: 0, total: 0 }
+    sum[kind] += balance.cents
+    sum.total += balance.cents
+    worth.set(currency, sum)
+  }
+  return [...worth.values()]
+}
 
 /** As mais novas até `today`. O banco já manda as próximas parcelas, com a data em que vão cair. */
 export const latestTransactions = (transactions: Transaction[], { today, count }: { today: string; count: number }) =>

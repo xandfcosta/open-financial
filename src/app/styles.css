@@ -25,6 +25,7 @@
   --color-saved: light-dark(#6a5acd, #a396f0);
   --color-good-soft: light-dark(#ecf5f1, #1e2e4b);
   --color-bad-soft: light-dark(#faeeed, #292544);
+  --color-bad-medium: light-dark(#efc4c1, #6b3350);
   --color-budget-fixed: light-dark(#0f74e0, #3b8ef0);
   --color-budget-comfort: light-dark(#e0559f, #e268ae);
   --color-budget-fun: light-dark(#e0660a, #e0701f);

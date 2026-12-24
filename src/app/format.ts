@@ -32,9 +32,22 @@ const instantFormatter = new Intl.DateTimeFormat('pt-BR', {
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'long' })
 /** "2 de dezembro de 2027". */
 export const dateLabel = (instant: number) => dateFormatter.format(instant)
+const shortMonthFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', month: 'short' })
+const compactFormatter = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 })
+/** "5 mil", para onde o valor inteiro não cabe. */
+export const compactReais = (cents: number) => compactFormatter.format(cents / 100)
+/** As marcas da escala de um gráfico, de zero até caber `largest`: de duas a cinco, em passos redondos. */
+export function scaleMarks(largest: number) {
+  const least = Math.max(100, largest) / 4
+  const power = 10 ** Math.floor(Math.log10(least))
+  const step = ([1, 2, 5].find((round) => round * power >= least) ?? 10) * power
+  return Array.from({ length: Math.ceil(Math.max(100, largest) / step) + 1 }, (_, index) => index * step)
+}
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 export const dayLabel = (day: string) => capitalize(dayFormatter.format(utcDay(day)))
 export const monthLabel = (month: string) => capitalize(monthFormatter.format(utcDay(month + '-01')))
+/** "dez". */
+export const shortMonthLabel = (month: string) => shortMonthFormatter.format(utcDay(month + '-01')).replace('.', '')
 /** "5 min", "3 h" ou "2 dias", arredondado para baixo. Menos de um minuto conta como um. */
 export function durationLabel(ms: number) {
   const minutes = Math.max(1, Math.floor(ms / 60_000))

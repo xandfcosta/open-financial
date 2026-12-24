@@ -18,7 +18,7 @@ import {
 import { dayOf, isMonth } from '../domain/day.ts'
 import type { Fact } from '../domain/events.ts'
 import { needsTag, setMonthCount } from '../domain/month-count.ts'
-import { latestTransactions } from '../domain/month-summary.ts'
+import { latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
 import type { Transaction } from '../domain/projection.ts'
 import { createTag, isTagColor, setTag, type Tag } from '../domain/tags.ts'
@@ -44,6 +44,7 @@ import {
 } from './views/drive.ts'
 import { toast } from './views/feedback.ts'
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
+import { HISTORY_MONTHS } from './views/month-panels.ts'
 import { driveRenewal, overview, recentSection } from './views/overview.ts'
 import { connectionSettings, erasedSheet, eraseProblem, eraseSheet, lookSettings, settings } from './views/settings.ts'
 import { closedSheet } from './views/sheet.ts'
@@ -185,21 +186,35 @@ export function createApp(deps: Deps) {
     ])
     return { accounts: withBankNames(accounts, names), tags, budgets, marks: changes?.marks }
   }
+  const latest = (transactions: Transaction[]) =>
+    latestTransactions(transactions, { today: dayOf(now()), count: RECENT })
   async function readRecent() {
     const [transactions, context] = await Promise.all([ledger.transactions(), readRowContext()])
-    return { transactions: latestTransactions(transactions, { today: dayOf(now()), count: RECENT }), ...context }
+    return { transactions: latest(transactions), ...context }
   }
-  async function renderOverview({ opening }: { opening: boolean }) {
-    const [recent, isDue, connected, driveState, driveReport] = await Promise.all([
-      readRecent(),
+  async function renderOverview(c: Context, { opening = false } = {}) {
+    const month = startedMonth(c.req.query('month'))
+    const [transactions, context, isDue, connected, driveState, driveReport] = await Promise.all([
+      ledger.transactions(),
+      readRowContext(),
       sync.isDue(),
       hasBanks(secrets),
       drive && driveStatus(deps),
       driveReports.last(),
     ])
+    const { accounts, budgets } = context
+    const inMonth = transactions.filter(({ day }) => day.startsWith(month))
     return overview({
-      accounts: recent.accounts,
-      recent,
+      month,
+      today: dayOf(now()),
+      budget: monthBudget(budgets, inMonth, month),
+      hasTransactions: inMonth.length > 0,
+      byDay: spentByDay(budgets, inMonth),
+      byTag: spentByTag(budgets, inMonth),
+      history: monthHistory(budgets, transactions, { month, count: HISTORY_MONTHS }),
+      accounts,
+      worth: netWorth(accounts),
+      recent: { transactions: latest(transactions), ...context },
       hasBanks: connected,
       hasDrive: Boolean(driveState?.connected),
       needsConfirmation: Boolean(driveState?.connected && driveState.expired && driveReport?.renewalTried),
@@ -321,7 +336,9 @@ export function createApp(deps: Deps) {
     if (exchange) c.executionCtx.waitUntil(exchange.checkSoon())
   }
 
-  app.get('/', async (c) => page(c, { title: 'Início', section: 'overview' }, () => renderOverview({ opening: true })))
+  app.get('/', async (c) =>
+    page(c, { title: 'Início', section: 'overview' }, () => renderOverview(c, { opening: true })),
+  )
   app.get('/settings', async (c) => page(c, { title: 'Ajustes', section: 'settings' }, () => renderSettings()))
   app.get('/transactions', async (c) => page(c, { title: 'Transações', section: 'transactions' }, renderTransactions))
   app.get('/transactions/list', async (c) => c.html(await transactionResults(await readTransactions(c))))
@@ -418,7 +435,7 @@ export function createApp(deps: Deps) {
       async (show) => {
         if (drive && (await shouldRenewAlone({ ...deps, drive }))) return show(driveRenewal())
         await sync.run()
-        await show(renderOverview({ opening: false }))
+        await show(renderOverview(c))
       },
       (work) => c.executionCtx.waitUntil(work),
     ),
@@ -426,7 +443,7 @@ export function createApp(deps: Deps) {
 
   // As telas que se atualizam sozinhas. Nas outras, só o badge muda.
   const liveScreens: Record<string, Render> = {
-    '/': () => renderOverview({ opening: false }),
+    '/': (c) => renderOverview(c),
     '/transactions': renderTransactions,
     '/budget': (c) => renderBudget(c.req.query('month')),
     '/tags': renderTags,

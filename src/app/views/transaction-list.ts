@@ -61,7 +61,7 @@ export function transactionList(data: TransactionListData) {
     ([
       day,
       items,
-    ]) => html`<section class="mt-4"><h3 class="px-4 pb-2 text-sm font-medium text-muted">${dayLabel(day)}</h3>
+    ]) => html`<section id="day-${day}" class="mt-4 scroll-mt-20"><h3 class="px-4 pb-2 text-sm font-medium text-muted">${dayLabel(day)}</h3>
 <ul class="panel py-0">${items.map((transaction) => transactionRow(transaction, data))}</ul></section>`,
   )}`
 }
