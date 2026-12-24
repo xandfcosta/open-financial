@@ -11,6 +11,12 @@ export const dayOf = (instant: string | number | Date) => brasilia.format(new Da
 export const isMonth = (value: unknown): value is string =>
   typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
 
+/** Quantos dias tem um AAAA-MM. */
+export function daysIn(month: string) {
+  const [year, number] = month.split('-').map(Number)
+  return new Date(Date.UTC(year, number, 0)).getUTCDate()
+}
+
 /** Soma meses a um AAAA-MM. */
 export function shiftMonth(month: string, delta: number) {
   const [year, number] = month.split('-').map(Number)

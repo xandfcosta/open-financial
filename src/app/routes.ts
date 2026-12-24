@@ -9,7 +9,6 @@ import {
   isShares,
   type MonthPlan,
   monthBudget,
-  planOf,
   type Shares,
   setPlan,
   setTagBudget,
@@ -32,7 +31,8 @@ import { createPending } from './pending.ts'
 import { type Fragment, streamFragments } from './stream.ts'
 import { createSync } from './sync.ts'
 import { bankProblem, bankSettings, bankSheet, keyProblem, keySheet, newBankSheet } from './views/banks.ts'
-import { budgetPage, planProblem, planSheet, tagBudgetSheet } from './views/budgets.ts'
+import { planPage, planProblem } from './views/budget-plan.ts'
+import { budgetPage, tagBudgetSheet } from './views/budgets.ts'
 import {
   driveCallback,
   driveSettings,
@@ -44,7 +44,7 @@ import {
 import { toast } from './views/feedback.ts'
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
 import { driveRenewal, overview, recentSection } from './views/overview.ts'
-import { connectionSettings, eraseProblem, eraseSheet, lookSettings, settings } from './views/settings.ts'
+import { connectionSettings, erasedSheet, eraseProblem, eraseSheet, lookSettings, settings } from './views/settings.ts'
 import { closedSheet } from './views/sheet.ts'
 import { liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
 import { newTagSheet, tagProblem, tagsPage } from './views/tags.ts'
@@ -61,7 +61,7 @@ const TICK_MS = 1000
 const LET_OVERVIEW_START_MS = 3000
 const RECENT = 8
 
-const SCREENS = ['/', '/transactions', '/budget', '/tags', '/settings']
+const SCREENS = ['/', '/transactions', '/budget', '/budget/plan', '/tags', '/settings']
 /** A tela do app em `address`, com os filtros dela. Ausente se for outro endereço: a volta do Google não leva a outro site. */
 function screenAt(address: string | undefined) {
   if (!address) return
@@ -222,11 +222,23 @@ export function createApp(deps: Deps) {
     return { month, filter, transactions, ...context }
   }
   const renderTransactions = async (c: Context) => transactionsPage(await readTransactions(c))
-  async function renderBudget(asked = '') {
+  /** O mês pedido, até o atual: o orçamento de um mês que não começou ainda não existe. */
+  function startedMonth(asked: string | undefined) {
     const currentMonth = thisMonth()
-    const month = isMonth(asked) && asked < currentMonth ? asked : currentMonth
+    return isMonth(asked) && asked < currentMonth ? asked : currentMonth
+  }
+  async function readBudget(month: string) {
     const [budgets, transactions] = await Promise.all([ledger.budgets(), monthTransactions(month)])
-    return budgetPage({ month, currentMonth, budget: monthBudget(budgets, transactions, month) })
+    return monthBudget(budgets, transactions, month)
+  }
+  async function renderBudget(asked: string | undefined) {
+    const month = startedMonth(asked)
+    return budgetPage({ month, today: dayOf(now()), budget: await readBudget(month) })
+  }
+  async function renderPlan(asked: string | undefined) {
+    const month = startedMonth(asked)
+    const { plan, income } = await readBudget(month)
+    return planPage({ month, currentMonth: thisMonth(), plan, income })
   }
   async function renderTags() {
     const month = thisMonth()
@@ -357,12 +369,9 @@ export function createApp(deps: Deps) {
   app.get('/budget', async (c) =>
     page(c, { title: 'Orçamento', section: 'budget' }, () => renderBudget(c.req.query('month'))),
   )
-  app.get('/budget/sheet', async (c) => {
-    const month = c.req.query('month')
-    const currentMonth = thisMonth()
-    if (!isMonth(month) || month > currentMonth) return c.text('Mês inválido.', 400)
-    return c.html(await planSheet({ month, plan: planOf(await ledger.budgets(), month), isPast: month < currentMonth }))
-  })
+  app.get('/budget/plan', async (c) =>
+    page(c, { title: 'Ajustar orçamento', section: 'budget' }, () => renderPlan(c.req.query('month'))),
+  )
   app.post('/budget', async (c) => {
     const fields = await readFields(c)
     const { commandId, month } = fields
@@ -371,7 +380,7 @@ export function createApp(deps: Deps) {
     if (!plan) return c.html(await planProblem('As fatias precisam somar 100%, e o valor fixo, ser maior que zero.'))
     await ledger.perform({ commandId }, ({ budgets }) => setPlan(budgets, { month, currentMonth: thisMonth(), plan }))
     sendSoon(c)
-    return c.html(html`${renderBudget(month)}${closedSheet()}${toast('Divisão salva.')}`)
+    return c.html(html`${renderPlan(month)}${toast('Divisão salva.')}`)
   })
 
   app.get('/tags', async (c) => page(c, { title: 'Tags', section: 'tags' }, renderTags))
@@ -561,7 +570,7 @@ export function createApp(deps: Deps) {
       return c.html(await eraseProblem('O app está sincronizando. Nada foi apagado: tente de novo quando terminar.'))
     const look = await preferences.look()
     return c.html(
-      html`${renderConnections()}${lookSettings(look)}${themeColors(look)}${closedSheet()}${toast('Tudo foi apagado deste aparelho.')}`,
+      html`${renderConnections()}${lookSettings(look)}${themeColors(look)}${erasedSheet()}${toast('Tudo foi apagado deste aparelho.')}`,
     )
   })
 

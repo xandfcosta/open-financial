@@ -54,6 +54,7 @@ errada; não contorne a regra com `biome-ignore`.
 - A divisão é de cada mês. Mudar um mês nunca altera outro que já começou.
 - Os limites somam sempre a base, ao centavo (`limitsOf`).
 - Metas e Liberdade Financeira guardam: o valor aparece em violeta, sem sinal, fora dos gastos.
+- O ajuste ainda não salvo mora no `sessionStorage` da aba, por mês. Só o que foi salvo vira evento.
 
 **Fora do mês** ([0017](adr/0017-dinheiro-que-so-muda-de-lugar-e-reconhecido-na-leitura.md))
 - Transferência entre contas do dono e pagamento de fatura saem das somas, e nunca da lista.

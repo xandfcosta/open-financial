@@ -14,6 +14,7 @@ import {
   setPlan,
   setTagBudget,
   setTransactionBudget,
+  stateOf,
   withBudget,
 } from './budgets.ts'
 import { ownerChanges } from './changes.ts'
@@ -196,4 +197,12 @@ test('a tag nova nasce num orçamento, e sem orçamento ela não é criada', () 
   assert.equal(budgetOfTag(budgets, 'custom:casa', '2026-12')?.id, 'fixed')
   assert.deepEqual(withBudget(created, { budgetId: '', month: '2026-12' }), [])
   assert.deepEqual(withBudget([], { budgetId: 'fixed', month: '2026-12' }), [])
+})
+
+test('o estado do orçamento: perto a partir de 80%, passou só acima do limite, e meta batida no valor exato', () => {
+  const state = (used: number, limit: number, isSaving = false) =>
+    stateOf({ id: 'fixed', name: 'Custos Fixos', isSaving, share: 0, count: 0, used, limit })
+  assert.deepEqual([state(0, 100), state(79, 100), state(80, 100)], ['fine', 'fine', 'near'])
+  assert.deepEqual([state(100, 100), state(101, 100), state(0, 0), state(1, 0)], ['near', 'over', 'fine', 'over'])
+  assert.deepEqual([state(99, 100, true), state(100, 100, true), state(0, 0, true)], ['saving', 'met', 'saving'])
 })

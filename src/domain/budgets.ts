@@ -150,7 +150,16 @@ export function limitsOf(base: number, shares: Shares): Record<BudgetId, number>
 }
 
 export const BUDGET_CURRENCY = 'BRL'
-export type BudgetLine = Budget & { share: number; limit: number; used: number }
+/** `count` é de quantas transações vem o que foi usado. */
+export type BudgetLine = Budget & { share: number; limit: number; used: number; count: number }
+/** `near` e `over` são de quem gasta; `saving` e `met`, de quem guarda. */
+export type BudgetState = 'fine' | 'near' | 'over' | 'saving' | 'met'
+const NEAR = 0.8
+export function stateOf({ isSaving, used, limit }: BudgetLine): BudgetState {
+  if (isSaving) return used > 0 && used >= limit ? 'met' : 'saving'
+  if (used > limit) return 'over'
+  return used > 0 && used >= limit * NEAR ? 'near' : 'fine'
+}
 export type Amount = { count: number; cents: number }
 export type MonthBudget = {
   plan: MonthPlan
@@ -172,7 +181,7 @@ export type MonthBudget = {
 /** O mês dividido, em centavos de real. `transactions` são todas as do mês. */
 export function monthBudget(budgets: Budgets, transactions: Transaction[], month: string): MonthBudget {
   const counted = transactions.filter(({ excluded }) => !excluded)
-  const used = new Map<BudgetId, number>()
+  const used = new Map<BudgetId, Amount>()
   const untagged = { count: 0, cents: 0 }
   const unassigned = { count: 0, cents: 0 }
   let income = 0
@@ -182,11 +191,12 @@ export function monthBudget(budgets: Budgets, transactions: Transaction[], month
     const budget = budgetOf(budgets, transaction)
     if (currency !== BUDGET_CURRENCY) foreign++
     else if (cents >= 0) income += cents
-    else if (budget) used.set(budget.id, (used.get(budget.id) ?? 0) - cents)
     else {
       const outside = transaction.tagId ? unassigned : untagged
-      outside.count++
-      outside.cents -= cents
+      const amount = budget ? (used.get(budget.id) ?? { count: 0, cents: 0 }) : outside
+      amount.count++
+      amount.cents -= cents
+      if (budget) used.set(budget.id, amount)
     }
   }
   const plan = planOf(budgets, month)
@@ -196,7 +206,8 @@ export function monthBudget(budgets: Budgets, transactions: Transaction[], month
     ...budget,
     share: plan.shares[budget.id],
     limit: limits[budget.id],
-    used: used.get(budget.id) ?? 0,
+    used: used.get(budget.id)?.cents ?? 0,
+    count: used.get(budget.id)?.count ?? 0,
   }))
   const total = (isSaving: boolean) =>
     lines.filter((line) => line.isSaving === isSaving).reduce((sum, line) => sum + line.used, 0)

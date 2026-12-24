@@ -23,6 +23,8 @@
   --color-good: light-dark(#12834f, #4cc38a);
   --color-bad: light-dark(#b8231f, #f0605a);
   --color-saved: light-dark(#6a5acd, #a396f0);
+  --color-good-soft: light-dark(#ecf5f1, #1e2e4b);
+  --color-bad-soft: light-dark(#faeeed, #292544);
   --color-budget-fixed: light-dark(#0f74e0, #3b8ef0);
   --color-budget-comfort: light-dark(#e0559f, #e268ae);
   --color-budget-fun: light-dark(#e0660a, #e0701f);
@@ -127,5 +129,45 @@
     animation-duration: 0.01ms;
     animation-iteration-count: 1;
     transition-duration: 0.01ms;
+  }
+}
+
+/* O trilho nativo muda de claro para escuro conforme a cor do orçamento. Este é igual em todos. */
+@layer components {
+  .slider {
+    --thumb: 1.125rem;
+    --track:
+      linear-gradient(currentColor, currentColor) 0 / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--share, 0))
+      100% no-repeat var(--color-line);
+    appearance: none;
+    width: 100%;
+    height: 2rem;
+    background: none;
+    cursor: pointer;
+  }
+  .slider::-webkit-slider-runnable-track {
+    height: 0.5rem;
+    border-radius: 99px;
+    background: var(--track);
+  }
+  .slider::-moz-range-track {
+    height: 0.5rem;
+    border-radius: 99px;
+    background: var(--track);
+  }
+  .slider::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--thumb);
+    height: var(--thumb);
+    margin-top: -0.3125rem;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .slider::-moz-range-thumb {
+    width: var(--thumb);
+    height: var(--thumb);
+    border: 0;
+    border-radius: 50%;
+    background: currentColor;
   }
 }
