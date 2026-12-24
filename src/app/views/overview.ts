@@ -1,12 +1,22 @@
 import { html } from 'hono/html'
+import type { MonthSummary, NetWorth, TagSpent } from '../../domain/month-summary.ts'
 import type { Account } from '../../domain/projection.ts'
-import { money } from '../format.ts'
+import { money, monthLabel } from '../format.ts'
+import type { Fragment } from '../stream.ts'
+import { type BudgetData, foreignNote, monthNav, monthResult, outsidePanels } from './budgets.ts'
 import { googleLink, waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
+import { budgetPanel, historyPanel, spendingCalendar, tagPanel } from './month-panels.ts'
 import { type TransactionListData, transactionList } from './transaction-list.ts'
 
-export type OverviewData = {
+export type OverviewData = BudgetData & {
   accounts: Account[]
+  worth: NetWorth[]
+  /** Falso no mês em que o banco não mostrou nenhuma transação. */
+  hasTransactions: boolean
+  byDay: Map<string, number>
+  byTag: TagSpent[]
+  history: MonthSummary[]
   recent: TransactionListData
   hasBanks: boolean
   hasDrive: boolean
@@ -22,7 +32,7 @@ ${needsConfirmation ? html`<p class="attention w-full text-sm">O Google pediu qu
 ${hasBanks ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`}
 ${
   hasBanks || hasDrive
-    ? html`<div data-indicator:_syncing ${syncOnOpen ? html`data-init="@post('/sync')"` : ''}><button id="sync" class="button-quiet" data-on:click="@post('/sync')" data-indicator:_syncing ${waiting('_syncing', 'Sincronizar', 'Sincronizando…')}>Sincronizar</button></div>`
+    ? html`<div data-indicator:_syncing ${syncOnOpen ? html`data-init="@post('/sync' + location.search)"` : ''}><button id="sync" class="button-quiet" data-on:click="@post('/sync' + location.search)" data-indicator:_syncing ${waiting('_syncing', 'Sincronizar', 'Sincronizando…')}>Sincronizar</button></div>`
     : ''
 }</section>`
 }
@@ -31,23 +41,34 @@ ${
 export const driveRenewal = () =>
   html`<section id="sync-actions" aria-label="Sincronização" class="mt-4" data-init="location.replace('/drive/connect?silent=1&amp;from=/')"><button class="button-quiet" disabled>Sincronizar</button></section>`
 
-function totals(accounts: Account[]) {
-  const byCurrency = new Map<string, number>()
-  for (const { currency, balance } of accounts)
-    if (balance) byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + balance.cents)
-  return [...byCurrency]
-}
-
 const accountRow = (
   account: Account,
 ) => html`<li class="border-b border-line last:border-0"><a class="flex items-baseline justify-between gap-4 py-3 hover:underline" href="/transactions?account=${encodeURIComponent(account.accountId)}">
 <span class="min-w-0"><span class="block truncate">${account.name}</span><span class="block truncate text-sm text-muted">${account.institution}</span></span>
 <span class="shrink-0 tabular-nums">${account.balance ? money(account.balance.cents, account.currency) : '—'}</span></a></li>`
 
-const accountGroup = (title: string, accounts: Account[]) =>
+/** `name` é a classe que diz qual total é este. */
+const signedTotal = (cents: number, currency: string, name: string) =>
+  html`<p class="${name} font-semibold tabular-nums ${cents < 0 ? 'text-bad' : 'text-good'}">${money(cents, currency)}</p>`
+
+const accountGroup = (title: string, accounts: Account[], totals: Fragment[]) =>
   accounts.length
-    ? html`<section class="panel"><h2>${title}</h2><ul class="mt-1">${accounts.map(accountRow)}</ul></section>`
+    ? html`<section><div class="flex items-baseline justify-between gap-4 border-b border-line pb-2"><h3 class="font-medium">${title}</h3><div class="text-right">${totals}</div></div><ul>${accounts.map(accountRow)}</ul></section>`
     : ''
+
+/** O que há agora, seja qual for o mês na tela. */
+function worthPanel(unsorted: Account[], worth: NetWorth[]) {
+  const accounts = [...unsorted].sort(
+    (a, b) => a.institution.localeCompare(b.institution) || a.name.localeCompare(b.name),
+  )
+  const ofKind = (kind: Account['kind']) => accounts.filter((account) => account.kind === kind)
+  const totalsOf = (kind: Account['kind']) =>
+    worth
+      .filter(({ currency }) => ofKind(kind).some((account) => account.currency === currency))
+      .map((sum) => signedTotal(sum[kind], sum.currency, kind === 'bank' ? 'total' : 'debt'))
+  return html`<section id="net-worth" class="panel mt-4"><div class="flex items-start justify-between gap-4"><div><h2>Patrimônio</h2><p class="text-sm text-muted">Contas menos cartões, agora. Ainda sem os investimentos.</p></div><div class="shrink-0 text-right text-lg">${worth.map(({ total, currency }) => signedTotal(total, currency, 'worth'))}</div></div>
+<div class="mt-4 grid grid-cols-1 items-start gap-x-8 gap-y-6 md:grid-cols-2">${accountGroup('Contas', ofKind('bank'), totalsOf('bank'))}${accountGroup('Cartões', ofKind('credit'), totalsOf('credit'))}</div></section>`
+}
 
 export const recentSection = (recent: TransactionListData) =>
   recent.transactions.length
@@ -55,27 +76,36 @@ export const recentSection = (recent: TransactionListData) =>
 ${transactionList(recent)}</section>`
     : html`<section id="recent" hidden></section>`
 
-export function overview(data: OverviewData) {
-  const accounts = [...data.accounts].sort(
-    (a, b) => a.institution.localeCompare(b.institution) || a.name.localeCompare(b.name),
-  )
-  const bank = accounts.filter((account) => account.kind === 'bank')
-  const cards = accounts.filter((account) => account.kind === 'credit')
-  return html`<main id="overview" class="${mainClass}">
-<h1>Início</h1>
-<section class="panel mt-4"><h2 class="text-base font-medium text-muted">Saldo em contas</h2>
-${
-  bank.length
-    ? totals(bank).map(
-        ([currency, cents]) =>
-          html`<p class="total mt-1 text-4xl font-semibold tracking-tight tabular-nums [font-stretch:120%] ${cents < 0 ? 'text-bad' : 'text-good'}">${money(cents, currency)}</p>`,
-      )
-    : html`<p class="mt-2 text-lg">Sincronize para ver suas contas aqui.</p>`
-}
-</section>
+function monthSections(data: OverviewData) {
+  const { month, today, budget, recent, byDay, byTag } = data
+  return html`${monthResult(data)}
 ${syncActions(data)}
-<div class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">${accountGroup('Contas', bank)}
-${accountGroup('Cartões', cards)}</div>
-${recentSection(data.recent)}
+${outsidePanels(budget, month)}
+<div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">${spendingCalendar({ month, today, spent: byDay })}${tagPanel({ month, tags: recent.tags, spent: byTag })}</div>
+${budgetPanel(month, budget.lines)}
+${foreignNote(budget.foreign)}`
+}
+
+/** No lugar das somas, que seriam todas zero. */
+function emptyMonth(data: OverviewData) {
+  const { month, accounts, hasBanks } = data
+  const next = hasBanks
+    ? 'Sincronize para buscar o que há de novo, ou veja outro mês pelas setas.'
+    : 'Conecte ao Pluggy para trazer suas contas e transações.'
+  const title = accounts.length
+    ? `Nenhuma transação em ${monthLabel(month).toLowerCase()}`
+    : 'Suas contas aparecem aqui'
+  return html`<section id="empty-month" class="panel mt-4"><h2>${title}</h2><p class="mt-1 text-muted">${next}</p></section>
+${syncActions(data)}`
+}
+
+export function overview(data: OverviewData) {
+  const { month, today, accounts, worth, history, recent, hasTransactions } = data
+  return html`<main id="overview" class="${mainClass}">
+<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Início</h1>${accounts.length ? monthNav('/', month, today.slice(0, 7)) : ''}</div>
+${hasTransactions ? monthSections(data) : emptyMonth(data)}
+${historyPanel(history)}
+${accounts.length ? worthPanel(accounts, worth) : ''}
+${recentSection(recent)}
 </main>`
 }

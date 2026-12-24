@@ -50,7 +50,7 @@ function resultLabel(left: number, month: string, today: string) {
 }
 
 /** O resultado do mês em destaque, e de onde ele vem. */
-function totals({ month, today, budget }: BudgetData) {
+export function monthResult({ month, today, budget }: BudgetData) {
   const { income, spent, saved, left } = budget
   const total = (id: string, label: string, value: number, look: string) =>
     html`<div><dt class="text-sm text-muted">${label}</dt><dd id="${id}" class="text-[0.9375rem] font-semibold break-words tabular-nums md:text-xl ${look}">${reais(value)}</dd></div>`
@@ -122,11 +122,22 @@ function track({ id, used, limit }: BudgetLine, state: BudgetState) {
   return html`<svg viewBox="0 0 100 4" preserveAspectRatio="none" class="h-2 w-full overflow-hidden rounded-full bg-line" aria-hidden="true">${state === 'over' ? html`<rect width="100" height="4" class="fill-bad"/>` : ''}<rect width="${state === 'met' ? 100 : inside}" height="4" class="${LOOKS[id].bar}"/></svg>`
 }
 
+const usageText = ({ used, limit }: BudgetLine) => (limit ? Math.round((used / limit) * 100) : 0) + '%'
+
+/** O orçamento em poucas linhas, para o Início. */
+export function budgetSummary(line: BudgetLine) {
+  const { id, name, share, limit, used } = line
+  const state = stateOf(line)
+  return html`<li id="budget-${id}" data-state="${state}" class="budget space-y-1.5"><p class="flex items-center gap-2">${budgetSquare(line)}<span class="min-w-0 flex-1 truncate">${name} <span class="text-sm text-muted">${percent(share)}</span></span><span class="tabular-nums">${usageText(line)}</span></p>
+${track(line, state)}
+<p class="flex flex-wrap justify-between gap-x-4 text-sm text-muted tabular-nums"><span>${reais(used)} de ${reais(limit)}</span>${distance(state, limit - used)}</p></li>`
+}
+
 function budgetCard(line: BudgetLine, index: number) {
   const { id, name, isSaving, share, limit, used, count } = line
   const state = stateOf(line)
   const { card, box, pill } = STATES[state]
-  const usage = limit ? Math.round((used / limit) * 100) + '%' : '0%'
+  const usage = usageText(line)
   const amount = (label: string, value: number, look = '') =>
     html`<div class="min-w-0 rounded-lg px-3 py-2 ${box}"><dt class="text-sm text-muted">${label}</dt><dd class="font-semibold break-words tabular-nums ${look}">${reais(value)}</dd></div>`
   return html`<li id="budget-${id}" data-state="${state}" class="budget panel space-y-3 ${card}">
@@ -142,7 +153,7 @@ const outsidePanel = (id: string, title: string, { count, cents }: Amount, actio
   html`<section id="${id}" class="panel mt-4 flex items-center justify-between gap-4 py-3"><p><strong class="font-semibold">${title}</strong><span class="block text-sm text-muted tabular-nums">${purchases(count)}, ${reais(cents)} fora dos orçamentos</span></p>
 ${action}</section>`
 
-function outsidePanels({ untagged, unassigned }: MonthBudget, month: string) {
+export function outsidePanels({ untagged, unassigned }: MonthBudget, month: string) {
   const giveTags = html`<button type="button" class="button shrink-0" data-on:click="@get('/transactions/sheet?triage=${month}')">Dar tags</button>`
   const chooseBudget = html`<a class="button-quiet shrink-0" href="/tags">Escolher</a>`
   return html`${untagged.count ? outsidePanel('budget-untagged', 'Sem tag', untagged, giveTags) : ''}${unassigned.count ? outsidePanel('budget-unassigned', 'Tag sem orçamento', unassigned, chooseBudget) : ''}`
@@ -158,13 +169,18 @@ function baseText({ month, today, budget }: BudgetData) {
   return `Nada entrou ${today.startsWith(month) ? 'neste mês ainda' : 'neste mês'}, então os limites estão em zero. Em "Ajustar" dá para usar um valor fixo.`
 }
 
+export const foreignNote = (count: number) =>
+  count
+    ? html`<p class="mt-4 px-4 text-sm text-muted">${count === 1 ? '1 transação em outra moeda fica' : `${count} transações em outra moeda ficam`} fora desta conta.</p>`
+    : ''
+
 export function budgetPage(data: BudgetData) {
   const { month, today, budget } = data
   const { lines, foreign } = budget
   const elapsed = today.startsWith(month) ? Number(today.slice(8)) / daysIn(month) : undefined
   return html`<main id="budget" class="${mainClass}">
 <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Orçamento</h1>${monthNav('/budget', month, today.slice(0, 7))}</div>
-${totals(data)}
+${monthResult(data)}
 ${outsidePanels(budget, month)}
 <section class="panel mt-4"><div class="flex items-center justify-between gap-4"><h2>Uso dos orçamentos</h2><a id="adjust-budget" class="button-quiet" href="/budget/plan?month=${month}">Ajustar</a></div>
 <p id="budget-base" class="mt-1 text-sm text-muted tabular-nums">${baseText(data)}</p>
@@ -172,7 +188,7 @@ ${CHART_SIZES.map((size) => chart(lines, elapsed, size))}
 <p class="mt-2 text-sm text-muted">Largura: a fatia de cada orçamento. Altura: quanto já foi usado. ${elapsed === undefined ? '' : 'Linha pontilhada: quanto do mês já passou. '}No topo, vermelho é o que passou do limite, e verde é meta batida.</p></section>
 <h2 class="mt-6">Orçamentos</h2>
 <ul class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${lines.map(budgetCard)}</ul>
-${foreign ? html`<p class="mt-4 px-4 text-sm text-muted">${foreign === 1 ? '1 transação em outra moeda fica' : `${foreign} transações em outra moeda ficam`} fora desta conta.</p>` : ''}
+${foreignNote(foreign)}
 </main>`
 }
 

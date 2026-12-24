@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { countdownLabel, durationLabel } from './format.ts'
+import { countdownLabel, durationLabel, scaleMarks } from './format.ts'
 
 test('a duração usa a maior unidade que cabe', () => {
   const minute = 60_000
@@ -17,4 +17,14 @@ test('a contagem mostra minutos e segundos, e só zera no fim', () => {
     '00:00',
     '00:00',
   ])
+})
+
+test('a escala do gráfico usa passos redondos e cabe o maior valor', () => {
+  assert.deepEqual(scaleMarks(1_320_000), [0, 500_000, 1_000_000, 1_500_000])
+  assert.deepEqual(scaleMarks(520_000), [0, 200_000, 400_000, 600_000])
+  assert.deepEqual(scaleMarks(800_000), [0, 200_000, 400_000, 600_000, 800_000])
+  for (const largest of [0, 1, 99, 101, 12_345, 999_999, 1_000_001, 87_654_321]) {
+    const marks = scaleMarks(largest)
+    assert.ok((marks.at(-1) ?? 0) >= largest && marks.length >= 2 && marks.length <= 5, String(largest))
+  }
 })
