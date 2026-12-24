@@ -23,6 +23,8 @@ export type Fact =
   | { type: 'BalanceRecorded'; accountId: string; day: string; cents: number }
   | ({ type: 'TransactionImported' } & TransactionDetails)
   | { type: 'TransactionRemoved'; transactionId: string; accountId: string }
+  /** O nome que o dono deu a uma conexão. Nulo volta ao que veio do banco. */
+  | { type: 'BankNamed'; connectionId: string; name: string | null }
   | { type: 'TagCreated'; tagId: string; name: string }
   /** `tagId` nulo tira a tag. */
   | { type: 'TagSet'; transactionId: string; accountId: string; tagId: string | null }

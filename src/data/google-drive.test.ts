@@ -26,6 +26,11 @@ test('a renovação pede silêncio e indica a conta', () => {
   assert.equal(query.get('login_hint'), 'pessoa@example.com')
 })
 
+test('trocar de conta pede a escolha dela', () => {
+  const query = new URL(drive.loginUrl({ state: 's', silent: false, choose: true })).searchParams
+  assert.equal(query.get('prompt'), 'select_account')
+})
+
 test('só uma resposta completa e com a permissão marcada libera o acesso', () => {
   const complete = { access_token: 't', expires_in: '3599', scope: 'email ' + scope }
   assert.deepEqual(answer(complete), { state: 's', token: 't', lifetimeMs: 3_599_000 })
@@ -134,4 +139,11 @@ test('a lista de arquivos percorre todas as páginas', async () => {
     { id: '1', name: 'a' },
     { id: '2', name: 'b' },
   ])
+})
+
+test('o endereço da pasta é o da que o app criou', async () => {
+  fakeDrive()
+  assert.equal(await drive.folderUrl('t'), undefined)
+  await drive.openFolder('t', 'phone')
+  assert.equal(await drive.folderUrl('t'), 'https://drive.google.com/drive/folders/1')
 })

@@ -69,6 +69,7 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
     pending: (value) => typeof value === 'boolean',
   },
   TransactionRemoved: { transactionId: isText, accountId: isText },
+  BankNamed: { connectionId: isText, name: (value) => value === null || isText(value) },
   TagCreated: { tagId: isText, name: isText },
   TagColorSet: { tagId: isText, color: isText },
   MonthCountSet: { transactionId: isText, accountId: isText, counts: (value) => typeof value === 'boolean' },

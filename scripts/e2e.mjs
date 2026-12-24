@@ -32,6 +32,22 @@ const bank = {
   /** Quantas vezes o app leu o banco. */
   reads: 0,
   authCalls: 0,
+  items: {
+    'item-inventado': { connector: { name: 'Banco Inventado' }, consentExpiresAt: null },
+    'item-do-banco-novo': { connector: { id: 200, name: 'MeuPluggy' }, consentExpiresAt: '2027-12-02T15:00:00.000Z' },
+  },
+  newAccounts: [
+    {
+      id: 'newchecking',
+      type: 'BANK',
+      name: 'Conta Nova',
+      balance: 0,
+      currencyCode: 'BRL',
+      updatedAt: daysAgo(0),
+      bankData: { transferNumber: '260/0001/12345-6' },
+    },
+    { id: 'newcard', type: 'CREDIT', name: 'Cartão Novo', balance: 0, currencyCode: 'BRL', updatedAt: daysAgo(0) },
+  ],
   accounts: [
     {
       id: 'checking',
@@ -67,12 +83,22 @@ const pluggy = createServer(async (req, res) => {
   if (bank.down) return send(500, {})
   if (url.pathname === '/auth') {
     bank.authCalls++
+    let body = ''
+    for await (const chunk of req.setEncoding('utf8')) body += chunk
+    if (JSON.parse(body).clientSecret !== 'segredo-inventado')
+      return send(401, { codeDescription: 'CLIENT_KEYS_UNAUTHORIZED' })
     return send(200, { apiKey: 'chave-inventada' })
   }
-  if (url.pathname.startsWith('/items/'))
-    return send(200, { status: 'UPDATED', lastUpdatedAt: daysAgo(0), connector: { name: 'Banco Inventado' } })
-  if (url.pathname === '/accounts') bank.reads++
-  if (url.pathname === '/accounts') return send(200, { results: bank.accounts })
+  if (url.pathname.startsWith('/items/')) {
+    const item = bank.items[url.pathname.slice('/items/'.length)]
+    if (!item) return send(404, { codeDescription: 'ITEM_NOT_FOUND' })
+    return send(200, { status: 'UPDATED', lastUpdatedAt: daysAgo(0), ...item })
+  }
+  if (url.pathname === '/accounts') {
+    bank.reads++
+    const isNew = url.searchParams.get('itemId') === 'item-do-banco-novo'
+    return send(200, { results: isNew ? bank.newAccounts : bank.accounts })
+  }
   if (bank.delay) await new Promise((resolve) => setTimeout(resolve, bank.delay))
   // Uma transação por página, para o cursor ser usado de verdade.
   const all = bank.transactions.filter((t) => t.accountId === url.searchParams.get('accountId'))
@@ -82,6 +108,7 @@ const pluggy = createServer(async (req, res) => {
 await new Promise((resolve) => pluggy.listen(4198, '127.0.0.1', resolve))
 const google = {
   answer: {},
+  user: { displayName: 'Pessoa Exemplo', emailAddress: 'pessoa@example.com' },
   logins: 0,
   lastLogin: undefined,
   unreachable: false,
@@ -126,7 +153,7 @@ const googleServer = createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send({})
   let body = ''
   for await (const chunk of req.setEncoding('utf8')) body += chunk
-  if (url.pathname === '/drive/v3/about') return send({ user: { emailAddress: 'pessoa@example.com' } })
+  if (url.pathname === '/drive/v3/about') return send({ user: google.user })
   google.requests++
   if (google.down) return send({}, 500)
   if (url.pathname === '/drive/v3/changes/startPageToken') return send({ startPageToken: driveMarker() })
@@ -576,12 +603,12 @@ try {
     await visible('#drive-message', 'confirme a conta')
     google.answer = {}
     await page.click('#drive-retry .button')
-    await visible('#disconnect-drive', 'Desconectar')
+    await visible('#drive-settings', 'Conectado')
     expect((await page.locator('#renew-drive').count()) === 0, 'o acesso novo já nasceu vencido')
   })
   await check('o histórico vai ao Drive uma vez só, sem segredos', async () => {
     await exchange()
-    await visible('#drive-settings', 'Última troca em')
+    await visible('#drive-last', 'às')
     await exchange()
     expect(google.files.length === 1, google.files.length + ' arquivos')
     const [sent] = google.files
@@ -614,7 +641,7 @@ try {
     const [first, second] = google.files.map((sent) => sent.content)
     expect(second.after === first.through && second.events.length === 1, 'enviou mais do que a novidade')
     await page.goto(BASE + '/settings')
-    await visible('#drive-settings', 'Última troca em')
+    await visible('#drive-last', 'às')
     expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
   })
   await check('sair do Início no meio não interrompe, e voltar espera o resultado', async () => {
@@ -861,8 +888,12 @@ try {
       })
     await page.goto(BASE + '/settings')
     expect(!(await page.isVisible('#confirm-erase')), 'apagaria com um toque só')
-    await page.click('#erase summary')
-    if (screenshots) await page.screenshot({ path: join(screenshots, 'erase.png'), fullPage: true })
+    await page.click('#erase')
+    await visible('#confirm-erase', 'Apagar tudo')
+    if (screenshots) {
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: join(screenshots, 'erase.png') })
+    }
     // Faz o papel de uma sincronização em andamento em outra aba.
     await page.evaluate(
       () =>
@@ -875,12 +906,11 @@ try {
     )
     const before = await stored()
     await page.click('#confirm-erase')
-    await visible('#erase-message', 'Nada foi apagado')
+    await visible('#erase-problem', 'Nada foi apagado')
     expect((await stored()) === before, 'apagou durante a sincronização')
     await page.evaluate(() => window.finishSync())
-    if (!(await page.isVisible('#confirm-erase'))) await page.click('#erase summary')
     await page.click('#confirm-erase')
-    await visible('#erase-message', 'Tudo foi apagado')
+    await visible('#toast', 'Tudo foi apagado')
     expect((await stored()) === 0, 'sobraram dados')
     await visible('#connect-drive', 'Conectar')
     await page.goto(BASE + '/')
@@ -1093,6 +1123,7 @@ try {
   )
   await check('a tela que se atualiza não apaga nem tira o foco do que está sendo digitado', async () => {
     await page.goto(BASE + '/settings')
+    await page.click('#change-key, #connect-pluggy')
     await page.click('[name=clientId]')
     await page.keyboard.type('Pres')
     const shownBefore = await page.textContent('#sync-badge')
@@ -1152,6 +1183,7 @@ try {
     expect(google.logins === 0, 'saiu da tela para renovar o acesso')
     await makeDue()
     await page.goto(BASE + '/settings')
+    await page.click('#change-key, #connect-pluggy')
     await page.fill('[name=clientId]', 'digitando')
     await visible('#sync-badge', 'Sincronizado agora')
     expect((await page.inputValue('[name=clientId]')) === 'digitando', 'perdeu o que o dono digitava')
@@ -1199,6 +1231,37 @@ try {
     await page.goto(BASE + '/drive/connect')
     await visible('#drive-message', 'não corresponde')
   })
+  await check('trocar de conta leva o histórico inteiro ao outro Drive e não mexe no anterior', async () => {
+    google.answer = {}
+    const own = { user: google.user, files: google.files, others: google.others }
+    const sentBefore = own.files.length
+    const sentIds = () =>
+      JSON.stringify(google.files.flatMap(({ content }) => content.events.map(({ id }) => id)).sort())
+    const switchTo = async (account) => {
+      Object.assign(google, account)
+      await page.goto(BASE + '/settings')
+      await page.click('#switch-drive')
+      await page.click('#confirm-switch-drive')
+      await visible('#drive-settings', account.user.emailAddress)
+      expect(google.lastLogin.get('prompt') === 'select_account', 'o Google não perguntaria a conta')
+      await exchange()
+    }
+    // Vencido ou não, trocar parte de um acesso que vale.
+    await page.goto(BASE + '/drive/connect')
+    await visible('#drive-settings', 'Pessoa Exemplo')
+    const history = await eventIds()
+    await switchTo({ user: { emailAddress: 'outra@example.com' }, files: [], others: [] })
+    expect(sentIds() === (await eventIds()) && (await eventIds()) === history, 'faltou ou sobrou evento na conta nova')
+    expect(own.files.length === sentBefore, 'mexeu no Drive anterior')
+    await visible('#drive-to-send', 'Nada')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'drive-switched.png') })
+    await switchTo(own)
+    expect((await eventIds()) === history && google.files.length === sentBefore, 'a volta mudou o histórico')
+    expect(
+      await page.evaluate(async () => (await fetch('/drive/folder', { redirect: 'manual' })).type === 'opaqueredirect'),
+      'a pasta não abre',
+    )
+  })
   await check('segredos do Drive ficam cifrados, e desconectar os apaga', async () => {
     const read = () =>
       page.evaluate(async () => {
@@ -1217,12 +1280,15 @@ try {
     expect(before.keys.length === 2, before.keys.join())
     expect(!/token-inventado|pessoa@example/.test(before.text), 'há segredo do Drive legível')
     await page.goto(BASE + '/settings')
+    await page.click('#leave-drive')
     await page.click('#disconnect-drive')
+    await visible('#toast', 'Drive desconectado')
     await visible('#connect-drive', 'Conectar')
     expect((await read()).keys.length === 0, 'sobrou segredo do Drive')
   })
   await check('desconectar apaga o acesso e mantém os dados', async () => {
     await page.goto(BASE + '/settings')
+    await page.click('#change-key')
     await page.click('#disconnect')
     await visible('#toast', 'Desconectado')
     await page.goto(BASE + '/')
@@ -1231,13 +1297,27 @@ try {
   })
   await check('credencial digitada fica cifrada, e a chave não se exporta', async () => {
     await page.goto(BASE + '/settings')
+    await page.click('#connect-pluggy')
+    await page.locator('#key-form').waitFor()
+    expect(await page.isDisabled('#key-form .button'), 'guardaria campos vazios')
     await page.fill('[name=clientId]', 'id-inventado')
+    await page.fill('[name=clientSecret]', 'segredo-errado')
+    await page.click('#key-form .button')
+    await visible('#key-problem', 'recusou a chave')
+    expect((await page.inputValue('[name=clientSecret]')) === 'segredo-errado', 'perdeu o que foi digitado')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'key-refused.png') })
     await page.fill('[name=clientSecret]', 'segredo-inventado')
-    await page.fill('[name=itemIds]', 'item-inventado')
-    await page.click('#credential-form .button')
-    await visible('#toast', 'Guardado')
-    expect((await page.inputValue('[name=clientSecret]')) === '', 'o segredo continuou na tela')
-    expect(await page.isDisabled('#credential-form .button'), 'guardaria campos vazios')
+    await page.click('#key-form .button')
+    // Sem nenhum banco, a folha já segue para adicionar o primeiro.
+    await page.locator('#bank-form').waitFor()
+    expect((await page.locator('[name=clientSecret]').count()) === 0, 'o segredo continuou na tela')
+    await page.fill('#bank-form [name=itemId]', 'item-errado')
+    await page.click('#bank-form .button')
+    await visible('#bank-problem', 'não encontrou esse Item ID')
+    await page.fill('#bank-form [name=itemId]', 'item-inventado')
+    await page.click('#bank-form .button')
+    await visible('#toast', 'Banco Inventado adicionado')
+    await visible('.bank', '1 conta, 1 cartão')
     await sync()
     const readable = await page.evaluate(async () => {
       const db = await new Promise((resolve) => {
@@ -1265,6 +1345,94 @@ try {
     })
     expect(!readable, 'há segredo legível no banco local')
     await page.goto(BASE + '/settings')
+  })
+  await check('trocar a chave por uma recusada não muda o acesso, e por uma boa mantém os bancos', async () => {
+    await page.goto(BASE + '/settings')
+    const change = async (secret) => {
+      await page.fill('[name=clientId]', 'id-inventado')
+      await page.fill('[name=clientSecret]', secret)
+      await page.click('#key-form .button')
+    }
+    await page.click('#change-key')
+    await change('segredo-errado')
+    await visible('#key-problem', 'recusou a chave')
+    await sync()
+    expect((await page.locator('#sync-badge .problem').count()) === 0, 'o acesso anterior parou de funcionar')
+    await page.goto(BASE + '/settings')
+    await page.click('#change-key')
+    await change('segredo-inventado')
+    await visible('#toast', 'Chave do Pluggy trocada')
+    await visible('.bank', 'Banco Inventado')
+  })
+  await check('um banco novo é lido na hora, e removê-lo mantém as transações', async () => {
+    bank.transactions.push(transaction('n1', 'newcard', 0, 64, 'DEBIT', 'Livraria'))
+    const add = async () => {
+      await page.click('#add-bank')
+      await page.fill('#bank-form [name=itemId]', ' item-do-banco-novo ')
+      await page.click('#bank-form .button')
+    }
+    await page.goto(BASE + '/settings')
+    await add()
+    await visible('#toast', 'Nubank adicionado')
+    // A linha muda sozinha quando a primeira leitura termina.
+    await visible('.bank:has-text("Nubank")', 'Lido em')
+    await add()
+    await visible('#bank-problem', 'já está no app')
+    await page.click('#sheet [aria-label=Fechar]')
+    await page.locator('.bank', { hasText: 'Nubank' }).click()
+    await visible('#bank-authorization', 'até 2 de dezembro de 2027')
+    await visible('#bank-read', 'às')
+    await visible('#bank-item', '…novo')
+    if (screenshots) {
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: join(screenshots, 'bank.png') })
+    }
+    expect(await page.isDisabled('#bank-name .button-quiet'), 'guardaria um nome que não mudou')
+    await page.fill('[name=bankName]', 'Conta da casa')
+    await page.click('#bank-name .button-quiet')
+    await visible('#toast', 'Nome do banco guardado')
+    await visible('.bank', 'Conta da casa')
+    await page.goto(BASE + '/')
+    await visible('#overview', 'Conta da casa')
+    // Ler o banco de novo não desfaz a escolha.
+    await sync()
+    await visible('#overview', 'Conta da casa')
+    expect(!(await page.textContent('#overview')).includes('MeuPluggy'), 'mostrou o nome do Meu Pluggy')
+    await page.goto(BASE + '/settings')
+    await page.locator('.bank', { hasText: 'Conta da casa' }).click()
+    await page.fill('[name=bankName]', '')
+    await page.click('#bank-name .button-quiet')
+    await visible('.bank', 'Nubank')
+    await page.locator('.bank', { hasText: 'Nubank' }).click()
+    await visible('#bank-read', 'às')
+    await page.click('#remove-bank')
+    await visible('#toast', 'Banco removido')
+    expect((await page.locator('.bank').count()) === 1, 'o banco continua na lista')
+    const { reads } = bank
+    await sync()
+    expect(bank.reads === reads + 1, 'leu o banco removido')
+    await visible('.transaction', 'Livraria')
+  })
+  await check('a aparência escolhida vale na hora, em todas as telas, e só muda aqui', async () => {
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    const barColor = () => page.evaluate(() => document.querySelector('#theme-light').content)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.goto(BASE + '/settings')
+    const before = (await events()).length
+    const light = await background()
+    await page.click('#look >> text=Escura')
+    await page.waitForFunction((was) => getComputedStyle(document.body).backgroundColor !== was, light)
+    const dark = await background()
+    await page.waitForFunction(() => document.querySelector('#theme-light').content === '#11162f')
+    await page.goto(BASE + '/')
+    expect((await background()) === dark && (await barColor()) === '#11162f', 'a outra tela não seguiu')
+    await page.goto(BASE + '/settings')
+    await page.click('#look >> text=Igual ao sistema')
+    await page.waitForFunction((was) => getComputedStyle(document.body).backgroundColor === was, light)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    expect((await background()) === dark, 'parou de seguir o sistema')
+    await page.emulateMedia({ colorScheme: null })
+    expect((await events()).length === before, 'a aparência virou evento')
   })
   await check('exportar baixa o histórico, sem segredos', async () => {
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')])
@@ -1323,6 +1491,7 @@ try {
         ['desktop', 1280, 860, '/'],
         ['mobile-settings', 390, 844, '/settings'],
         ['mobile-tags', 390, 844, '/tags'],
+        ['desktop-settings', 1280, 860, '/settings'],
         ['desktop-transactions', 1280, 860, '/transactions'],
       ]) {
         await page.setViewportSize({ width, height })

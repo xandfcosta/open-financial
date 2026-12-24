@@ -48,6 +48,8 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
   async function describe(change: OwnerChange): Promise<Change> {
     const { id, clock } = change
     if (change.type === 'TagCreated') return { id, clock, title: change.name, what: 'Tag nova' }
+    if (change.type === 'BankNamed')
+      return { id, clock, title: change.name ?? 'Nome automático', what: 'Nome do banco' }
     const { transactionId } = change
     const [transaction, tags] = await Promise.all([ledger.transaction(transactionId), ledger.tags()])
     const describeChoice = () => {

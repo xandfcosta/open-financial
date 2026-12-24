@@ -1,4 +1,13 @@
-import type { Bank, BankCredential, Drive, DriveReports, Ledger, Secrets, SyncReports } from '../domain/ports.ts'
+import type {
+  Bank,
+  BankCredential,
+  Drive,
+  DriveReports,
+  Ledger,
+  Preferences,
+  Secrets,
+  SyncReports,
+} from '../domain/ports.ts'
 
 /** De qual build o app saiu. O id muda a cada build, mesmo no mesmo commit. */
 export type AppVersion = { id: string; builtAt: number; commit: string }
@@ -11,6 +20,7 @@ export type Deps = {
   driveReports: DriveReports
   secrets: Secrets
   reports: SyncReports
+  preferences: Preferences
   now: () => number
   /** Falso quando o aparelho sabe que está sem rede. Verdadeiro não garante internet. */
   isOnline: () => boolean

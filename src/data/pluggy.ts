@@ -1,16 +1,19 @@
 import { dayOf } from '../domain/day.ts'
 import type { TransactionDetails } from '../domain/events.ts'
-import type { Bank, BankCredential, Secrets } from '../domain/ports.ts'
+import type { Bank, BankCredential, BankKey, Secrets } from '../domain/ports.ts'
 import type { AccountSnapshot } from '../domain/reconcile.ts'
+import { bankOf } from './bank-codes.ts'
 
 // A API key vale duas horas; dez minutos de folga evitam que ela vença no meio.
 const API_KEY_MS = 110 * 60_000
 
 export class PluggyError extends Error {
   status: number
+  code?: string
   constructor(status: number, step: string, code?: string) {
     super(`o Pluggy respondeu ${status} em ${step}${code ? ` (${code})` : ''}`)
     this.status = status
+    this.code = code
   }
 }
 
@@ -22,6 +25,7 @@ export type PluggyAccount = {
   balance: number
   currencyCode: string
   updatedAt: string
+  bankData?: { transferNumber?: string | null } | null
 }
 export type PluggyTransaction = {
   id: string
@@ -34,7 +38,15 @@ export type PluggyTransaction = {
   type?: 'DEBIT' | 'CREDIT'
   status?: 'POSTED' | 'PENDING'
 }
-type PluggyItem = { status: string; lastUpdatedAt?: string | null; connector?: { name?: string } }
+type PluggyItem = {
+  status: string
+  lastUpdatedAt?: string | null
+  consentExpiresAt?: string | null
+  connector?: { id?: number; name?: string }
+}
+
+// O conector que repassa ao app o que o dono conectou no site do Pluggy.
+const MEU_PLUGGY = 200
 
 const toCents = (amount: number) => Math.round(amount * 100)
 
@@ -78,13 +90,7 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
     throw new PluggyError(response.status, step, body?.codeDescription)
   }
 
-  async function apiKey({ clientId, clientSecret }: BankCredential) {
-    const saved = JSON.parse((await secrets.read(API_KEY_SECRET)) ?? 'null') as {
-      clientId: string
-      key: string
-      expiresAt: number
-    } | null
-    if (saved?.clientId === clientId && saved.expiresAt > Date.now()) return saved.key
+  async function newApiKey({ clientId, clientSecret }: BankKey) {
     const expiresAt = Date.now() + API_KEY_MS
     const { apiKey: key } = await request<{ apiKey: string }>('autenticação', '/auth', {
       method: 'POST',
@@ -93,6 +99,16 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
     })
     await secrets.save(API_KEY_SECRET, JSON.stringify({ clientId, key, expiresAt }))
     return key
+  }
+
+  async function apiKey(credential: BankCredential) {
+    const saved = JSON.parse((await secrets.read(API_KEY_SECRET)) ?? 'null') as {
+      clientId: string
+      key: string
+      expiresAt: number
+    } | null
+    if (saved?.clientId === credential.clientId && saved.expiresAt > Date.now()) return saved.key
+    return newApiKey(credential)
   }
 
   async function get<T>(credential: BankCredential, step: string, path: string): Promise<T> {
@@ -132,20 +148,41 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
   return {
     forgetSession: () => secrets.forget(API_KEY_SECRET),
 
+    async authenticate(key) {
+      try {
+        await newApiKey(key)
+      } catch (error) {
+        if (!(error instanceof PluggyError) || (error.status !== 400 && error.status !== 401)) throw error
+        const isWrong = error.status === 400 || error.code === 'CLIENT_KEYS_UNAUTHORIZED'
+        const reason = isWrong ? 'confira o Client ID e o Client Secret' : (error.code ?? 'sem dizer o motivo')
+        throw new Error('o Pluggy recusou a chave: ' + reason)
+      }
+    },
+
     async open(credential, connectionId) {
       const itemId = encodeURIComponent(connectionId)
-      const item = await get<PluggyItem>(credential, 'conexão', '/items/' + itemId)
-      const institution = item.connector?.name ?? 'Banco'
+      const item = await get<PluggyItem>(credential, 'conexão', '/items/' + itemId).catch((error) => {
+        // Um ID malformado chega como 400, e um que não existe, como 404.
+        if (error instanceof PluggyError && (error.status === 400 || error.status === 404))
+          throw new Error('o Pluggy não encontrou esse Item ID; confira se você copiou inteiro')
+        throw error
+      })
+      const listAccounts = async () =>
+        (await get<{ results: PluggyAccount[] }>(credential, 'contas', '/accounts?itemId=' + itemId)).results
+      // O Meu Pluggy dá o próprio nome a todos os bancos. O de verdade só sai do código no número da conta.
+      const proxied = item.connector?.id === MEU_PLUGGY ? await listAccounts() : undefined
+      const bankIn = (account: PluggyAccount) => proxied && bankOf(account.bankData?.transferNumber)
+      // O cartão não tem esse número: vale o banco da conta que veio com ele.
+      const institution = proxied?.map(bankIn).find(Boolean) ?? item.connector?.name ?? 'Banco'
       const healthy = item.status === 'UPDATED'
       async function* accounts(): AsyncGenerator<AccountSnapshot> {
-        const { results } = await get<{ results: PluggyAccount[] }>(credential, 'contas', '/accounts?itemId=' + itemId)
-        for (const account of results) {
+        for (const account of proxied ?? (await listAccounts())) {
           const kind = account.type === 'CREDIT' ? 'credit' : 'bank'
           yield {
             account: {
               accountId: account.id,
               connectionId,
-              institution,
+              institution: bankIn(account) ?? institution,
               name: account.marketingName || account.name,
               kind,
               currency: account.currencyCode,
@@ -160,7 +197,8 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
           }
         }
       }
-      return { institution, healthy, accounts: accounts() }
+      const authorizedUntil = item.consentExpiresAt ? Date.parse(item.consentExpiresAt) : undefined
+      return { institution, healthy, authorizedUntil, accounts: accounts() }
     },
   }
 }

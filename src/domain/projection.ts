@@ -1,3 +1,4 @@
+import { applyToBankNames, type BankNames } from './bank-name.ts'
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
 import type { CreatedTag } from './tags.ts'
 
@@ -46,9 +47,12 @@ export function project(events: Iterable<LedgerEvent>) {
   const accounts = new Map<string, Account>()
   const transactions = new Map<string, Transaction>()
   let tags: CreatedTag[] = []
+  let bankNames: BankNames = {}
   for (const event of [...unique.values()].sort(byClock)) {
     if (event.type === 'TagCreated' || event.type === 'TagColorSet') {
       tags = applyToTags(tags, event)
+    } else if (event.type === 'BankNamed') {
+      bankNames = applyToBankNames(bankNames, event)
     } else if ('transactionId' in event) {
       const transaction = applyToTransaction(transactions.get(event.transactionId), event)
       if (transaction) transactions.set(event.transactionId, transaction)
@@ -57,5 +61,5 @@ export function project(events: Iterable<LedgerEvent>) {
       if (account) accounts.set(event.accountId, account)
     }
   }
-  return { accounts, transactions, tags }
+  return { accounts, transactions, tags, bankNames }
 }
