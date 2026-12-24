@@ -388,6 +388,11 @@ try {
     await rowOf(description).locator('button').click()
     await visible('#sheet-title', description)
   }
+  const openFilters = () => page.click('#open-filters')
+  const closeFilters = async () => {
+    await page.click('#filter-dialog .button')
+    await page.locator('#filter-dialog').waitFor({ state: 'hidden' })
+  }
   const closeSheet = async () => {
     await page.click('#sheet [aria-label=Fechar]')
     await page.locator('#sheet').waitFor({ state: 'hidden' })
@@ -455,7 +460,7 @@ try {
   })
   await check('busca e filtros valem juntos, ficam no endereço e seguem na conexão ao vivo', async () => {
     await page.goto(BASE + '/transactions')
-    const names = () => page.locator('.transaction span.truncate:first-child').allInnerTexts()
+    const names = () => page.locator('.transaction-name').allInnerTexts()
     const waitCount = async (total) => {
       for (let i = 0; i < 50 && (await page.locator('.transaction').count()) !== total; i++)
         await page.waitForTimeout(100)
@@ -467,22 +472,88 @@ try {
     await waitCount(1)
     expect(new URL(page.url()).searchParams.get('q') === 'farmacia', page.url())
     expect(await page.evaluate(() => document.activeElement.name === 'q'), 'a busca perdeu o foco')
+    await openFilters()
     await page.selectOption('#filters [name=account]', { label: 'Cartão Black' })
     await page.selectOption('#filters [name=tag]', { label: 'Saúde' })
     await waitCount(1)
     if (screenshots) await page.screenshot({ path: join(screenshots, 'filters.png') })
+    await closeFilters()
     // Uma mudança refaz a tela pela conexão ao vivo, que precisa respeitar os filtros de agora.
     await chooseTag('Farmácia', 'Lazer')
     await waitCount(0)
     await visible('#transaction-results', 'Nenhuma transação com esses filtros')
+    await openFilters()
     await page.selectOption('#filters [name=tag]', { label: 'Lazer' })
     await waitCount(1)
+    await closeFilters()
     await page.reload()
     await waitCount(1)
     await chooseTag('Farmácia', 'Saúde')
     await waitCount(0)
     await page.click('#clear-filters')
     await waitCount(all)
+  })
+  await check('orçamento, tipo, dia e valor filtram juntos, e cada etiqueta tira só o seu filtro', async () => {
+    await page.goto(BASE + '/transactions')
+    const names = async () => (await page.locator('.transaction-name').allInnerTexts()).sort().join()
+    const waitNames = async (wanted) => {
+      for (let i = 0; i < 50 && (await names()) !== wanted; i++) await page.waitForTimeout(100)
+      expect((await names()) === wanted, await names())
+    }
+    const all = await names()
+    expect(!(await page.isVisible('#filters [name=budget]')), 'os filtros começaram abertos')
+    await openFilters()
+    await page.selectOption('#filters [name=budget]', { label: 'Custos Fixos' })
+    await waitNames('Farmácia Central,Supermercado')
+    await page.selectOption('#filters [name=kind]', { label: 'Gastou' })
+    await page.fill('#filters [name=min]', '48.01')
+    await waitNames('Supermercado')
+    await visible('#list-summary', '1 transação')
+    await visible('#list-summary', 'R$ 212,35')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'more-filters.png') })
+    await closeFilters()
+    await page.locator('.filter-chip', { hasText: 'A partir de' }).click()
+    await waitNames('Farmácia Central,Supermercado')
+    expect((await page.locator('.filter-chip').count()) === 2, 'tirou mais de um filtro')
+    await page.click('#clear-filters')
+    await waitNames(all)
+    await page.goto(BASE + '/transactions?kind=nada&budget=nada&day=2026-02-31&min=abc&order=nada')
+    await waitNames(all)
+    expect((await page.locator('.filter-chip').count()) === 0, 'aceitou filtro que não existe')
+  })
+  await check('a tabela ordena por data ou valor pelo teclado, e a ordem sobrevive aos filtros', async () => {
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.goto(BASE + '/transactions')
+    const amounts = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('.transaction')].map((row) =>
+          Number(row.lastElementChild.textContent.replace(/[^\d]/g, '')),
+        ),
+      )
+    const sorted = (list, direction) => list.every((value, i) => !i || direction * (value - list[i - 1]) >= 0)
+    const [table, row] = await Promise.all(
+      ['[role=table]', '.transaction'].map((selector) => page.locator(selector).first().boundingBox()),
+    )
+    expect(table.width - row.width <= 2, 'a linha não vai de ponta a ponta da tabela')
+    const header = page.locator('[role=columnheader]', { hasText: 'Valor' })
+    expect((await header.getAttribute('aria-sort')) === 'none', 'a lista não começou pela data')
+    await header.locator('a').focus()
+    await page.keyboard.press('Enter')
+    await page.locator('[role=columnheader][aria-sort=descending]', { hasText: 'Valor' }).waitFor()
+    expect(sorted(await amounts(), -1) && (await amounts()).length > 2, (await amounts()).join())
+    expect((await page.locator('[role=table] h3').count()) === 0, 'manteve as faixas de dia')
+    await page.locator('.transaction').nth(1).hover()
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'by-amount.png') })
+    await openFilters()
+    await page.selectOption('#filters [name=kind]', { label: 'Gastou' })
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'filters-desktop.png') })
+    await closeFilters()
+    await page.locator('.filter-chip', { hasText: 'Gastou' }).waitFor()
+    expect(sorted(await amounts(), -1), 'o filtro perdeu a ordem')
+    await page.locator('[role=columnheader]', { hasText: 'Valor' }).locator('a').click()
+    await page.locator('[role=columnheader][aria-sort=ascending]', { hasText: 'Valor' }).waitFor()
+    expect(sorted(await amounts(), 1), (await amounts()).join())
+    await page.setViewportSize({ width: 390, height: 844 })
   })
   await check('"Não contar no mês" recua a transação, sai das somas e pode ser desfeito', async () => {
     await page.goto(BASE + '/transactions')
@@ -711,9 +782,12 @@ try {
       await page.locator('.spent-tag', { hasText: 'Alimentação' }).click()
       await visible('.transaction', 'Supermercado')
       await page.goto(BASE + '/')
-      const link = await page.locator('#spent-by-day a').last().getAttribute('href')
-      await page.locator('#spent-by-day a').last().click()
-      await page.locator('#' + link.split('#')[1]).waitFor()
+      const day = page.locator('#spent-by-day a').last()
+      const spent = (await day.getAttribute('aria-label')).split(': ')[1]
+      await day.click()
+      await page.locator('#active-filters').waitFor()
+      await visible('#list-summary', spent)
+      expect((await page.locator('[role=table] h3').count()) === 1, 'mostrou mais de um dia')
     },
   )
   await check('o mês a mês mostra os valores pelo teclado e guarda a escolha depois de sincronizar', async () => {

@@ -7,7 +7,7 @@ import { type BudgetData, foreignNote, monthNav, monthResult, outsidePanels } fr
 import { googleLink, waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
 import { budgetPanel, historyPanel, spendingCalendar, tagPanel } from './month-panels.ts'
-import { type TransactionListData, transactionList } from './transaction-list.ts'
+import { type TransactionListData, transactionTable } from './transaction-list.ts'
 
 export type OverviewData = BudgetData & {
   accounts: Account[]
@@ -73,7 +73,7 @@ function worthPanel(unsorted: Account[], worth: NetWorth[]) {
 export const recentSection = (recent: TransactionListData) =>
   recent.transactions.length
     ? html`<section id="recent" class="mt-8"><div class="flex items-baseline justify-between"><h2>Últimas transações</h2><a class="link text-sm" href="/transactions">Ver todas</a></div>
-${transactionList(recent)}</section>`
+${transactionTable(recent)}</section>`
     : html`<section id="recent" hidden></section>`
 
 function monthSections(data: OverviewData) {

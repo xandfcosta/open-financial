@@ -40,7 +40,7 @@ export function spendingCalendar({
     const cents = spent.get(day)
     const ring = day === today ? 'ring-2 ring-ink' : ''
     const content = cents
-      ? html`<a class="${CELL} ${ring} ${strength(cents, average)} hover:underline" href="/transactions?month=${month}#day-${day}" aria-label="${dayLabel(day)}: ${reais(cents)}"><span>${index + 1}</span><strong class="font-semibold">${shortAmount(cents)}</strong></a>`
+      ? html`<a class="${CELL} ${ring} ${strength(cents, average)} hover:underline" href="/transactions?month=${month}&day=${day}" aria-label="${dayLabel(day)}: ${reais(cents)}"><span>${index + 1}</span><strong class="font-semibold">${shortAmount(cents)}</strong></a>`
       : html`<span class="${CELL} ${ring} bg-surface text-muted">${index + 1}</span>`
     return html`<li class="${index ? '' : firstColumn}">${content}</li>`
   })
