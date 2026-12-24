@@ -21,5 +21,6 @@ export const sheet = ({
 <button type="button" class="button-quiet shrink-0 border-0 px-3" aria-label="Fechar" data-on:click="document.getElementById('sheet').close()">${lineIcon('m6 6 12 12M18 6 6 18')}</button></div>
 ${content}</div></div>`
 
-export const closedSheet = () =>
-  html`<div id="sheet-content"><div id="sheet-done" data-init="document.getElementById('sheet').close()"></div></div>`
+/** `before` roda na tela antes de a folha se fechar. */
+export const closedSheet = (before = '') =>
+  html`<div id="sheet-content"><div id="sheet-done" data-init="${before}document.getElementById('sheet').close()"></div></div>`

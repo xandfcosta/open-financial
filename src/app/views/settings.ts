@@ -6,7 +6,7 @@ import { type DriveData, driveSettings } from './drive.ts'
 import { waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
 import { chevron, problemText } from './rows.ts'
-import { sheet } from './sheet.ts'
+import { closedSheet, sheet } from './sheet.ts'
 import { versionSettings } from './version.ts'
 
 /** `drive` é ausente quando o app foi gerado sem ele. */
@@ -36,6 +36,9 @@ export const lookSettings = (
 <div class="mt-3 flex flex-wrap gap-2">${LOOKS.map((look) => lookChoice(look, look === current))}</div></fieldset></form>`
 
 export const eraseProblem = (problem?: string) => problemText('erase-problem', problem)
+
+/** O que o dono ajustou e não salvou mora na aba, fora do alcance do service worker. */
+export const erasedSheet = () => closedSheet('sessionStorage.clear(); ')
 
 export const eraseSheet = () =>
   sheet({
