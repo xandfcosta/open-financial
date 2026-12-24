@@ -46,6 +46,10 @@ export function scaleMarks(largest: number) {
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 export const dayLabel = (day: string) => capitalize(dayFormatter.format(utcDay(day)))
 export const monthLabel = (month: string) => capitalize(monthFormatter.format(utcDay(month + '-01')))
+const shortDayFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', day: 'numeric', month: 'short' })
+/** "24 dez". */
+export const shortDayLabel = (day: string) =>
+  shortDayFormatter.format(utcDay(day)).replace(' de ', ' ').replace('.', '')
 /** "dez". */
 export const shortMonthLabel = (month: string) => shortMonthFormatter.format(utcDay(month + '-01')).replace('.', '')
 /** "5 min", "3 h" ou "2 dias", arredondado para baixo. Menos de um minuto conta como um. */

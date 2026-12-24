@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { NO_BUDGETS } from './budgets.ts'
 import { parseEventFile, writeEventFile } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import { monthTotals, needsTag, setMonthCount } from './month-count.ts'
 import { project, type Transaction } from './projection.ts'
 import { allTags } from './tags.ts'
-import { filterTransactions, NO_TAG } from './transaction-filter.ts'
+import { filterTransactions, NO_FILTER, NO_TAG } from './transaction-filter.ts'
 
 const details = {
   transactionId: 't1',
@@ -75,7 +76,7 @@ test('busca e filtros valem juntos, sem ligar para acento ou maiúscula', () => 
     purchase({ transactionId: 'd', description: 'Mercado', excluded: true }),
   ]
   const find = (filter: { text?: string; accountId?: string; tagId?: string }) =>
-    filterTransactions(transactions, allTags([]), { text: '', accountId: '', tagId: '', ...filter })
+    filterTransactions(transactions, { tags: allTags([]), budgets: NO_BUDGETS }, { ...NO_FILTER, ...filter })
       .map((transaction) => transaction.transactionId)
       .join('')
   assert.equal(find({}), 'abcd')

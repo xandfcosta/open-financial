@@ -15,13 +15,14 @@ import {
   setTransactionBudget,
   withBudget,
 } from '../domain/budgets.ts'
-import { dayOf, isMonth } from '../domain/day.ts'
+import { dayOf, isDay, isMonth } from '../domain/day.ts'
 import type { Fact } from '../domain/events.ts'
 import { needsTag, setMonthCount } from '../domain/month-count.ts'
 import { latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
 import type { Transaction } from '../domain/projection.ts'
 import { createTag, isTagColor, setTag, type Tag } from '../domain/tags.ts'
+import { isKind, isOrder, ORDERS, type TransactionFilter } from '../domain/transaction-filter.ts'
 import { createActivity } from './activity.ts'
 import { forgetCredential, hasBanks, isComplete, readCredential, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
@@ -80,6 +81,25 @@ function readPlan(fields: Record<string, string | undefined>): MonthPlan | undef
   const shares = Object.fromEntries(BUDGETS.map(({ id }) => [id, hundredths(fields['share-' + id])])) as Shares
   const base = fields.base === 'fixed' ? hundredths(fields.amount) : null
   return isShares(shares) && isBase(base) ? { shares, base } : undefined
+}
+
+/** O que não serve de filtro é ignorado, como se não tivesse sido escolhido. */
+function readFilter(query: Record<string, string | undefined>, month: string): TransactionFilter {
+  const { q = '', account = '', tag = '', budget, kind, day = '', min, max } = query
+  const amount = (text: string | undefined) => {
+    const cents = hundredths(text)
+    return cents >= 0 ? cents : undefined
+  }
+  return {
+    text: q,
+    accountId: account,
+    tagId: tag,
+    budgetId: budgetWith(budget)?.id ?? '',
+    kind: isKind(kind) ? kind : '',
+    day: isDay(day) && day.startsWith(month) ? day : '',
+    min: amount(min),
+    max: amount(max),
+  }
 }
 
 async function readFields(c: Context): Promise<Record<string, string | undefined>> {
@@ -230,12 +250,14 @@ export function createApp(deps: Deps) {
     const asked = c.req.query('month') ?? ''
     const month = isMonth(asked) ? asked : thisMonth()
     const [transactions, context] = await Promise.all([monthTransactions(month), readRowContext()])
-    const filter = {
-      text: c.req.query('q') ?? '',
-      accountId: c.req.query('account') ?? '',
-      tagId: c.req.query('tag') ?? '',
+    const order = c.req.query('order')
+    return {
+      month,
+      filter: readFilter(c.req.query(), month),
+      order: isOrder(order) ? order : ORDERS[0],
+      transactions,
+      ...context,
     }
-    return { month, filter, transactions, ...context }
   }
   const renderTransactions = async (c: Context) => transactionsPage(await readTransactions(c))
   /** O mês pedido, até o atual: o orçamento de um mês que não começou ainda não existe. */

@@ -17,6 +17,13 @@ export function daysIn(month: string) {
   return new Date(Date.UTC(year, number, 0)).getUTCDate()
 }
 
+/** Verdadeiro só para um AAAA-MM-DD que existe. */
+export const isDay = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  isMonth(value.slice(0, 7)) &&
+  Number(value.slice(8)) >= 1 &&
+  Number(value.slice(8)) <= daysIn(value.slice(0, 7))
+
 /** Soma meses a um AAAA-MM. */
 export function shiftMonth(month: string, delta: number) {
   const [year, number] = month.split('-').map(Number)
