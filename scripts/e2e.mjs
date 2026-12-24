@@ -684,6 +684,19 @@ try {
     bank.transactions = bank.transactions.filter(({ id }) => id !== 't20' && id !== 'c20')
     await sync()
   })
+  await check('a parcela futura fica fora das últimas transações e continua no mês dela', async () => {
+    const future = transaction('p2', 'card', -40, 77.7, 'DEBIT', 'Geladeira 2/10')
+    bank.transactions.push(future)
+    await page.goto(BASE + '/')
+    await sync()
+    await visible('#recent', 'Supermercado')
+    expect(!(await page.textContent('#recent')).includes('Geladeira'), 'mostrou a parcela que ainda não chegou')
+    await page.goto(BASE + '/transactions?month=' + future.date.slice(0, 7))
+    await visible('.transaction', 'Geladeira 2/10')
+    bank.transactions = bank.transactions.filter(({ id }) => id !== 'p2')
+    await page.goto(BASE + '/')
+    await sync()
+  })
   await check('service worker encerrado no meio do comando não grava duas vezes', async () => {
     await page.goto(BASE + '/transactions')
     const before = (await tagEvents()).length

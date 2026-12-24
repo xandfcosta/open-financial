@@ -18,6 +18,7 @@ import {
 import { dayOf, isMonth } from '../domain/day.ts'
 import type { Fact } from '../domain/events.ts'
 import { needsTag, setMonthCount } from '../domain/month-count.ts'
+import { latestTransactions } from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
 import type { Transaction } from '../domain/projection.ts'
 import { createTag, isTagColor, setTag, type Tag } from '../domain/tags.ts'
@@ -186,7 +187,7 @@ export function createApp(deps: Deps) {
   }
   async function readRecent() {
     const [transactions, context] = await Promise.all([ledger.transactions(), readRowContext()])
-    return { transactions: transactions.slice(0, RECENT), ...context }
+    return { transactions: latestTransactions(transactions, { today: dayOf(now()), count: RECENT }), ...context }
   }
   async function renderOverview({ opening }: { opening: boolean }) {
     const [recent, isDue, connected, driveState, driveReport] = await Promise.all([
