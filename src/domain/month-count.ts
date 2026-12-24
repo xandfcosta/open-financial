@@ -1,9 +1,12 @@
 import type { Fact } from './events.ts'
 import type { Transaction } from './projection.ts'
 
-/** Tira a transação das contas do mês ou a devolve. Vazio quando nada muda. */
+/**
+ * Tira a transação das contas do mês ou a devolve. Vazio quando a escolha já era essa. Mandar contar vira
+ * evento mesmo sem escolha anterior: é assim que o dono corrige o que o app reconheceu por engano.
+ */
 export function setMonthCount(transaction: Transaction | undefined, counts: boolean): Fact[] {
-  if (!transaction || !transaction.excluded === counts) return []
+  if (!transaction || transaction.excluded === !counts) return []
   const { transactionId, accountId } = transaction
   return [{ type: 'MonthCountSet', transactionId, accountId, counts }]
 }

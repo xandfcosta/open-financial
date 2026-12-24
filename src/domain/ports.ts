@@ -18,13 +18,14 @@ export interface Ledger {
   ): Promise<boolean>
   /** As iniciais e as que o dono criou, em ordem alfabética. */
   tags(): Promise<Tag[]>
+  /** Como está gravada: sem dizer se é dinheiro que só mudou de lugar. */
   transaction(transactionId: string): Promise<Transaction | undefined>
   /** Com o nome de banco que veio do Pluggy. O que o dono escolheu está em `bankNames`. */
   accounts(): Promise<Account[]>
   bankNames(): Promise<BankNames>
   budgets(): Promise<Budgets>
-  recentTransactions(limit: number): Promise<Transaction[]>
-  monthTransactions(month: string): Promise<Transaction[]>
+  /** Todas as que o banco ainda mostra, da mais nova para a mais antiga, com `ownMovement`. */
+  transactions(): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>
   /** Quantos eventos há. O histórico só cresce, então o mesmo número é o mesmo estado. */
   size(): Promise<number>

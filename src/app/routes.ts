@@ -59,6 +59,7 @@ const CONNECTION_MS = 30_000
 const TICK_MS = 1000
 // Ao abrir, o Início começa a própria sincronização, e só ele pode renovar o acesso ao Google.
 const LET_OVERVIEW_START_MS = 3000
+const RECENT = 8
 
 const SCREENS = ['/', '/transactions', '/budget', '/tags', '/settings']
 /** A tela do app em `address`, com os filtros dela. Ausente se for outro endereço: a volta do Google não leva a outro site. */
@@ -184,8 +185,8 @@ export function createApp(deps: Deps) {
     return { accounts: withBankNames(accounts, names), tags, budgets, marks: changes?.marks }
   }
   async function readRecent() {
-    const [transactions, context] = await Promise.all([ledger.recentTransactions(8), readRowContext()])
-    return { transactions, ...context }
+    const [transactions, context] = await Promise.all([ledger.transactions(), readRowContext()])
+    return { transactions: transactions.slice(0, RECENT), ...context }
   }
   async function renderOverview({ opening }: { opening: boolean }) {
     const [recent, isDue, connected, driveState, driveReport] = await Promise.all([
@@ -204,11 +205,15 @@ export function createApp(deps: Deps) {
       syncOnOpen: opening && isDue && deps.isOnline(),
     })
   }
+  const monthTransactions = async (month: string) =>
+    (await ledger.transactions()).filter(({ day }) => day.startsWith(month))
+  const findTransaction = async (id: string) =>
+    (await ledger.transactions()).find(({ transactionId }) => transactionId === id)
   const thisMonth = () => dayOf(now()).slice(0, 7)
   async function readTransactions(c: Context) {
     const asked = c.req.query('month') ?? ''
     const month = isMonth(asked) ? asked : thisMonth()
-    const [transactions, context] = await Promise.all([ledger.monthTransactions(month), readRowContext()])
+    const [transactions, context] = await Promise.all([monthTransactions(month), readRowContext()])
     const filter = {
       text: c.req.query('q') ?? '',
       accountId: c.req.query('account') ?? '',
@@ -220,16 +225,12 @@ export function createApp(deps: Deps) {
   async function renderBudget(asked = '') {
     const currentMonth = thisMonth()
     const month = isMonth(asked) && asked < currentMonth ? asked : currentMonth
-    const [budgets, transactions] = await Promise.all([ledger.budgets(), ledger.monthTransactions(month)])
+    const [budgets, transactions] = await Promise.all([ledger.budgets(), monthTransactions(month)])
     return budgetPage({ month, currentMonth, budget: monthBudget(budgets, transactions, month) })
   }
   async function renderTags() {
     const month = thisMonth()
-    const [tags, budgets, transactions] = await Promise.all([
-      ledger.tags(),
-      ledger.budgets(),
-      ledger.monthTransactions(month),
-    ])
+    const [tags, budgets, transactions] = await Promise.all([ledger.tags(), ledger.budgets(), monthTransactions(month)])
     const counts = new Map<string, number>()
     for (const { tagId, excluded } of transactions)
       if (tagId && !excluded) counts.set(tagId, (counts.get(tagId) ?? 0) + 1)
@@ -242,15 +243,23 @@ export function createApp(deps: Deps) {
       ledger.accounts(),
       ledger.tags(),
       ledger.budgets(),
-      month ? ledger.monthTransactions(month) : [],
+      month ? monthTransactions(month) : [],
     ])
-    const account = accounts.find(({ accountId }) => accountId === transaction.accountId)
+    const accountWith = (id: string | undefined) => accounts.find(({ accountId }) => accountId === id)
     const triage = month ? { month, left: inMonth.filter(needsTag).length } : undefined
-    return transactionSheet({ transaction, account, tags, budgets, isOpening, triage })
+    return transactionSheet({
+      transaction,
+      account: accountWith(transaction.accountId),
+      otherAccount: accountWith(transaction.ownMovement?.other?.accountId),
+      tags,
+      budgets,
+      isOpening,
+      triage,
+    })
   }
   /** A primeira sem tag do mês ou, com `after`, a que vem depois dela, voltando ao começo no fim. */
   async function nextUntagged(month: string, after?: string) {
-    const missing = (await ledger.monthTransactions(month)).filter(needsTag)
+    const missing = (await monthTransactions(month)).filter(needsTag)
     const current = missing.findIndex(({ transactionId }) => transactionId === after)
     return missing[(current + 1) % missing.length]
   }
@@ -306,7 +315,7 @@ export function createApp(deps: Deps) {
   app.get('/transactions/sheet', async (c) => {
     const { id, triage = '', after } = c.req.query()
     const month = isMonth(triage) ? triage : ''
-    const transaction = month ? await nextUntagged(month, after) : await ledger.transaction(id ?? '')
+    const transaction = month ? await nextUntagged(month, after) : await findTransaction(id ?? '')
     const content = await renderSheet(transaction, { month, isOpening: true })
     return content ? c.html(content) : c.text('Transação não encontrada.', 404)
   })
@@ -323,7 +332,7 @@ export function createApp(deps: Deps) {
     sendSoon(c)
     // Acorda a conexão ao vivo, que refaz as somas da tela.
     activity.report(activity.step())
-    const [transaction, context] = await Promise.all([ledger.transaction(transactionId), readRowContext()])
+    const [transaction, context] = await Promise.all([findTransaction(transactionId), readRowContext()])
     if (!transaction) return c.text('Transação não encontrada.', 404)
     const row = transactionRow(transaction, context)
     if (!isMonth(triage)) return c.html(html`${row}${renderSheet(transaction)}`)

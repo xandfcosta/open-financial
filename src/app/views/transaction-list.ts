@@ -22,7 +22,10 @@ export function transactionAmount({ cents, currency }: Transaction, isSaved: boo
   return { text: movement(cents, currency), look: cents > 0 ? 'text-good' : 'text-bad' }
 }
 
-function label({ tagId, cents, excluded }: Transaction, tags: Tag[]) {
+const MOVEMENTS = { transfer: 'Entre suas contas', bill: 'Pagamento de fatura' }
+
+function label({ tagId, cents, excluded, ownMovement }: Transaction, tags: Tag[]) {
+  if (ownMovement) return html`<span class="own-movement shrink-0 italic">${MOVEMENTS[ownMovement.kind]}</span>`
   if (excluded) return html`<span class="italic">Não conta no mês</span>`
   const tag = tags.find((known) => known.tagId === tagId)
   if (tag)

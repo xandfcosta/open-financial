@@ -14,6 +14,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   certa, começa a sincronização.
 - **Contar no mês** (`MonthCountSet`): toda transação conta, até o dono dizer que não. A que não
   conta continua na lista e no histórico, e fica fora das somas.
+- **Movimento próprio** (`ownMovement`): dinheiro que só mudou de lugar, entre contas do dono ou no
+  pagamento da fatura. As duas transações dele são as **pontas**.
 - **Orçamento** (`budget`): um dos seis destinos do dinheiro do mês, com ID fixo. Em Metas e
   Liberdade Financeira o dinheiro é **guardado**: não conta como gasto e nunca aparece negativo.
 - **Divisão** (`plan`): a fatia de cada orçamento num mês e a **base** que elas dividem, que é o que
