@@ -966,6 +966,8 @@ try {
     await visible('#sync-badge', 'Sincronizando')
     await page.goto(BASE + '/')
     await visible('.transaction', 'Padaria Nova')
+    // A transação aparece assim que o banco é lido, antes de o Drive receber a novidade.
+    await visible('#sync-badge', 'Sincronizado agora')
     expect(google.files.length === sent + 1, 'a novidade não foi ao Drive')
     expect(bank.reads === reads + 1, 'leu o banco ' + (bank.reads - reads) + ' vezes')
     bank.delay = 0
