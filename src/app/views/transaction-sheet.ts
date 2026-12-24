@@ -29,6 +29,23 @@ function budgetForm(transaction: Transaction, budgets: Budgets) {
 <label class="block text-sm font-medium">Orçamento só desta transação <select class="field min-h-11" name="budgetId"><option value="">${fromTag ? `O da tag: ${fromTag.name}` : 'Nenhum'}</option>${BUDGETS.map(({ id, name }) => html`<option value="${id}" ${id === budgetId ? 'selected' : ''}>${name}</option>`)}</select></label></form>`
 }
 
+/** Por que o app deixou a transação fora do mês sozinho, para o dono poder discordar. */
+function movementReason({ ownMovement, cents }: Transaction, otherAccount: Account | undefined) {
+  if (!ownMovement) return ''
+  const { kind, other } = ownMovement
+  const what =
+    kind === 'bill'
+      ? 'Parece o pagamento da fatura. As compras do cartão já contam uma a uma.'
+      : 'Parece uma transferência entre suas contas.'
+  const why = other
+    ? `O mesmo valor ${cents < 0 ? 'entrou em' : 'saiu de'} ${otherAccount?.name ?? 'outra conta'}, ${dayLabel(other.day).toLowerCase()}.`
+    : 'O texto do cartão diz que é um pagamento.'
+  const fix = other
+    ? 'Se não for isso, desmarque abaixo: a outra ponta também volta a contar, a menos que combine com outra transação.'
+    : 'Se não for isso, desmarque abaixo.'
+  return html`<div id="movement-reason" class="space-y-1 rounded-lg bg-surface p-3"><p class="font-medium">${what}</p><p class="text-sm text-muted">${why} ${fix}</p></div>`
+}
+
 const countForm = ({ transactionId, excluded }: Transaction) =>
   html`<form id="month-count" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/month-count', {contentType: 'form'})">${commandInput}
 <input type="hidden" name="transactionId" value="${transactionId}">
@@ -41,6 +58,7 @@ const triageBar = ({ month, left }: Triage, transactionId: string) =>
 export function transactionSheet({
   transaction,
   account,
+  otherAccount,
   tags,
   budgets,
   isOpening,
@@ -48,6 +66,8 @@ export function transactionSheet({
 }: {
   transaction: Transaction
   account: Account | undefined
+  /** A da outra ponta, quando o dinheiro só mudou de lugar. */
+  otherAccount: Account | undefined
   tags: Tag[]
   budgets: Budgets
   isOpening: boolean
@@ -60,6 +80,7 @@ export function transactionSheet({
     title: description,
     isOpening,
     content: html`<p class="text-muted"><strong class="font-semibold tabular-nums ${look}">${text}</strong>, ${account?.name ?? 'Conta'}, ${dayLabel(day)}</p>
+${movementReason(transaction, otherAccount)}
 ${excluded ? '' : tagForm(transaction, tags, triage)}
 ${excluded || triage || cents >= 0 ? '' : budgetForm(transaction, budgets)}
 ${triage ? triageBar(triage, transactionId) : countForm(transaction)}`,

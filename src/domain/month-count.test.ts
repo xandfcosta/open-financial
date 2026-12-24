@@ -26,7 +26,8 @@ const isExcluded = (events: LedgerEvent[]) => project(events).transactions.get('
 test('tirar do mês e devolver só viram evento quando mudam algo', () => {
   assert.deepEqual(setMonthCount(purchase(), false), [counted(false)])
   assert.deepEqual(setMonthCount(purchase({ excluded: true }), true), [counted(true)])
-  assert.deepEqual(setMonthCount(purchase(), true), [])
+  assert.deepEqual(setMonthCount(purchase(), true), [counted(true)])
+  assert.deepEqual(setMonthCount(purchase({ excluded: false }), true), [])
   assert.deepEqual(setMonthCount(purchase({ excluded: true }), false), [])
   assert.deepEqual(setMonthCount(undefined, false), [])
 })

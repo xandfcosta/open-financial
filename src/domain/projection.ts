@@ -1,6 +1,7 @@
 import { applyToBankNames, type BankNames } from './bank-name.ts'
 import { applyToBudgets, type Budgets, NO_BUDGETS } from './budgets.ts'
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
+import type { OwnMovement } from './own-movements.ts'
 import type { CreatedTag } from './tags.ts'
 
 export type Account = AccountDetails & { balance?: { day: string; cents: number } }
@@ -9,8 +10,13 @@ export type Transaction = TransactionDetails & {
   tagId?: string
   /** O orçamento que o dono escolheu só para ela. Sem ele, vale o da tag. */
   budgetId?: string
-  /** O dono pediu para não contar no mês. */
+  /**
+   * Fora das contas do mês. Gravado, é a escolha do dono: verdadeiro tira, falso manda contar, ausente é
+   * sem escolha. Na leitura, também é verdadeiro no que tem `ownMovement`.
+   */
   excluded?: boolean
+  /** O app reconheceu dinheiro que só mudou de lugar. Calculado na leitura, nunca gravado. */
+  ownMovement?: OwnMovement
 }
 
 export function applyToAccount(current: Account | undefined, fact: Fact): Account | undefined {

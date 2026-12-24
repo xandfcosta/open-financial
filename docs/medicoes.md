@@ -22,6 +22,8 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Offline, com a hospedagem fora do ar | abre, grava e reabre |
 | Pluggy chamado do service worker | sandbox lido do login às transações |
 | Datas do Pluggy no sandbox | quase todas às 03:00 UTC, meia-noite de Brasília |
+| Datas do Pluggy com bancos reais, pelo Meu Pluggy | a hora da compra ou 03:00 UTC; nenhuma às 00:00 UTC |
+| Datas das parcelas num cartão real | a primeira na compra, as outras quando a fatura vira |
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
 | Login e gravação no Google Drive de verdade | passou, em teste manual |
 | Arquivo gravado num aparelho e lido em outro | passou, no Drive de verdade |

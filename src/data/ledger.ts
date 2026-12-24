@@ -2,6 +2,7 @@ import { applyToBankNames, type BankNames } from '../domain/bank-name.ts'
 import { applyToBudgets, type Budgets, NO_BUDGETS } from '../domain/budgets.ts'
 import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { Fact, LedgerEvent } from '../domain/events.ts'
+import { markOwnMovements } from '../domain/own-movements.ts'
 import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
 import { applyToAccount, applyToTags, applyToTransaction, project, type Transaction } from '../domain/projection.ts'
 import { allTags, type CreatedTag } from '../domain/tags.ts'
@@ -108,20 +109,10 @@ export const ledger: Ledger = {
   bankNames: async () => (await readValue<BankNames>(BANK_NAMES)) ?? {},
   budgets: async () => (await readValue<Budgets>(BUDGETS)) ?? NO_BUDGETS,
 
-  async recentTransactions(limit) {
-    const recent: Transaction[] = []
-    let cursor = await (await database()).transaction('transactions').store.index('byDay').openCursor(null, 'prev')
-    while (cursor && recent.length < limit) {
-      if (!cursor.value.removed) recent.push(cursor.value)
-      cursor = await cursor.continue()
-    }
-    return recent
-  },
-
-  async monthTransactions(month) {
-    const range = IDBKeyRange.bound([month + '-01'], [month + '-32'])
-    const found = await (await database()).getAllFromIndex('transactions', 'byDay', range)
-    return found.filter((t) => !t.removed).reverse()
+  async transactions() {
+    const db = await database()
+    const [found, accounts] = await Promise.all([db.getAllFromIndex('transactions', 'byDay'), db.getAll('accounts')])
+    return markOwnMovements(found.filter(({ removed }) => !removed).reverse(), accounts)
   },
 
   events: async () => (await database()).getAll('events'),

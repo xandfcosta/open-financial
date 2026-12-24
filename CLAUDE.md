@@ -55,12 +55,17 @@ errada; não contorne a regra com `biome-ignore`.
 - Os limites somam sempre a base, ao centavo (`limitsOf`).
 - Metas e Liberdade Financeira guardam: o valor aparece em violeta, sem sinal, fora dos gastos.
 
+**Fora do mês** ([0017](adr/0017-dinheiro-que-so-muda-de-lugar-e-reconhecido-na-leitura.md))
+- Transferência entre contas do dono e pagamento de fatura saem das somas, e nunca da lista.
+- O reconhecimento é calculado na leitura (`markOwnMovements`). A escolha do dono sempre vale mais.
+- Aplicação e resgate nunca saem sozinhos: quem diz o que são é o dono.
+- A parcela conta no dia em que o banco a lança. Não recalcule o mês dela.
+
 **Dinheiro e datas**
 - Dinheiro é inteiro em centavos, com a moeda junto. Nunca some ponto flutuante.
 - O Pluggy manda a data em UTC, e a meia-noite de Brasília chega como 03:00. O dia da
   transação é calculado em `America/Sao_Paulo`, nunca cortando o texto da data.
-  Falta conferir com bancos reais se algum manda 00:00 UTC, que cairia no dia
-  anterior.
+  Dos bancos reais conferidos, nenhum manda 00:00 UTC, que cairia no dia anterior.
 
 **Pluggy**
 - O ID do Pluggy não é permanente

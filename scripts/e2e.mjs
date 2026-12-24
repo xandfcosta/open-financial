@@ -615,6 +615,34 @@ try {
     await page.locator('.own-budget').waitFor({ state: 'detached' })
     await closeSheet()
   })
+  await check('pagar a fatura não conta no mês, e o dono pode corrigir', async () => {
+    const before = await budgetText()
+    bank.transactions.push(
+      transaction('t20', 'checking', 1, -731.2, 'DEBIT', 'Débito programado'),
+      transaction('c20', 'card', 0, 731.2, 'CREDIT', 'Crédito recebido'),
+    )
+    await sync()
+    expect((await budgetText()) === before, 'a fatura mudou as somas do mês')
+    await page.goto(BASE + '/transactions')
+    for (const name of ['Débito programado', 'Crédito recebido'])
+      await rowOf(name).locator('.own-movement', { hasText: 'Pagamento de fatura' }).waitFor()
+    await openSheet('Débito programado')
+    await visible('#movement-reason', 'O mesmo valor entrou em Cartão Black')
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'own-movement.png') })
+    await page.locator('#month-count input[type=checkbox]').setChecked(false)
+    await page.locator('.own-movement').first().waitFor({ state: 'detached' })
+    await closeSheet()
+    expect((await budgetText()) !== before, 'as duas pontas deveriam contar')
+    await page.goto(BASE + '/transactions')
+    await openSheet('Débito programado')
+    await page.locator('#month-count input[type=checkbox]').setChecked(true)
+    await visible('.own-movement', 'Pagamento de fatura')
+    await closeSheet()
+    expect((await budgetText()) === before, 'desfazer a correção não voltou ao que era')
+    bank.transactions = bank.transactions.filter(({ id }) => id !== 't20' && id !== 'c20')
+    await sync()
+  })
   await check('service worker encerrado no meio do comando não grava duas vezes', async () => {
     await page.goto(BASE + '/transactions')
     const before = (await tagEvents()).length

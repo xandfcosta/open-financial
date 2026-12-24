@@ -1,0 +1,76 @@
+import type { Account, Transaction } from './projection.ts'
+
+/**
+ * Dinheiro que só mudou de lugar entre contas do dono. `bill` é o pagamento da fatura, cujas compras
+ * já contam uma a uma. `other` é a outra ponta; ausente quando só o texto do cartão diz que é pagamento.
+ */
+export type OwnMovement = { kind: 'transfer' | 'bill'; other?: { accountId: string; day: string } }
+
+const DAY_MS = 86_400_000
+/** Um valor pode sair na sexta e só entrar na segunda. */
+const MAX_DAYS_APART = 3
+const daysApart = (a: Transaction, b: Transaction) => Math.abs(Date.parse(a.day) - Date.parse(b.day)) / DAY_MS
+
+type Pair = { out: Transaction; in: Transaction; days: number }
+const pairKey = ({ out, in: received }: Pair) => out.transactionId + ' ' + received.transactionId
+// A ordem não pode depender de como as transações chegaram: todo aparelho forma os mesmos pares.
+function byCloseness(a: Pair, b: Pair) {
+  if (a.days !== b.days) return a.days - b.days
+  return pairKey(a) < pairKey(b) ? -1 : 1
+}
+
+function possiblePairs(transactions: Transaction[], isCard: (transaction: Transaction) => boolean): Pair[] {
+  const received = new Map<string, Transaction[]>()
+  const amountKey = ({ cents, currency }: Transaction) => currency + Math.abs(cents)
+  for (const transaction of transactions) {
+    if (transaction.cents <= 0) continue
+    const same = received.get(amountKey(transaction))
+    if (same) same.push(transaction)
+    else received.set(amountKey(transaction), [transaction])
+  }
+  return transactions
+    .filter((transaction) => transaction.cents < 0 && !isCard(transaction))
+    .flatMap((out) =>
+      (received.get(amountKey(out)) ?? [])
+        .filter((other) => other.accountId !== out.accountId)
+        .map((other) => ({ out, in: other, days: daysApart(out, other) })),
+    )
+    .filter(({ days }) => days <= MAX_DAYS_APART)
+    .sort(byCloseness)
+}
+
+const endOf = ({ accountId, day }: Transaction) => ({ accountId, day })
+
+const isPaymentText = (text: string) => /\b(pagamento|pagto|pgto)\b/i.test(text) && !/estorno|devolu/i.test(text)
+
+/** Pode ser meta, investimento ou o dinheiro de uma conta a pagar: só o dono sabe. */
+const isInvestmentText = (text: string) => /\b(aplica[cç][aã]o|aplic|resgate|resg)\b/i.test(text)
+
+/**
+ * Marca o que é só dinheiro mudando de lugar e o deixa fora do mês, menos quando o dono já decidiu.
+ * Precisa de todas as transações: com só um mês, a outra ponta poderia faltar.
+ */
+export function markOwnMovements(transactions: Transaction[], accounts: Account[]): Transaction[] {
+  const cards = new Set(accounts.filter(({ kind }) => kind === 'credit').map(({ accountId }) => accountId))
+  const isCard = ({ accountId }: Transaction) => cards.has(accountId)
+  // A que o dono mandou contar não é transferência, então a outra ponta também não tem par nela.
+  const candidates = transactions.filter(
+    ({ excluded, description }) => excluded !== false && !isInvestmentText(description),
+  )
+  const movements = new Map<string, OwnMovement>()
+  for (const { out, in: received } of possiblePairs(candidates, isCard)) {
+    if (movements.has(out.transactionId) || movements.has(received.transactionId)) continue
+    const kind = isCard(received) ? 'bill' : 'transfer'
+    movements.set(out.transactionId, { kind, other: endOf(received) })
+    movements.set(received.transactionId, { kind, other: endOf(out) })
+  }
+  for (const transaction of candidates) {
+    const { transactionId, cents, description } = transaction
+    if (cents > 0 && isCard(transaction) && !movements.has(transactionId) && isPaymentText(description))
+      movements.set(transactionId, { kind: 'bill' })
+  }
+  return transactions.map((transaction) => {
+    const ownMovement = movements.get(transaction.transactionId)
+    return ownMovement ? { ...transaction, ownMovement, excluded: true } : transaction
+  })
+}
