@@ -1,4 +1,5 @@
 import { applyToBankNames, type BankNames } from '../domain/bank-name.ts'
+import { applyToBudgets, type Budgets, NO_BUDGETS } from '../domain/budgets.ts'
 import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { Fact, LedgerEvent } from '../domain/events.ts'
 import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
@@ -19,9 +20,10 @@ async function clocksOf(device: string) {
   return keys.map((key) => Number(key.slice(device.length + 1))).sort((a, b) => a - b)
 }
 
-// As tags criadas pelo dono, os nomes que ele deu aos bancos e os últimos comandos dele.
+// As tags criadas pelo dono, os nomes que ele deu aos bancos, os orçamentos e os últimos comandos dele.
 const TAGS = 'tags'
 const BANK_NAMES = 'bank.names'
+const BUDGETS = 'budgets'
 const COMMANDS = 'commands'
 // A repetição chega segundos depois: não é preciso lembrar de todos para sempre.
 const COMMANDS_KEPT = 100
@@ -79,19 +81,22 @@ export const ledger: Ledger = {
     if (commands.includes(commandId)) return true
     let tags = ((await values.get(TAGS)) as CreatedTag[] | undefined) ?? []
     let bankNames = ((await values.get(BANK_NAMES)) as BankNames | undefined) ?? {}
+    let budgets = ((await values.get(BUDGETS)) as Budgets | undefined) ?? NO_BUDGETS
     let transaction = transactionId ? await transactions.get(transactionId) : undefined
 
-    const facts = decide({ transaction, tags: allTags(tags), bankNames })
+    const facts = decide({ transaction, tags: allTags(tags), bankNames, budgets })
     if (!facts.length) return false
     await append(tx, facts)
     for (const fact of facts) {
       tags = applyToTags(tags, fact)
       bankNames = applyToBankNames(bankNames, fact)
+      budgets = applyToBudgets(budgets, fact)
       transaction = applyToTransaction(transaction, fact)
     }
     if (transaction) transactions.put(transaction)
     values.put(tags, TAGS)
     values.put(bankNames, BANK_NAMES)
+    values.put(budgets, BUDGETS)
     values.put([...commands, commandId].slice(-COMMANDS_KEPT), COMMANDS)
     await tx.done
     return true
@@ -101,6 +106,7 @@ export const ledger: Ledger = {
   transaction: async (transactionId) => (await database()).get('transactions', transactionId),
   accounts: async () => (await database()).getAll('accounts'),
   bankNames: async () => (await readValue<BankNames>(BANK_NAMES)) ?? {},
+  budgets: async () => (await readValue<Budgets>(BUDGETS)) ?? NO_BUDGETS,
 
   async recentTransactions(limit) {
     const recent: Transaction[] = []
@@ -159,7 +165,7 @@ export const ledger: Ledger = {
     }
     if (fresh.length) {
       // Um evento recebido pode ser anterior aos daqui, então não basta aplicá-lo por cima.
-      const { accounts, transactions, tags, bankNames } = project(history.values())
+      const { accounts, transactions, tags, bankNames, budgets } = project(history.values())
       for (const id of new Set(fresh.flatMap((event) => ('accountId' in event ? [event.accountId] : [])))) {
         const account = accounts.get(id)
         if (account) tx.objectStore('accounts').put(account)
@@ -170,6 +176,7 @@ export const ledger: Ledger = {
       }
       values.put(tags, TAGS)
       values.put(bankNames, BANK_NAMES)
+      values.put(budgets, BUDGETS)
       values.put(clock, 'clock')
     }
     values.put(received, RECEIVED)

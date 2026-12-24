@@ -1,21 +1,32 @@
 import { byClock, type Fact, type LedgerEvent } from './events.ts'
 
+const OWNER_TYPES = [
+  'TagCreated',
+  'TagSet',
+  'MonthCountSet',
+  'BankNamed',
+  'BudgetPlanSet',
+  'TagBudgetSet',
+  'TransactionBudgetSet',
+] as const satisfies Fact['type'][]
 /** O que só o dono faz. O resto vem dos bancos e volta sozinho na próxima leitura. */
-export type OwnerChange = Extract<LedgerEvent, { type: 'TagCreated' | 'TagSet' | 'MonthCountSet' | 'BankNamed' }>
+export type OwnerChange = Extract<LedgerEvent, { type: (typeof OWNER_TYPES)[number] }>
 
-// A cor nasce junto com a tag, então não aparece como outra mudança.
-const OWNER_TYPES: Fact['type'][] = ['TagCreated', 'TagSet', 'MonthCountSet', 'BankNamed']
-const isOwnerChange = (event: LedgerEvent): event is OwnerChange => OWNER_TYPES.includes(event.type)
+const isOwnerChange = (event: LedgerEvent): event is OwnerChange => OWNER_TYPES.some((type) => type === event.type)
 
 function subjectOf(event: OwnerChange) {
   if (event.type === 'BankNamed') return event.connectionId
+  if (event.type === 'BudgetPlanSet') return event.month
   return 'transactionId' in event ? event.transactionId : event.tagId
 }
 
 /** As mudanças do dono, da mais nova para a mais antiga. Da mesma escolha, só a última: é a que vale. */
 export function ownerChanges(events: LedgerEvent[]): OwnerChange[] {
+  const created = new Set(events.map((event) => event.type === 'TagCreated' && event.tagId))
   const latest = new Map<string, OwnerChange>()
   for (const event of events.filter(isOwnerChange).sort(byClock)) {
+    // A cor e o orçamento nascem junto com a tag, então não aparecem como outra mudança.
+    if (event.type === 'TagBudgetSet' && created.has(event.tagId)) continue
     latest.set(event.type + subjectOf(event), event)
   }
   return [...latest.values()].sort(byClock).reverse()

@@ -1,3 +1,5 @@
+import type { Shares } from './budgets.ts'
+
 export type AccountDetails = {
   accountId: string
   connectionId: string
@@ -29,6 +31,12 @@ export type Fact =
   /** `tagId` nulo tira a tag. */
   | { type: 'TagSet'; transactionId: string; accountId: string; tagId: string | null }
   | { type: 'TagColorSet'; tagId: string; color: string }
+  /** Como o mês (AAAA-MM) é dividido. `shares` são centésimos de por cento; `base` nula é o que entrou no mês. */
+  | { type: 'BudgetPlanSet'; month: string; shares: Shares; base: number | null }
+  /** O orçamento padrão da tag, de `month` em diante. */
+  | { type: 'TagBudgetSet'; tagId: string; budgetId: string; month: string }
+  /** Só desta transação. Nulo volta ao orçamento da tag. */
+  | { type: 'TransactionBudgetSet'; transactionId: string; accountId: string; budgetId: string | null }
   /** `counts` falso deixa a transação fora das contas do mês. Ela continua no histórico. */
   | { type: 'MonthCountSet'; transactionId: string; accountId: string; counts: boolean }
 

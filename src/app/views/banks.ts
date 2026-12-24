@@ -3,10 +3,10 @@ import { BANK_NAME_LIMIT } from '../../domain/bank-name.ts'
 import type { ConnectionReport } from '../../domain/ports.ts'
 import type { Account } from '../../domain/projection.ts'
 import { capitalize, dateLabel, instantLabel } from '../format.ts'
+import { commandInput, NEW_COMMAND } from './command.ts'
 import { waiting } from './feedback.ts'
 import { chevron, infoRow, initials, problemText } from './rows.ts'
 import { sheet } from './sheet.ts'
-import { commandInput, NEW_COMMAND } from './tags.ts'
 
 export type BankConnection = {
   itemId: string

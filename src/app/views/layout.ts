@@ -6,7 +6,7 @@ import { toastPlace } from './feedback.ts'
 import { lineIcon } from './icons.ts'
 import { sheetPlace } from './sheet.ts'
 
-export type Section = 'overview' | 'transactions' | 'tags' | 'settings'
+export type Section = 'overview' | 'transactions' | 'budget' | 'tags' | 'settings'
 const LINKS: { section: Section; href: string; label: string; icon: string }[] = [
   { section: 'overview', href: '/', label: 'Início', icon: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z' },
   {
@@ -15,6 +15,7 @@ const LINKS: { section: Section; href: string; label: string; icon: string }[] =
     label: 'Transações',
     icon: 'M4 7h16M4 12h16M4 17h10',
   },
+  { section: 'budget', href: '/budget', label: 'Orçamento', icon: 'M5 20V10h3v10zM10.5 20V4h3v16zM16 20v-7h3v7z' },
   { section: 'tags', href: '/tags', label: 'Tags', icon: 'M4 4h8l8 8-8 8-8-8zM8.5 8.5h.01' },
   {
     section: 'settings',

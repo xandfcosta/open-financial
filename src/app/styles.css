@@ -22,6 +22,13 @@
   --color-focus: light-dark(#0f74e0, #3b8ef0);
   --color-good: light-dark(#12834f, #4cc38a);
   --color-bad: light-dark(#b8231f, #f0605a);
+  --color-saved: light-dark(#6a5acd, #a396f0);
+  --color-budget-fixed: light-dark(#0f74e0, #3b8ef0);
+  --color-budget-comfort: light-dark(#e0559f, #e268ae);
+  --color-budget-fun: light-dark(#e0660a, #e0701f);
+  --color-budget-goals: light-dark(#8a1f8c, #a548b0);
+  --color-budget-knowledge: light-dark(#b88a00, #bf9826);
+  --color-budget-freedom: light-dark(#6a5acd, #7f6fe0);
   --color-tag-orange: #d9661a;
   --color-tag-mustard: #a67c00;
   --color-tag-brown: #96623f;

@@ -1,4 +1,5 @@
 import type { BankNames } from './bank-name.ts'
+import type { Budgets } from './budgets.ts'
 import type { EventFile, Span } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import type { Account, Transaction } from './projection.ts'
@@ -13,7 +14,7 @@ export interface Ledger {
    */
   perform(
     command: { commandId: string; transactionId?: string },
-    decide: (current: { transaction?: Transaction; tags: Tag[]; bankNames: BankNames }) => Fact[],
+    decide: (current: { transaction?: Transaction; tags: Tag[]; bankNames: BankNames; budgets: Budgets }) => Fact[],
   ): Promise<boolean>
   /** As iniciais e as que o dono criou, em ordem alfabética. */
   tags(): Promise<Tag[]>
@@ -21,6 +22,7 @@ export interface Ledger {
   /** Com o nome de banco que veio do Pluggy. O que o dono escolheu está em `bankNames`. */
   accounts(): Promise<Account[]>
   bankNames(): Promise<BankNames>
+  budgets(): Promise<Budgets>
   recentTransactions(limit: number): Promise<Transaction[]>
   monthTransactions(month: string): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>

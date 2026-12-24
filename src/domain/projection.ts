@@ -1,4 +1,5 @@
 import { applyToBankNames, type BankNames } from './bank-name.ts'
+import { applyToBudgets, type Budgets, NO_BUDGETS } from './budgets.ts'
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
 import type { CreatedTag } from './tags.ts'
 
@@ -6,6 +7,8 @@ export type Account = AccountDetails & { balance?: { day: string; cents: number 
 export type Transaction = TransactionDetails & {
   removed: boolean
   tagId?: string
+  /** O orçamento que o dono escolheu só para ela. Sem ele, vale o da tag. */
+  budgetId?: string
   /** O dono pediu para não contar no mês. */
   excluded?: boolean
 }
@@ -28,6 +31,7 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
   }
   if (fact.type === 'TransactionRemoved' && current) return { ...current, removed: true }
   if (fact.type === 'MonthCountSet' && current) return { ...current, excluded: !fact.counts }
+  if (fact.type === 'TransactionBudgetSet' && current) return { ...current, budgetId: fact.budgetId ?? undefined }
   if (fact.type === 'TagSet' && current) return { ...current, tagId: fact.tagId ?? undefined }
   return current
 }
@@ -48,11 +52,14 @@ export function project(events: Iterable<LedgerEvent>) {
   const transactions = new Map<string, Transaction>()
   let tags: CreatedTag[] = []
   let bankNames: BankNames = {}
+  let budgets: Budgets = NO_BUDGETS
   for (const event of [...unique.values()].sort(byClock)) {
     if (event.type === 'TagCreated' || event.type === 'TagColorSet') {
       tags = applyToTags(tags, event)
     } else if (event.type === 'BankNamed') {
       bankNames = applyToBankNames(bankNames, event)
+    } else if (event.type === 'BudgetPlanSet' || event.type === 'TagBudgetSet') {
+      budgets = applyToBudgets(budgets, event)
     } else if ('transactionId' in event) {
       const transaction = applyToTransaction(transactions.get(event.transactionId), event)
       if (transaction) transactions.set(event.transactionId, transaction)
@@ -61,5 +68,5 @@ export function project(events: Iterable<LedgerEvent>) {
       if (account) accounts.set(event.accountId, account)
     }
   }
-  return { accounts, transactions, tags, bankNames }
+  return { accounts, transactions, tags, bankNames, budgets }
 }

@@ -14,6 +14,10 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   certa, começa a sincronização.
 - **Contar no mês** (`MonthCountSet`): toda transação conta, até o dono dizer que não. A que não
   conta continua na lista e no histórico, e fica fora das somas.
+- **Orçamento** (`budget`): um dos seis destinos do dinheiro do mês, com ID fixo. Em Metas e
+  Liberdade Financeira o dinheiro é **guardado**: não conta como gasto e nunca aparece negativo.
+- **Divisão** (`plan`): a fatia de cada orçamento num mês e a **base** que elas dividem, que é o que
+  entrou no mês ou um valor fixo. As fatias somam sempre 100%.
 - **Conexão** (`connection`): um banco que o dono ligou no Pluggy, com um Item ID. O nome vem do
   Pluggy, ou do código do banco quando ela passa pelo Meu Pluggy. O dono pode dar outro
   (`BankNamed`), que vale em todos os aparelhos.

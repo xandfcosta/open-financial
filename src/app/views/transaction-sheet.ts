@@ -1,9 +1,12 @@
 import { html } from 'hono/html'
+import { BUDGETS, type Budgets, budgetOf, isSaved } from '../../domain/budgets.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import type { Tag } from '../../domain/tags.ts'
-import { dayLabel, movement } from '../format.ts'
+import { dayLabel } from '../format.ts'
+import { commandInput, NEW_COMMAND } from './command.ts'
 import { sheet } from './sheet.ts'
-import { commandInput, NEW_COMMAND, tagDot } from './tags.ts'
+import { tagDot } from './tags.ts'
+import { transactionAmount } from './transaction-list.ts'
 
 /** A passagem pelas transações sem tag de um mês, uma após a outra. */
 export type Triage = { month: string; left: number }
@@ -16,6 +19,15 @@ const tagForm = ({ transactionId, tagId }: Transaction, tags: Tag[], triage: Tri
 <input type="hidden" name="transactionId" value="${transactionId}"><input type="hidden" name="triage" value="${triage?.month ?? ''}">
 <div class="grid grid-cols-2 gap-2">${tags.map((tag) => tagButton(tag, tag.tagId === tagId))}</div>
 ${tagId ? html`<button name="tagId" value="" class="button-quiet mt-3">Tirar a tag</button>` : ''}</form>`
+
+/** Troca o orçamento só desta transação. A tag continua a mesma. */
+function budgetForm(transaction: Transaction, budgets: Budgets) {
+  const { transactionId, budgetId } = transaction
+  const fromTag = budgetOf(budgets, { ...transaction, budgetId: undefined })
+  return html`<form id="budget-choice" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/budget', {contentType: 'form'})">${commandInput}
+<input type="hidden" name="transactionId" value="${transactionId}">
+<label class="block text-sm font-medium">Orçamento só desta transação <select class="field min-h-11" name="budgetId"><option value="">${fromTag ? `O da tag: ${fromTag.name}` : 'Nenhum'}</option>${BUDGETS.map(({ id, name }) => html`<option value="${id}" ${id === budgetId ? 'selected' : ''}>${name}</option>`)}</select></label></form>`
+}
 
 const countForm = ({ transactionId, excluded }: Transaction) =>
   html`<form id="month-count" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/month-count', {contentType: 'form'})">${commandInput}
@@ -30,22 +42,26 @@ export function transactionSheet({
   transaction,
   account,
   tags,
+  budgets,
   isOpening,
   triage,
 }: {
   transaction: Transaction
   account: Account | undefined
   tags: Tag[]
+  budgets: Budgets
   isOpening: boolean
   triage?: Triage
 }) {
-  const { transactionId, description, cents, currency, day, excluded } = transaction
+  const { transactionId, description, cents, day, excluded } = transaction
+  const { text, look } = transactionAmount(transaction, isSaved(budgets, transaction))
   return sheet({
     key: transactionId,
     title: description,
     isOpening,
-    content: html`<p class="text-muted"><strong class="font-semibold tabular-nums ${cents > 0 ? 'text-good' : 'text-bad'}">${movement(cents, currency)}</strong>, ${account?.name ?? 'Conta'}, ${dayLabel(day)}</p>
+    content: html`<p class="text-muted"><strong class="font-semibold tabular-nums ${look}">${text}</strong>, ${account?.name ?? 'Conta'}, ${dayLabel(day)}</p>
 ${excluded ? '' : tagForm(transaction, tags, triage)}
+${excluded || triage || cents >= 0 ? '' : budgetForm(transaction, budgets)}
 ${triage ? triageBar(triage, transactionId) : countForm(transaction)}`,
   })
 }

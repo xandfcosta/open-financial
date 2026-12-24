@@ -1,3 +1,5 @@
+import { isBase, isShares } from './budgets.ts'
+import { isMonth } from './day.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 
 /** Um trecho do histórico de um aparelho: tudo depois de `after`, até `through`. */
@@ -72,6 +74,13 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
   BankNamed: { connectionId: isText, name: (value) => value === null || isText(value) },
   TagCreated: { tagId: isText, name: isText },
   TagColorSet: { tagId: isText, color: isText },
+  BudgetPlanSet: { month: isMonth, shares: isShares, base: isBase },
+  TagBudgetSet: { tagId: isText, budgetId: isText, month: isMonth },
+  TransactionBudgetSet: {
+    transactionId: isText,
+    accountId: isText,
+    budgetId: (value) => value === null || isText(value),
+  },
   MonthCountSet: { transactionId: isText, accountId: isText, counts: (value) => typeof value === 'boolean' },
   TagSet: { transactionId: isText, accountId: isText, tagId: (value) => value === null || isText(value) },
 }

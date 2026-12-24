@@ -8,7 +8,7 @@ ADR em "Proposta" ainda não foi provado: não trate como fato. Os termos do pro
 [CONTEXT.md](CONTEXT.md).
 
 **Estado atual:** o app em `src/` sincroniza com o Pluggy e mostra contas e
-transações, que o dono marca com tags. Os aparelhos trocam eventos pelo Google Drive ao abrir e, com
+transações, que o dono marca com tags e divide em seis orçamentos. Os aparelhos trocam eventos pelo Google Drive ao abrir e, com
 o app na tela, a cada 30 segundos. O que já se
 mediu, e o que falta provar, está em [docs/medicoes.md](docs/medicoes.md).
 
@@ -49,6 +49,11 @@ errada; não contorne a regra com `biome-ignore`.
 - Evento e projeção são gravados na mesma transação do IndexedDB.
 - Projeção é função pura: sem relógio, sorteio ou rede.
 - O tipo diz o que aconteceu, no particípio: `TagSet`, não `SetTag`.
+
+**Orçamentos** ([0016](adr/0016-a-divisao-em-orcamentos-e-guardada-por-mes.md))
+- A divisão é de cada mês. Mudar um mês nunca altera outro que já começou.
+- Os limites somam sempre a base, ao centavo (`limitsOf`).
+- Metas e Liberdade Financeira guardam: o valor aparece em violeta, sem sinal, fora dos gastos.
 
 **Dinheiro e datas**
 - Dinheiro é inteiro em centavos, com a moeda junto. Nunca some ponto flutuante.

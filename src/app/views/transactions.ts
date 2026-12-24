@@ -1,4 +1,5 @@
 import { html } from 'hono/html'
+import { type Budgets, isSaved } from '../../domain/budgets.ts'
 import { shiftMonth } from '../../domain/day.ts'
 import { monthTotals, needsTag } from '../../domain/month-count.ts'
 import type { Transaction } from '../../domain/projection.ts'
@@ -49,7 +50,9 @@ function untagged(month: string, transactions: Transaction[]) {
 <button type="button" id="triage" class="button shrink-0" data-on:click="@get('/transactions/sheet?triage=${month}')">Dar tags</button></section>`
 }
 
-function summary(transactions: Transaction[]) {
+function summary(transactions: Transaction[], budgets: Budgets) {
+  const savings = monthTotals(transactions.filter((transaction) => isSaved(budgets, transaction)))
+  const savedIn = (currency: string) => savings.find((total) => total.currency === currency)?.out ?? 0
   const count = transactions.length === 1 ? '1 transação' : `${transactions.length} transações`
   const amount = (label: string, cents: number, currency: string, look: string) =>
     cents ? html`<span>${label} <strong class="font-semibold ${look}">${money(cents, currency)}</strong></span>` : ''
@@ -57,7 +60,7 @@ function summary(transactions: Transaction[]) {
     transactions,
   ).map(
     (total) =>
-      html`<p class="flex flex-wrap gap-x-4">${amount('Entrou', total.in, total.currency, 'text-good')}${amount('Saiu', total.out, total.currency, 'text-bad')}</p>`,
+      html`<p class="flex flex-wrap gap-x-4">${amount('Entrou', total.in, total.currency, 'text-good')}${amount('Saiu', total.out - savedIn(total.currency), total.currency, 'text-bad')}${amount('Guardou', savedIn(total.currency), total.currency, 'text-saved')}</p>`,
   )}</div>`
 }
 
@@ -73,7 +76,7 @@ export function transactionResults(data: TransactionsData) {
 <h2 id="month">${monthLabel(month)}</h2>
 <a class="button-quiet" href="${address(shiftMonth(month, 1), filter)}" aria-label="Próximo mês">${lineIcon('m10 6 6 6-6 6')}</a></div>
 ${untagged(month, transactions)}
-${shown.length ? html`${transactionList({ ...data, transactions: shown })}${summary(shown)}` : html`<p class="mt-10 text-center text-muted">${empty}</p>`}
+${shown.length ? html`${transactionList({ ...data, transactions: shown })}${summary(shown, data.budgets)}` : html`<p class="mt-10 text-center text-muted">${empty}</p>`}
 ${isFiltering ? html`<p class="mt-4 text-center"><a id="clear-filters" class="link" href="/transactions?month=${month}">Limpar filtros</a></p>` : ''}</div>`
 }
 
