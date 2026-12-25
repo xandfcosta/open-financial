@@ -10,7 +10,8 @@ import { serve } from './serve.mjs'
 
 const BASE = 'http://localhost:4199'
 const screenshots = process.argv[2]
-const today = new Date()
+// O app conta os dias em Brasília, três horas atrás: à noite, em UTC já é amanhã.
+const today = new Date(Date.now() - 3 * 3_600_000)
 const daysAgo = (days) =>
   new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - days, 15)).toISOString()
 
@@ -1368,7 +1369,7 @@ try {
     await visible('#renew-drive', 'Renovar')
     google.answer = {}
     google.logins = 0
-    const screen = BASE + '/transactions?month=' + new Date().toISOString().slice(0, 7) + '&account=checking'
+    const screen = BASE + '/transactions?month=' + today.toISOString().slice(0, 7) + '&account=checking'
     await page.goto(screen)
     await visible('#sync-badge', 'Drive parado')
     const before = google.files.length
