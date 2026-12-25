@@ -1,4 +1,5 @@
 import { type AccountDetail, isSameDetail } from './account-detail.ts'
+import { type BankBill, newBills } from './card-bills.ts'
 import type { AccountDetails, Fact, TransactionDetails } from './events.ts'
 import type { Account, Transaction } from './projection.ts'
 
@@ -9,6 +10,10 @@ export type AccountSnapshot = {
   /** Do mesmo dia do saldo. */
   detail?: AccountDetail
   transactions: TransactionDetails[]
+  /** As faturas fechadas do cartão. */
+  bills?: BankBill[]
+  /** O mês da fatura de cada transação que o banco pôs em uma. */
+  billMonths?: Map<string, string>
   /** Falso quando o banco não terminou de atualizar: a ausência de algo não prova nada. */
   complete: boolean
 }
@@ -32,6 +37,7 @@ export function reconcile(current: AccountState, snapshot: AccountSnapshot): Fac
   const knownDetail = localAccount?.detail
   if (!isSameDetail(detail, knownDetail ?? {}) && (!knownDetail || balance.day >= knownDetail.day))
     facts.push({ type: 'AccountDetailRecorded', accountId, day: balance.day, detail })
+  facts.push(...newBills(accountId, localAccount?.bills, snapshot.bills))
 
   const local = new Map(current.transactions.map((transaction) => [transaction.transactionId, transaction]))
   const seen = new Set<string>()
@@ -42,6 +48,9 @@ export function reconcile(current: AccountState, snapshot: AccountSnapshot): Fac
     const existing = local.get(transaction.transactionId)
     if (!existing || existing.removed || TRANSACTION_FIELDS.some((field) => existing[field] !== transaction[field]))
       facts.push({ type: 'TransactionImported', ...transaction })
+    const month = snapshot.billMonths?.get(transaction.transactionId)
+    if (month && month !== existing?.billMonth)
+      facts.push({ type: 'TransactionBillRecorded', transactionId: transaction.transactionId, accountId, month })
   }
 
   // O banco só mostra um período. O que é do primeiro dia dele, ou de antes, saiu da

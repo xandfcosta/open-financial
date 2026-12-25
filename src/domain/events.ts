@@ -1,5 +1,6 @@
 import type { AccountDetail } from './account-detail.ts'
 import type { Shares } from './budgets.ts'
+import type { BankBill, BillDays } from './card-bills.ts'
 
 export type AccountDetails = {
   accountId: string
@@ -28,6 +29,12 @@ export type Fact =
   | { type: 'AccountDetailRecorded'; accountId: string; day: string; detail: AccountDetail }
   | ({ type: 'TransactionImported' } & TransactionDetails)
   | { type: 'TransactionRemoved'; transactionId: string; accountId: string }
+  /** Uma fatura fechada, como o banco a informa. Outra do mesmo mês a substitui. */
+  | ({ type: 'CardBillRecorded'; accountId: string } & BankBill)
+  /** A fatura que o banco deu à transação, pelo mês em que vence. */
+  | { type: 'TransactionBillRecorded'; transactionId: string; accountId: string; month: string }
+  /** Os dias que o dono cadastrou, para o banco que não os informa. */
+  | ({ type: 'CardBillDaysSet'; accountId: string } & BillDays)
   /** O nome que o dono deu a uma conexão. Nulo volta ao que veio do banco. */
   | { type: 'BankNamed'; connectionId: string; name: string | null }
   | { type: 'TagCreated'; tagId: string; name: string }

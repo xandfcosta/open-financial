@@ -1,5 +1,6 @@
 import { html, raw } from 'hono/html'
 import { BUDGET_CURRENCY, BUDGETS, type Budgets, budgetWith, isSaved } from '../../domain/budgets.ts'
+import type { CardBill } from '../../domain/card-bills.ts'
 import { daysIn, shiftMonth } from '../../domain/day.ts'
 import { monthTotals, needsTag } from '../../domain/month-count.ts'
 import type { Transaction } from '../../domain/projection.ts'
@@ -15,14 +16,21 @@ import {
 } from '../../domain/transaction-filter.ts'
 import { dayLabel, money, monthLabel } from '../format.ts'
 import type { Fragment } from '../stream.ts'
+import { billState, billsAddress } from './bills.ts'
 import { lineIcon } from './icons.ts'
 import { mainClass } from './layout.ts'
 import { COLUMNS, type TransactionListData, transactionTable } from './transaction-list.ts'
 
 /** O que a tela mostra. Mora inteiro no endereço. */
-export type TransactionsView = { month: string; filter: TransactionFilter; order: Order }
-/** `transactions` são todas as do mês, ainda sem filtro. */
-export type TransactionsData = TransactionListData & TransactionsView
+export type TransactionsView = {
+  month: string
+  /** A fatura mostrada no lugar do mês, do cartão que está no filtro. Só com o mês, se ela ainda não existe. */
+  bill?: CardBill | { month: string }
+  filter: TransactionFilter
+  order: Order
+}
+/** `transactions` são todas as do mês ou da fatura, ainda sem filtro. */
+export type TransactionsData = TransactionListData & TransactionsView & { today: string }
 
 const KIND_LABELS: Record<Kind, string> = {
   income: 'Entrou',
@@ -39,10 +47,11 @@ const ORDER_LABELS: Record<Order, string> = {
 
 const amountField = (cents: number | undefined) => (cents === undefined ? '' : String(cents / 100))
 
-function address({ month, filter, order }: TransactionsView) {
+function address({ month, bill, filter, order }: TransactionsView) {
   const { text, accountId, tagId, budgetId, kind, day, min, max } = filter
   const fields = {
-    month,
+    month: bill ? '' : month,
+    bill: bill?.month ?? '',
     q: text,
     account: accountId,
     tag: tagId,
@@ -55,9 +64,14 @@ function address({ month, filter, order }: TransactionsView) {
   }
   return '/transactions?' + new URLSearchParams(Object.entries(fields).filter(([, value]) => value))
 }
-/** O dia escolhido é de um mês só, e não segue para outro. */
-const otherMonth = ({ month, filter, order }: TransactionsView, delta: number) =>
-  address({ month: shiftMonth(month, delta), filter: { ...filter, day: '' }, order })
+/** O mês ou a fatura vizinha. O dia escolhido é de um só, e não segue para outro. */
+const neighbor = ({ month, bill, filter, order }: TransactionsView, delta: number) =>
+  address({
+    month: shiftMonth(month, delta),
+    bill: bill && { month: shiftMonth(bill.month, delta) },
+    filter: { ...filter, day: '' },
+    order,
+  })
 
 const option = (value: string, name: string, chosen: string) =>
   html`<option value="${value}" ${value === chosen ? 'selected' : ''}>${name}</option>`
@@ -68,7 +82,7 @@ const CLOSE_FILTERS = "document.getElementById('filter-dialog').close()"
  * Os filtros moram no endereço, e a conexão ao vivo recomeça com eles. O Datastar não mexe no
  * formulário depois de aberto: uma atualização não apaga o que está sendo digitado nem fecha a folha.
  */
-function filters({ month, filter, order, accounts, tags }: TransactionsData) {
+function filters({ month, bill, filter, order, accounts, tags }: TransactionsData) {
   const { text, accountId, tagId, budgetId, kind, day, min, max } = filter
   const labeled = (label: string, field: Fragment, look = '') =>
     html`<label class="block min-w-0 text-sm font-medium ${look}">${label}${field}</label>`
@@ -80,7 +94,7 @@ function filters({ month, filter, order, accounts, tags }: TransactionsData) {
       html`<input type="number" inputmode="decimal" min="0" step="0.01" name="${name}" value="${amountField(cents)}" placeholder="0,00" class="field">`,
     )
   return html`<form id="filters" data-ignore-morph role="search" autocomplete="off" class="mt-4 flex gap-2" data-on:submit="document.activeElement.blur(); ${raw(CLOSE_FILTERS)}" data-on:input__debounce.150ms="history.replaceState(null, '', '/transactions?' + new URLSearchParams([...new FormData(el)].filter(([, value]) => value))); @get('/transactions/list' + location.search); document.getElementById('live').dispatchEvent(new CustomEvent('live'))">
-<input type="hidden" name="month" value="${month}">
+${bill ? html`<input type="hidden" name="bill" value="${bill.month}">` : html`<input type="hidden" name="month" value="${month}">`}
 <input type="search" name="q" value="${text}" placeholder="Buscar por nome ou tag" aria-label="Buscar por nome ou tag" class="field mt-0 min-h-11 min-w-0 flex-1">
 <button type="button" id="open-filters" class="button-quiet shrink-0" aria-haspopup="dialog" data-on:click="document.getElementById('filter-dialog').showModal()">${lineIcon('M4 7h16M7 12h10M10 17h4')}Filtros</button>
 <dialog id="filter-dialog" class="sheet" aria-labelledby="filter-title" data-on:click="evt.target === el && el.close()"><div class="space-y-4">
@@ -93,20 +107,22 @@ ${select('budget', 'Orçamento', html`${option('', 'Todos', budgetId)}${BUDGETS.
 ${select('kind', 'Tipo', html`${option('', 'Todos', kind)}${Object.entries(KIND_LABELS).map(([value, label]) => option(value, label, kind))}`)}
 ${amount('min', 'Valor de', min)}
 ${amount('max', 'Valor até', max)}
-${labeled('Dia', html`<input type="date" name="day" value="${day}" min="${month}-01" max="${month}-${daysIn(month)}" class="field">`)}
+${labeled('Dia', html`<input type="date" name="day" value="${day}" ${bill ? '' : html`min="${month}-01" max="${month}-${daysIn(month)}"`} class="field">`)}
 ${select('order', 'Ordem', html`${Object.entries(ORDER_LABELS).map(([value, label]) => option(value === 'newest' ? '' : value, label, order === 'newest' ? '' : order))}`)}</div>
 <button class="button w-full">Ver transações</button></div></dialog></form>`
 }
 
 /** O que está filtrado, em palavras. Tocar numa etiqueta tira só aquele filtro. */
 function chips(data: TransactionsData) {
-  const { filter, accounts, tags } = data
+  const { bill, filter, accounts, tags } = data
   const { text, accountId, tagId, budgetId, kind, day, min, max } = filter
   const reais = (cents: number) => money(cents, BUDGET_CURRENCY)
   const tagName = tagId === NO_TAG ? 'Sem tag' : (tags.find((tag) => tag.tagId === tagId)?.name ?? 'Outra tag')
   const labels: Record<keyof TransactionFilter, string> = {
     text: text && `Busca: ${text}`,
-    accountId: accountId && (accounts.find((account) => account.accountId === accountId)?.name ?? 'Outra conta'),
+    // Na fatura, o cartão já está no título, e sem ele não haveria fatura.
+    accountId:
+      accountId && (bill ? '' : (accounts.find((account) => account.accountId === accountId)?.name ?? 'Outra conta')),
     tagId: tagId && tagName,
     budgetId: budgetId && `Orçamento: ${budgetWith(budgetId)?.name}`,
     kind: kind && KIND_LABELS[kind],
@@ -118,7 +134,7 @@ function chips(data: TransactionsData) {
   if (!active.length) return ''
   const chip = (key: keyof TransactionFilter) =>
     html`<li class="max-w-full"><a class="filter-chip inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-edge bg-panel pl-3 pr-2 text-sm hover:border-ink" href="${address({ ...data, filter: { ...filter, [key]: NO_FILTER[key] } })}"><span class="sr-only">Tirar o filtro </span><span class="truncate">${labels[key]}</span><svg viewBox="0 0 24 24" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></a></li>`
-  return html`<ul id="active-filters" aria-label="Filtros ligados" class="mt-3 flex flex-wrap items-center gap-2">${active.map(chip)}<li><a id="clear-filters" class="link px-1 text-sm" href="${address({ ...data, filter: NO_FILTER })}">Limpar filtros</a></li></ul>`
+  return html`<ul id="active-filters" aria-label="Filtros ligados" class="mt-3 flex flex-wrap items-center gap-2">${active.map(chip)}<li><a id="clear-filters" class="link px-1 text-sm" href="${address({ ...data, filter: { ...NO_FILTER, accountId: bill ? accountId : '' } })}">Limpar filtros</a></li></ul>`
 }
 
 /** O título das colunas. O de data e o de valor trocam a ordem. */
@@ -160,23 +176,37 @@ function summary(transactions: Transaction[], budgets: Budgets) {
   )}</div>`
 }
 
+/** O que a tela mostra, com as setas para o vizinho. Numa fatura, também o total, que não muda com os filtros. */
+function period(data: TransactionsData) {
+  const { month, bill, filter, accounts, today } = data
+  const card = accounts.find(({ accountId }) => accountId === filter.accountId)
+  const arrow = (delta: number, label: string, icon: string) =>
+    html`<a class="button-quiet" href="${neighbor(data, delta)}" aria-label="${label}">${lineIcon(icon)}</a>`
+  const title = bill ? 'Fatura de ' + monthLabel(bill.month).toLowerCase() : monthLabel(month)
+  const about =
+    bill &&
+    card &&
+    html`<p id="bill-summary" class="mt-2 text-center text-sm text-muted">${'status' in bill ? html`<strong class="text-base font-semibold text-ink tabular-nums">${money(bill.cents, card.currency)}</strong><br>${billState(bill, today)}<br>` : ''}<a class="link" href="${billsAddress(card.accountId)}">Todas as faturas de ${card.name}</a></p>`
+  return html`<div class="mt-4 flex items-center justify-between gap-2">
+${arrow(-1, bill ? 'Fatura anterior' : 'Mês anterior', 'm14 6-6 6 6 6')}
+<h2 id="month" class="text-center">${title}</h2>
+${arrow(1, bill ? 'Próxima fatura' : 'Próximo mês', 'm10 6 6 6-6 6')}</div>${about ?? ''}`
+}
+
 /** O que muda com os filtros. */
 export function transactionResults(data: TransactionsData) {
-  const { month, filter, order, transactions, budgets } = data
+  const { month, bill, filter, order, transactions, budgets } = data
   const found = filterTransactions(transactions, data, filter)
-  const isEmptyMonth = !transactions.length
+  const nothing = bill ? 'Nenhuma transação nesta fatura.' : 'Nenhuma transação neste mês.'
   const table = transactionTable(
     { ...data, transactions: sortTransactions(found, order) },
     { header: tableHeader(data), isByAmount: isByAmount(order) },
   )
   return html`<div id="transaction-results">
 ${chips(data)}
-<div class="mt-4 flex items-center justify-between">
-<a class="button-quiet" href="${otherMonth(data, -1)}" aria-label="Mês anterior">${lineIcon('m14 6-6 6 6 6')}</a>
-<h2 id="month">${monthLabel(month)}</h2>
-<a class="button-quiet" href="${otherMonth(data, 1)}" aria-label="Próximo mês">${lineIcon('m10 6 6 6-6 6')}</a></div>
-${untagged(month, transactions)}
-${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10 text-center text-muted">${isEmptyMonth ? 'Nenhuma transação neste mês.' : 'Nenhuma transação com esses filtros.'}</p>`}</div>`
+${period(data)}
+${bill ? '' : untagged(month, transactions)}
+${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10 text-center text-muted">${transactions.length ? 'Nenhuma transação com esses filtros.' : nothing}</p>`}</div>`
 }
 
 export const transactionsPage = (data: TransactionsData) => html`<main id="transactions" class="${mainClass}">

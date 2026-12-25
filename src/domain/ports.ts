@@ -13,8 +13,14 @@ export interface Ledger {
    * Grava o que o dono mudou. Um comando repetido não grava de novo. Falso quando não havia o que mudar.
    */
   perform(
-    command: { commandId: string; transactionId?: string },
-    decide: (current: { transaction?: Transaction; tags: Tag[]; bankNames: BankNames; budgets: Budgets }) => Fact[],
+    command: { commandId: string; transactionId?: string; accountId?: string },
+    decide: (current: {
+      transaction?: Transaction
+      account?: Account
+      tags: Tag[]
+      bankNames: BankNames
+      budgets: Budgets
+    }) => Fact[],
   ): Promise<boolean>
   /** As iniciais e as que o dono criou, em ordem alfabética. */
   tags(): Promise<Tag[]>
@@ -116,10 +122,18 @@ export interface DriveReports {
 }
 
 /** Como foi a última leitura de uma conexão. */
-export type ConnectionReport = { readAt?: number; authorizedUntil?: number; problem?: string }
+export type ConnectionReport = {
+  readAt?: number
+  /** A versão do app que a leu. Uma mais nova pode buscar o que esta não buscava. */
+  readBy?: string
+  authorizedUntil?: number
+  problem?: string
+}
 export type SyncReport = {
   attemptedAt: number
   finishedAt?: number
+  /** A versão do app que a fez. Ausente nos relatórios de antes deste campo. */
+  appVersion?: string
   problems: string[]
   /** Por conexão. Ausente nos relatórios de antes deste campo. */
   connections?: Record<string, ConnectionReport>

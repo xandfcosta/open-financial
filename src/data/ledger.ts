@@ -73,7 +73,7 @@ export const ledger: Ledger = {
     return facts.length
   },
 
-  async perform({ commandId, transactionId }, decide) {
+  async perform({ commandId, transactionId, accountId }, decide) {
     // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
     const tx = await openForWriting()
     const values = tx.objectStore('values')
@@ -84,8 +84,9 @@ export const ledger: Ledger = {
     let bankNames = ((await values.get(BANK_NAMES)) as BankNames | undefined) ?? {}
     let budgets = ((await values.get(BUDGETS)) as Budgets | undefined) ?? NO_BUDGETS
     let transaction = transactionId ? await transactions.get(transactionId) : undefined
+    let account = accountId ? await tx.objectStore('accounts').get(accountId) : undefined
 
-    const facts = decide({ transaction, tags: allTags(tags), bankNames, budgets })
+    const facts = decide({ transaction, account, tags: allTags(tags), bankNames, budgets })
     if (!facts.length) return false
     await append(tx, facts)
     for (const fact of facts) {
@@ -93,7 +94,9 @@ export const ledger: Ledger = {
       bankNames = applyToBankNames(bankNames, fact)
       budgets = applyToBudgets(budgets, fact)
       transaction = applyToTransaction(transaction, fact)
+      account = applyToAccount(account, fact)
     }
+    if (account) tx.objectStore('accounts').put(account)
     if (transaction) transactions.put(transaction)
     values.put(tags, TAGS)
     values.put(bankNames, BANK_NAMES)

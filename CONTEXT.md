@@ -25,6 +25,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   (`BankNamed`), que vale em todos os aparelhos.
 - **Detalhe da conta** (`detail`): o que o banco informa além do nome e do saldo, como limite, vencimento e
   cheque especial. Muda de banco para banco, e o que não vem não aparece.
+- **Fatura** (`bill`): o que se paga de um cartão de uma vez. O mês dela é o do **vencimento**. É **aberta** a que
+  ainda recebe compras, **próxima** a que vem depois e **fechada** a que o banco já somou.
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.
 - **Trecho** (`span`): um intervalo do histórico de um aparelho. O nome de cada arquivo do
   Drive diz o trecho que ele cobre.

@@ -1,14 +1,25 @@
 import { html } from 'hono/html'
+import { type CardBill, currentBillCents } from '../../domain/card-bills.ts'
 import type { NetWorth } from '../../domain/month-summary.ts'
 import type { Account } from '../../domain/projection.ts'
 import { capitalize, dayLabel, money, shortDayLabel } from '../format.ts'
 import type { Fragment } from '../stream.ts'
 import { bankLogo } from './bank-logo.ts'
+import { billsAddress } from './bills.ts'
 import { cardFace } from './card-face.ts'
 import { mainClass } from './layout.ts'
 import { sheet } from './sheet.ts'
 
-export type AccountsData = { accounts: Account[]; worth: NetWorth[]; hasBanks: boolean }
+/** As faturas do cartão, no dia de hoje. */
+export type AccountBills = { bills: CardBill[]; today: string }
+export type AccountsData = {
+  accounts: Account[]
+  worth: NetWorth[]
+  hasBanks: boolean
+  billsOf: (account: Account) => AccountBills
+}
+
+const openBillOf = ({ bills }: AccountBills) => bills.find(({ status }) => status === 'open')
 
 const signLook = (cents: number) => (cents < 0 ? 'text-bad' : 'text-good')
 const balanceText = ({ balance, currency }: Account) => (balance ? money(balance.cents, currency) : '—')
@@ -39,29 +50,47 @@ export function usedLimit({ detail }: Account) {
   return Math.max(0, detail.creditLimit - detail.availableLimit)
 }
 
-/** O limite inteiro numa barra: o que já foi usado e o que ainda está disponível. */
-export function limitBar(account: Account) {
+/** O limite inteiro numa barra: a fatura atual, o que já está nas próximas e o que ainda dá para usar. */
+export function limitBar(account: Account, cardBills: AccountBills) {
   const { currency, detail } = account
   const used = usedLimit(account)
   if (!detail?.creditLimit || detail.availableLimit === undefined || used === undefined) return
-  const share = Math.min(100, (used / detail.creditLimit) * 100)
-  // Um respiro separa as duas partes, menos quando só existe uma.
-  const start = share > 0 && share < 100 ? Math.min(100, share + 1) : share
-  const part = (label: string, cents: number, dot: string, look: string) =>
-    html`<span class="min-w-0 ${look}"><span class="flex items-center gap-1.5 text-sm text-muted"><span class="size-2 shrink-0 rounded-full ${dot}"></span>${label}</span><span class="block font-semibold tabular-nums">${money(cents, currency)}</span></span>`
-  return html`<span class="limit-bar block w-full"><svg viewBox="0 0 100 4" preserveAspectRatio="none" class="h-2.5 w-full overflow-hidden rounded-full" aria-hidden="true"><rect width="${share}" height="4" class="fill-ink"/><rect x="${start}" width="${100 - start}" height="4" class="fill-good"/></svg>
-<span class="mt-2 flex justify-between gap-3">${part('Limite usado', used, 'bg-ink', '')}${part('Disponível', detail.availableLimit, 'bg-good', 'flex flex-col items-end')}</span></span>`
+  const current = Math.min(used, Math.max(0, currentBillCents(cardBills.bills, cardBills.today)))
+  const available = { label: 'Disponível', cents: detail.availableLimit, fill: 'fill-good', dot: 'bg-good' }
+  const segments = openBillOf(cardBills)
+    ? [
+        { label: 'Fatura atual', cents: current, fill: 'fill-ink', dot: 'bg-ink' },
+        { label: 'Próximas', cents: used - current, fill: 'fill-edge', dot: 'bg-edge' },
+        available,
+      ]
+    : [{ label: 'Limite usado', cents: used, fill: 'fill-ink', dot: 'bg-ink' }, available]
+  const share = (cents: number) => Math.min(100, Math.max(0, (cents / Number(detail.creditLimit)) * 100))
+  let taken = 0
+  const bars = segments.map(({ cents, fill }) => {
+    const size = Math.min(100 - taken, share(cents))
+    // Um respiro separa uma parte da anterior.
+    const gap = taken > 0 && size > 1 ? 1 : 0
+    const bar = html`<rect x="${taken + gap}" width="${size - gap}" height="4" class="${fill}"/>`
+    taken += size
+    return bar
+  })
+  const legend = segments.map(
+    ({ label, cents, dot }) =>
+      html`<span class="flex min-w-0 flex-col last:items-end"><span class="flex items-center gap-1.5 text-sm text-muted"><span class="size-2 shrink-0 rounded-full ${dot}"></span>${label}</span><span class="font-semibold tabular-nums">${money(cents, currency)}</span></span>`,
+  )
+  return html`<span class="limit-bar block w-full"><svg viewBox="0 0 100 4" preserveAspectRatio="none" class="h-2.5 w-full overflow-hidden rounded-full" aria-hidden="true">${bars}</svg>
+<span class="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1">${legend}</span></span>`
 }
 
-const cardTile = (account: Account) =>
+const cardTile = (account: Account, cardBills: AccountBills) =>
   html`<li><button type="button" value="${account.accountId}" class="credit-card group flex w-full cursor-pointer flex-col gap-2 rounded-2xl text-left" ${openSheet}>
-<span class="block w-full transition-transform group-hover:-translate-y-0.5">${cardFace(account)}</span>
+<span class="block w-full transition-transform group-hover:-translate-y-0.5">${cardFace(account, openBillOf(cardBills))}</span>
 <span class="flex w-full justify-between gap-3 px-1 text-sm text-muted"><span class="truncate">${account.institution}</span><span class="shrink-0">${readLabel(account)}</span></span>
-${limitBar(account) ?? ''}</button></li>`
+${limitBar(account, cardBills) ?? ''}</button></li>`
 
 const byBank = (a: Account, b: Account) => a.institution.localeCompare(b.institution) || a.name.localeCompare(b.name)
 
-export function accountsPage({ accounts, worth, hasBanks }: AccountsData) {
+export function accountsPage({ accounts, worth, hasBanks, billsOf }: AccountsData) {
   const sorted = [...accounts].sort(byBank)
   const group = (title: string, kind: Account['kind'], tile: (account: Account) => Fragment) => {
     const found = sorted.filter((account) => account.kind === kind)
@@ -74,7 +103,7 @@ export function accountsPage({ accounts, worth, hasBanks }: AccountsData) {
 ${accounts.length ? '' : empty}
 ${worth.map(summary)}
 ${group('Contas', 'bank', accountTile)}
-${group('Cartões', 'credit', cardTile)}
+${group('Cartões', 'credit', (account) => cardTile(account, billsOf(account)))}
 </main>`
 }
 
@@ -85,19 +114,25 @@ const cardLabel = (parts: (string | undefined)[]) =>
     .map((part) => capitalize(part.toLowerCase()))
     .join(' ')
 
-export function accountSheet(account: Account) {
+export function accountSheet(account: Account, cardBills: AccountBills) {
   const { accountId, kind, institution, name, currency, balance, detail } = account
   const amount = (cents: number | undefined) => cents !== undefined && money(cents, currency)
   const isCard = kind === 'credit'
-  const bar = isCard ? limitBar(account) : undefined
+  const bar = isCard ? limitBar(account, cardBills) : undefined
+  const open = openBillOf(cardBills)
+  // O que o banco informa pode ser da fatura que já venceu.
+  const isCurrent = !detail?.dueDay || detail.dueDay >= cardBills.today
+  const closeDay = open?.closeDay ?? (isCurrent ? detail?.closeDay : undefined)
+  const dueDay = open?.dueDay ?? (isCurrent ? detail?.dueDay : undefined)
   const informed: [string, string | false | undefined][] = isCard
     ? [
         ['Limite', amount(detail?.creditLimit)],
         // A barra já mostra o disponível.
         ['Limite disponível', !bar && amount(detail?.availableLimit)],
-        ['Fechamento', detail?.closeDay && dayLabel(detail.closeDay)],
-        ['Vencimento', detail?.dueDay && dayLabel(detail.dueDay)],
-        ['Pagamento mínimo', amount(detail?.minimumPayment)],
+        ['Fatura aberta', open && amount(open.cents)],
+        ['Fechamento previsto', closeDay && dayLabel(closeDay)],
+        ['Vencimento', dueDay && dayLabel(dueDay)],
+        ['Pagamento mínimo', isCurrent && amount(detail?.minimumPayment)],
         ['Bandeira', cardLabel([detail?.brand, detail?.level])],
       ]
     : [
@@ -117,6 +152,7 @@ export function accountSheet(account: Account) {
     content: html`<p class="flex items-center gap-3">${bankLogo(account)}<span class="min-w-0 truncate">${institution}</span></p>
 <p><span class="block text-sm text-muted">${isCard ? 'Em aberto' : 'Saldo'}${balance ? `, ${shortDayLabel(balance.day)}` : ''}</span><strong class="text-3xl font-semibold tabular-nums [font-stretch:120%] ${signLook(balance?.cents ?? 0)}">${total}</strong></p>
 ${rows.length ? html`<div id="account-detail">${bar ?? ''}<dl class="${bar ? 'mt-3' : ''}">${rows.map(row)}</dl></div>` : html`<p id="account-detail" class="text-muted">O banco não informou mais nada sobre ${isCard ? 'este cartão' : 'esta conta'}.</p>`}
-<a class="button w-full" href="/transactions?account=${encodeURIComponent(accountId)}">Ver transações</a>`,
+${isCard ? html`<a class="button w-full" href="${billsAddress(accountId)}">Ver faturas</a>` : ''}
+<a class="${isCard ? 'button-quiet' : 'button'} w-full" href="/transactions?account=${encodeURIComponent(accountId)}">Ver transações</a>`,
   })
 }

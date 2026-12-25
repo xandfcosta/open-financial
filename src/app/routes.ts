@@ -15,12 +15,13 @@ import {
   setTransactionBudget,
   withBudget,
 } from '../domain/budgets.ts'
+import { billDaysOf, billMonthOf, cardBills, setBillDays } from '../domain/card-bills.ts'
 import { dayOf, isDay, isMonth } from '../domain/day.ts'
 import type { Fact } from '../domain/events.ts'
 import { needsTag, setMonthCount } from '../domain/month-count.ts'
 import { latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
-import type { Transaction } from '../domain/projection.ts'
+import type { Account, Transaction } from '../domain/projection.ts'
 import { createTag, isTagColor, setTag, type Tag } from '../domain/tags.ts'
 import { isKind, isOrder, ORDERS, type TransactionFilter } from '../domain/transaction-filter.ts'
 import { createActivity } from './activity.ts'
@@ -35,6 +36,7 @@ import { createSync } from './sync.ts'
 import { accountSheet, accountsPage } from './views/accounts.ts'
 import { initialsLogo } from './views/bank-logo.ts'
 import { bankProblem, bankSettings, bankSheet, keyProblem, keySheet, newBankSheet } from './views/banks.ts'
+import { billsPage } from './views/bills.ts'
 import { planPage, planProblem } from './views/budget-plan.ts'
 import { budgetPage, tagBudgetSheet } from './views/budgets.ts'
 import {
@@ -66,7 +68,7 @@ const TICK_MS = 1000
 const LET_OVERVIEW_START_MS = 3000
 const RECENT = 8
 
-const SCREENS = ['/', '/transactions', '/budget', '/budget/plan', '/tags', '/settings']
+const SCREENS = ['/', '/transactions', '/budget', '/budget/plan', '/accounts', '/bills', '/tags', '/settings']
 /** A tela do app em `address`, com os filtros dela. Ausente se for outro endereço: a volta do Google não leva a outro site. */
 function screenAt(address: string | undefined) {
   if (!address) return
@@ -85,7 +87,10 @@ function readPlan(fields: Record<string, string | undefined>): MonthPlan | undef
   return isShares(shares) && isBase(base) ? { shares, base } : undefined
 }
 
-/** O que não serve de filtro é ignorado, como se não tivesse sido escolhido. */
+/**
+ * O que não serve de filtro é ignorado, como se não tivesse sido escolhido. `month` é o mês da tela, vazio
+ * quando ela mostra uma fatura, que passa de um mês para o outro.
+ */
 function readFilter(query: Record<string, string | undefined>, month: string): TransactionFilter {
   const { q = '', account = '', tag = '', budget, kind, day = '', min, max } = query
   const amount = (text: string | undefined) => {
@@ -248,16 +253,32 @@ export function createApp(deps: Deps) {
   const findTransaction = async (id: string) =>
     (await ledger.transactions()).find(({ transactionId }) => transactionId === id)
   const thisMonth = () => dayOf(now()).slice(0, 7)
+  /** A fatura pedida no endereço, com as transações dela. Ausente se o endereço não pede uma ou se a conta não é um cartão. */
+  function findBill(all: Transaction[], accounts: Account[], query: Record<string, string | undefined>) {
+    const { bill: month } = query
+    const card = accounts.find(({ accountId, kind }) => kind === 'credit' && accountId === query.account)
+    if (!card || !isMonth(month)) return
+    const days = billDaysOf(card)
+    return {
+      bill: cardBills(card, all, dayOf(now())).find((bill) => bill.month === month) ?? { month },
+      transactions: all.filter(
+        (transaction) => transaction.accountId === card.accountId && billMonthOf(transaction, days) === month,
+      ),
+    }
+  }
   async function readTransactions(c: Context) {
     const asked = c.req.query('month') ?? ''
     const month = isMonth(asked) ? asked : thisMonth()
-    const [transactions, context] = await Promise.all([monthTransactions(month), readRowContext()])
+    const [all, context] = await Promise.all([ledger.transactions(), readRowContext()])
     const order = c.req.query('order')
+    const bill = findBill(all, context.accounts, c.req.query())
     return {
       month,
-      filter: readFilter(c.req.query(), month),
+      bill: bill?.bill,
+      today: dayOf(now()),
+      filter: readFilter(c.req.query(), bill ? '' : month),
       order: isOrder(order) ? order : ORDERS[0],
-      transactions,
+      transactions: bill?.transactions ?? all.filter(({ day }) => day.startsWith(month)),
       ...context,
     }
   }
@@ -285,8 +306,25 @@ export function createApp(deps: Deps) {
     return withBankNames(accounts, names)
   }
   async function renderAccounts() {
-    const [accounts, connected] = await Promise.all([readAccounts(), hasBanks(secrets)])
-    return accountsPage({ accounts, worth: netWorth(accounts), hasBanks: connected })
+    const [accounts, connected, billsOf] = await Promise.all([readAccounts(), hasBanks(secrets), readBills()])
+    return accountsPage({ accounts, worth: netWorth(accounts), hasBanks: connected, billsOf })
+  }
+  /** Lê as transações uma vez só, para as faturas de qualquer cartão. */
+  async function readBills() {
+    const transactions = await ledger.transactions()
+    const today = dayOf(now())
+    return (card: Account) => ({ bills: cardBills(card, transactions, today), today })
+  }
+  async function renderBills(asked: string | undefined) {
+    const [accounts, billsOf] = await Promise.all([readAccounts(), readBills()])
+    const cards = accounts.filter(({ kind }) => kind === 'credit')
+    const card = cards.find(({ accountId }) => accountId === asked) ?? cards[0]
+    if (!card) return billsPage({ cards, bills: [], today: dayOf(now()) })
+    const [credential, report] = await Promise.all([readCredential(secrets), reports.last()])
+    const { connectionId } = card
+    const willBeRead = credential?.itemIds.includes(connectionId)
+    const isUnread = willBeRead && report?.connections?.[connectionId]?.readBy !== deps.version.id
+    return billsPage({ cards, card, days: billDaysOf(card), isUnread, ...billsOf(card) })
   }
   async function renderTags() {
     const month = thisMonth()
@@ -436,8 +474,21 @@ export function createApp(deps: Deps) {
   app.get('/accounts', async (c) => page(c, { title: 'Contas', section: 'accounts' }, renderAccounts))
   app.get('/accounts/sheet', async (c) => {
     const id = c.req.query('id')
-    const account = (await readAccounts()).find(({ accountId }) => accountId === id)
-    return account ? c.html(await accountSheet(account)) : c.text('Conta não encontrada.', 404)
+    const [accounts, billsOf] = await Promise.all([readAccounts(), readBills()])
+    const account = accounts.find(({ accountId }) => accountId === id)
+    return account ? c.html(await accountSheet(account, billsOf(account))) : c.text('Conta não encontrada.', 404)
+  })
+  app.get('/bills', async (c) =>
+    page(c, { title: 'Faturas', section: 'accounts' }, () => renderBills(c.req.query('card'))),
+  )
+  app.post('/bills/days', async (c) => {
+    const { commandId, accountId, closeDay, dueDay } = await readFields(c)
+    if (!commandId || !accountId) return c.text('Pedido incompleto.', 400)
+    await ledger.perform({ commandId, accountId }, ({ account }) =>
+      setBillDays(account, { closeDay: Number(closeDay), dueDay: Number(dueDay) }),
+    )
+    sendSoon(c)
+    return c.html(html`${renderBills(accountId)}${toast('Dias da fatura salvos.')}`)
   })
   app.get('/bank-logos/:connector{\\d+}', async (c) => {
     const svg = await logos.read(c.req.param('connector'))
@@ -494,6 +545,7 @@ export function createApp(deps: Deps) {
     '/transactions': renderTransactions,
     '/budget': (c) => renderBudget(c.req.query('month')),
     '/accounts': renderAccounts,
+    '/bills': (c) => renderBills(c.req.query('card')),
     '/tags': renderTags,
     '/settings': renderConnections,
   }

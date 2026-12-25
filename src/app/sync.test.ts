@@ -4,7 +4,7 @@ import type { Bank, Ledger, Secrets, SyncReport } from '../domain/ports.ts'
 import type { AccountSnapshot } from '../domain/reconcile.ts'
 import { createSync, SYNC_EVERY_MS } from './sync.ts'
 
-function setup({ connected = true, last = undefined as SyncReport | undefined } = {}) {
+function setup({ connected = true, last = undefined as SyncReport | undefined, version = 'v1' } = {}) {
   const state = {
     now: 1000,
     report: last,
@@ -44,6 +44,7 @@ function setup({ connected = true, last = undefined as SyncReport | undefined } 
       run: async () => void state.steps.push('troca'),
       whenIdle: (work) => work(),
     },
+    version: { id: version },
     now: () => state.now,
   })
   return { state, sync }
@@ -56,8 +57,9 @@ test('troca com o Drive, lê todos os bancos e troca de novo', async () => {
   assert.deepEqual(state.report, {
     attemptedAt: 1000,
     finishedAt: 1000,
+    appVersion: 'v1',
     problems: [],
-    connections: { 1: { readAt: 1000 }, 2: { readAt: 1000 } },
+    connections: { 1: { readAt: 1000, readBy: 'v1' }, 2: { readAt: 1000, readBy: 'v1' } },
   })
 })
 
@@ -65,7 +67,7 @@ test('sem banco conectado, só troca com o Drive, e não diz que leu o banco', a
   const { state, sync } = setup({ connected: false })
   await sync.run()
   assert.deepEqual(state.steps, ['troca', 'troca'])
-  assert.deepEqual(state.report, { attemptedAt: 1000, problems: [] })
+  assert.deepEqual(state.report, { attemptedAt: 1000, appVersion: 'v1', problems: [] })
 })
 
 test('um banco que falha é avisado e não impede o outro', async () => {
@@ -78,8 +80,9 @@ test('um banco que falha é avisado e não impede o outro', async () => {
   assert.deepEqual(state.report, {
     attemptedAt: 1000,
     finishedAt: 2,
+    appVersion: 'v1',
     problems: ['Conexão: o Pluggy respondeu 500'],
-    connections: { 1: { readAt: 2, problem: 'o Pluggy respondeu 500' }, 2: { readAt: 1000 } },
+    connections: { 1: { readAt: 2, problem: 'o Pluggy respondeu 500' }, 2: { readAt: 1000, readBy: 'v1' } },
   })
   assert.equal(await sync.isDue(), false)
 })
@@ -96,6 +99,16 @@ test('está na hora na primeira vez, depois do intervalo ou a pedido', async () 
   await sync.run()
   state.now += SYNC_EVERY_MS
   assert.equal(await sync.isDue(), true)
+})
+
+test('uma versão nova do app sincroniza logo, sem esperar o intervalo, e uma vez só', async () => {
+  const { state, sync } = setup()
+  await sync.run()
+  assert.equal(await sync.isDue(), false)
+  const updated = setup({ last: state.report, version: 'v2' })
+  assert.equal(await updated.sync.isDue(), true)
+  await updated.sync.run()
+  assert.equal(await updated.sync.isDue(), false)
 })
 
 test('interrompida no meio, a próxima abertura recomeça sem esperar o intervalo', async () => {
