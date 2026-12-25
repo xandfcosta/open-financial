@@ -1,4 +1,4 @@
-import { html, raw } from 'hono/html'
+import { html } from 'hono/html'
 import { BUDGET_CURRENCY, BUDGETS, type Budgets, budgetWith, isSaved } from '../../domain/budgets.ts'
 import type { CardBill } from '../../domain/card-bills.ts'
 import { daysIn, shiftMonth } from '../../domain/day.ts'
@@ -15,8 +15,8 @@ import {
   type TransactionFilter,
 } from '../../domain/transaction-filter.ts'
 import { dayLabel, money, monthLabel } from '../format.ts'
-import type { Fragment } from '../stream.ts'
 import { billState, billsAddress } from './bills.ts'
+import { addressWith, column, filterChips, filterForm, labeled, option, select, sortableColumn } from './filters.ts'
 import { lineIcon } from './icons.ts'
 import { mainClass } from './layout.ts'
 import { COLUMNS, type TransactionListData, transactionTable } from './transaction-list.ts'
@@ -62,7 +62,7 @@ function address({ month, bill, filter, order }: TransactionsView) {
     max: amountField(max),
     order: order === 'newest' ? '' : order,
   }
-  return '/transactions?' + new URLSearchParams(Object.entries(fields).filter(([, value]) => value))
+  return addressWith('/transactions', fields)
 }
 /** O mês ou a fatura vizinha. O dia escolhido é de um só, e não segue para outro. */
 const neighbor = ({ month, bill, filter, order }: TransactionsView, delta: number) =>
@@ -73,46 +73,32 @@ const neighbor = ({ month, bill, filter, order }: TransactionsView, delta: numbe
     order,
   })
 
-const option = (value: string, name: string, chosen: string) =>
-  html`<option value="${value}" ${value === chosen ? 'selected' : ''}>${name}</option>`
-
-const CLOSE_FILTERS = "document.getElementById('filter-dialog').close()"
-
-/**
- * Os filtros moram no endereço, e a conexão ao vivo recomeça com eles. O Datastar não mexe no
- * formulário depois de aberto: uma atualização não apaga o que está sendo digitado nem fecha a folha.
- */
 function filters({ month, bill, filter, order, accounts, tags }: TransactionsData) {
   const { text, accountId, tagId, budgetId, kind, day, min, max } = filter
-  const labeled = (label: string, field: Fragment, look = '') =>
-    html`<label class="block min-w-0 text-sm font-medium ${look}">${label}${field}</label>`
-  const select = (name: string, label: string, options: Fragment) =>
-    labeled(label, html`<select name="${name}" class="field">${options}</select>`)
   const amount = (name: string, label: string, cents: number | undefined) =>
     labeled(
       label,
       html`<input type="number" inputmode="decimal" min="0" step="0.01" name="${name}" value="${amountField(cents)}" placeholder="0,00" class="field">`,
     )
-  return html`<form id="filters" data-ignore-morph role="search" autocomplete="off" class="mt-4 flex gap-2" data-on:submit="document.activeElement.blur(); ${raw(CLOSE_FILTERS)}" data-on:input__debounce.150ms="history.replaceState(null, '', '/transactions?' + new URLSearchParams([...new FormData(el)].filter(([, value]) => value))); @get('/transactions/list' + location.search); document.getElementById('live').dispatchEvent(new CustomEvent('live'))">
-${bill ? html`<input type="hidden" name="bill" value="${bill.month}">` : html`<input type="hidden" name="month" value="${month}">`}
-<input type="search" name="q" value="${text}" placeholder="Buscar por nome ou tag" aria-label="Buscar por nome ou tag" class="field mt-0 min-h-11 min-w-0 flex-1">
-<button type="button" id="open-filters" class="button-quiet shrink-0" aria-haspopup="dialog" data-on:click="document.getElementById('filter-dialog').showModal()">${lineIcon('M4 7h16M7 12h10M10 17h4')}Filtros</button>
-<dialog id="filter-dialog" class="sheet" aria-labelledby="filter-title" data-on:click="evt.target === el && el.close()"><div class="space-y-4">
-<div class="flex items-start justify-between gap-4"><h2 id="filter-title" tabindex="-1" autofocus class="pt-2 outline-none">Filtros</h2>
-<button type="button" class="button-quiet shrink-0 border-0 px-3" aria-label="Fechar" data-on:click="${raw(CLOSE_FILTERS)}">${lineIcon('m6 6 12 12M18 6 6 18')}</button></div>
-<div class="grid grid-cols-2 gap-x-3 gap-y-4">
-${select('account', 'Conta', html`${option('', 'Todas', accountId)}${accounts.map((account) => option(account.accountId, account.name, accountId))}`)}
+  return filterForm({
+    path: '/transactions',
+    text,
+    placeholder: 'Buscar por nome ou tag',
+    submit: 'Ver transações',
+    hidden: bill
+      ? html`<input type="hidden" name="bill" value="${bill.month}">`
+      : html`<input type="hidden" name="month" value="${month}">`,
+    fields: html`${select('account', 'Conta', html`${option('', 'Todas', accountId)}${accounts.map((account) => option(account.accountId, account.name, accountId))}`)}
 ${select('tag', 'Tag', html`${option('', 'Todas', tagId)}${option(NO_TAG, 'Sem tag', tagId)}${tags.map((tag) => option(tag.tagId, tag.name, tagId))}`)}
 ${select('budget', 'Orçamento', html`${option('', 'Todos', budgetId)}${BUDGETS.map(({ id, name }) => option(id, name, budgetId))}`)}
 ${select('kind', 'Tipo', html`${option('', 'Todos', kind)}${Object.entries(KIND_LABELS).map(([value, label]) => option(value, label, kind))}`)}
 ${amount('min', 'Valor de', min)}
 ${amount('max', 'Valor até', max)}
 ${labeled('Dia', html`<input type="date" name="day" value="${day}" ${bill ? '' : html`min="${month}-01" max="${month}-${daysIn(month)}"`} class="field">`)}
-${select('order', 'Ordem', html`${Object.entries(ORDER_LABELS).map(([value, label]) => option(value === 'newest' ? '' : value, label, order === 'newest' ? '' : order))}`)}</div>
-<button class="button w-full">Ver transações</button></div></dialog></form>`
+${select('order', 'Ordem', html`${Object.entries(ORDER_LABELS).map(([value, label]) => option(value === 'newest' ? '' : value, label, order === 'newest' ? '' : order))}`)}`,
+  })
 }
 
-/** O que está filtrado, em palavras. Tocar numa etiqueta tira só aquele filtro. */
 function chips(data: TransactionsData) {
   const { bill, filter, accounts, tags } = data
   const { text, accountId, tagId, budgetId, kind, day, min, max } = filter
@@ -130,24 +116,37 @@ function chips(data: TransactionsData) {
     min: min === undefined ? '' : `A partir de ${reais(min)}`,
     max: max === undefined ? '' : `Até ${reais(max)}`,
   }
-  const active = (Object.keys(labels) as (keyof TransactionFilter)[]).filter((key) => labels[key])
-  if (!active.length) return ''
-  const chip = (key: keyof TransactionFilter) =>
-    html`<li class="max-w-full"><a class="filter-chip inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-edge bg-panel pl-3 pr-2 text-sm hover:border-ink" href="${address({ ...data, filter: { ...filter, [key]: NO_FILTER[key] } })}"><span class="sr-only">Tirar o filtro </span><span class="truncate">${labels[key]}</span><svg viewBox="0 0 24 24" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></a></li>`
-  return html`<ul id="active-filters" aria-label="Filtros ligados" class="mt-3 flex flex-wrap items-center gap-2">${active.map(chip)}<li><a id="clear-filters" class="link px-1 text-sm" href="${address({ ...data, filter: { ...NO_FILTER, accountId: bill ? accountId : '' } })}">Limpar filtros</a></li></ul>`
+  return filterChips(
+    (Object.keys(labels) as (keyof TransactionFilter)[]).map((key) => ({
+      label: labels[key],
+      without: address({ ...data, filter: { ...filter, [key]: NO_FILTER[key] } }),
+    })),
+    address({ ...data, filter: { ...NO_FILTER, accountId: bill ? accountId : '' } }),
+  )
 }
 
 /** O título das colunas. O de data e o de valor trocam a ordem. */
 function tableHeader(data: TransactionsData) {
   const { order } = data
-  const sortable = (label: string, [down, up]: [Order, Order], look: string, before = '') => {
-    const isActive = order === down || order === up
-    const direction = order === up ? 'ascending' : 'descending'
-    const arrow = order === up ? 'm7 14 5-5 5 5' : 'm7 10 5 5 5-5'
-    return html`<span role="columnheader" aria-sort="${isActive ? direction : 'none'}" class="${look}">${before}<a class="inline-flex items-center gap-1 hover:text-ink ${isActive ? 'text-ink' : ''}" href="${address({ ...data, order: order === down ? up : down })}">${label}${isActive ? html`<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="${arrow}"/></svg>` : ''}</a></span>`
-  }
-  const column = (label: string) => html`<span role="columnheader">${label}</span>`
-  return html`<div role="rowgroup" class="max-lg:hidden"><div role="row" class="mx-4 grid items-center py-2.5 text-sm font-medium text-muted ${COLUMNS}">${sortable('Data', ['newest', 'oldest'], 'flex justify-between', 'Transação')}${column('Tag')}${column('Orçamento')}${column('Conta')}${sortable('Valor', ['largest', 'smallest'], 'text-right')}</div></div>`
+  const sorted = { order, address: (next: Order) => address({ ...data, order: next }) }
+  const byDay = sortableColumn<Order>({
+    ...sorted,
+    label: 'Data',
+    first: 'newest',
+    down: 'newest',
+    up: 'oldest',
+    look: 'flex justify-between',
+    before: 'Transação',
+  })
+  const byAmount = sortableColumn<Order>({
+    ...sorted,
+    label: 'Valor',
+    first: 'largest',
+    down: 'largest',
+    up: 'smallest',
+    look: 'text-right',
+  })
+  return html`<div role="rowgroup" class="max-lg:hidden"><div role="row" class="mx-4 grid items-center py-2.5 text-sm font-medium text-muted ${COLUMNS}">${byDay}${column('Tag')}${column('Orçamento')}${column('Conta')}${byAmount}</div></div>`
 }
 
 const amounts = (totals: { currency: string; cents: number }[]) =>
