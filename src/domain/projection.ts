@@ -3,6 +3,7 @@ import { applyToBankNames, type BankNames } from './bank-name.ts'
 import { applyToBudgets, type Budgets, NO_BUDGETS } from './budgets.ts'
 import { applyToBills, type BankBill, type BillDays } from './card-bills.ts'
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
+import { applyToInvestments, type Investments } from './investments.ts'
 import type { OwnMovement } from './own-movements.ts'
 import type { CreatedTag } from './tags.ts'
 
@@ -77,6 +78,7 @@ export function project(events: Iterable<LedgerEvent>) {
   let tags: CreatedTag[] = []
   let bankNames: BankNames = {}
   let budgets: Budgets = NO_BUDGETS
+  let investments: Investments = {}
   for (const event of [...unique.values()].sort(byClock)) {
     if (event.type === 'TagCreated' || event.type === 'TagColorSet') {
       tags = applyToTags(tags, event)
@@ -84,6 +86,8 @@ export function project(events: Iterable<LedgerEvent>) {
       bankNames = applyToBankNames(bankNames, event)
     } else if (event.type === 'BudgetPlanSet' || event.type === 'TagBudgetSet') {
       budgets = applyToBudgets(budgets, event)
+    } else if (event.type === 'InvestmentsRecorded') {
+      investments = applyToInvestments(investments, event)
     } else if ('transactionId' in event) {
       const transaction = applyToTransaction(transactions.get(event.transactionId), event)
       if (transaction) transactions.set(event.transactionId, transaction)
@@ -92,5 +96,5 @@ export function project(events: Iterable<LedgerEvent>) {
       if (account) accounts.set(event.accountId, account)
     }
   }
-  return { accounts, transactions, tags, bankNames, budgets }
+  return { accounts, transactions, tags, bankNames, budgets, investments }
 }

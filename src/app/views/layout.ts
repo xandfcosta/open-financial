@@ -6,7 +6,7 @@ import { toastPlace } from './feedback.ts'
 import { lineIcon } from './icons.ts'
 import { sheetPlace } from './sheet.ts'
 
-export type Section = 'overview' | 'transactions' | 'budget' | 'accounts' | 'tags' | 'settings'
+export type Section = 'overview' | 'transactions' | 'budget' | 'accounts' | 'investments' | 'tags' | 'settings'
 const LINKS: { section: Section; href: string; label: string; icon: string }[] = [
   { section: 'overview', href: '/', label: 'Início', icon: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z' },
   {
@@ -22,6 +22,12 @@ const LINKS: { section: Section; href: string; label: string; icon: string }[] =
     label: 'Contas',
     icon: 'M4 10l8-5 8 5zM6.5 10v7M12 10v7M17.5 10v7M4 19.5h16',
   },
+  {
+    section: 'investments',
+    href: '/investments',
+    label: 'Investimentos',
+    icon: 'M4 17l5.5-5.5 4 3.5L20 8M15 8h5v5',
+  },
   { section: 'tags', href: '/tags', label: 'Tags', icon: 'M4 4h8l8 8-8 8-8-8zM8.5 8.5h.01' },
   {
     section: 'settings',
@@ -32,7 +38,7 @@ const LINKS: { section: Section; href: string; label: string; icon: string }[] =
 ]
 
 // No celular só cabem cinco itens. Estes ficam atrás de "Mais".
-const MORE: Section[] = ['tags', 'settings']
+const MORE: Section[] = ['investments', 'tags', 'settings']
 
 const BAR_ITEM =
   'min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-[0.8125rem] md:min-h-11 md:flex-none md:flex-row md:justify-start md:gap-3 md:px-3 md:text-base'

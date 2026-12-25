@@ -1,3 +1,4 @@
+import { newInvestments } from '../domain/investments.ts'
 import type { Bank, ConnectionReport, Ledger, Secrets, SyncReport, SyncReports } from '../domain/ports.ts'
 import { reconcile } from '../domain/reconcile.ts'
 import type { Activity } from './activity.ts'
@@ -107,6 +108,8 @@ async function readBanks(
         await ledger.record(snapshot.account.accountId, (current) => reconcile(current, snapshot))
         activity?.report(`${institution}: ${snapshot.account.name} em dia`)
       }
+      const investments = await connection.investments()
+      if (investments) await ledger.recordInvestments((known) => newInvestments(known, connectionId, investments))
       report.readAt = now()
       report.readBy = version.id
     } catch (error) {

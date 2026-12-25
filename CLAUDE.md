@@ -68,6 +68,10 @@ errada; não contorne a regra com `biome-ignore`.
 - Sem o banco, a compra do dia do fechamento entra na fatura seguinte.
 - A fatura não muda o mês em que a compra conta no orçamento.
 
+**Investimentos** ([0020](adr/0020-o-investimento-soma-ao-saldo-e-vem-numa-lista-so.md))
+- Somam ao patrimônio pelo valor líquido. "Livre hoje", em Contas, não os inclui.
+- O evento leva a lista inteira da conexão. Só uma leitura completa do banco pode esvaziá-la.
+
 **Dinheiro e datas**
 - Dinheiro é inteiro em centavos, com a moeda junto. Nunca some ponto flutuante.
 - O Pluggy manda a data em UTC, e a meia-noite de Brasília chega como 03:00. O dia da

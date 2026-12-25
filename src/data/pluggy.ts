@@ -2,6 +2,7 @@ import { type AccountDetail, cleanDetail } from '../domain/account-detail.ts'
 import type { BankBill } from '../domain/card-bills.ts'
 import { dayOf, isMonth } from '../domain/day.ts'
 import type { TransactionDetails } from '../domain/events.ts'
+import type { BankInvestments, Investment, InvestmentKind } from '../domain/investments.ts'
 import type { Bank, BankCredential, BankKey, Secrets } from '../domain/ports.ts'
 import type { AccountSnapshot } from '../domain/reconcile.ts'
 import { type Brand, bankOf } from './bank-codes.ts'
@@ -68,6 +69,19 @@ export type PluggyBill = {
   totalAmount: number
   totalAmountCurrencyCode?: string | null
   payments?: { amount: number }[] | null
+}
+export type PluggyInvestment = {
+  id: string
+  name: string
+  type: string
+  subtype?: string | null
+  status?: string | null
+  currencyCode: string
+  /** Líquido. O bruto é `amount`, e a diferença são os impostos. */
+  balance: number
+  /** O que foi aplicado, sem a parte que já foi resgatada. */
+  amountOriginal?: number | null
+  dueDate?: string | null
 }
 type PluggyItem = {
   status: string
@@ -157,6 +171,34 @@ export function toBillMonths(account: PluggyAccount, transactions: PluggyTransac
   )
 }
 
+const INVESTMENT_TYPES: Record<string, InvestmentKind> = {
+  FIXED_INCOME: 'fixed_income',
+  EQUITY: 'equity',
+  ETF: 'equity',
+  MUTUAL_FUND: 'fund',
+}
+function investmentKind({ type, subtype }: PluggyInvestment): InvestmentKind {
+  if (subtype === 'TREASURY') return 'treasury'
+  if (subtype === 'RETIREMENT') return 'retirement'
+  return INVESTMENT_TYPES[type] ?? 'other'
+}
+
+/** O banco continua mandando, zerado, o que já foi todo resgatado. */
+export const toInvestments = (investments: PluggyInvestment[]): Investment[] =>
+  investments
+    .filter(
+      ({ status, balance }) => status !== 'TOTAL_WITHDRAWAL' && Number.isFinite(balance) && toCents(balance) !== 0,
+    )
+    .map((investment) => ({
+      investmentId: investment.id,
+      name: investment.name.trim(),
+      kind: investmentKind(investment),
+      currency: investment.currencyCode,
+      cents: toCents(investment.balance),
+      invested: investment.amountOriginal == null ? null : toCents(investment.amountOriginal),
+      dueDay: isDate(investment.dueDate) ? plainDay(investment.dueDate) : null,
+    }))
+
 /** Só o que o banco informou. */
 export function toDetail(account: PluggyAccount, brand: Brand | undefined): AccountDetail {
   const { balance, bankData, creditData } = account
@@ -231,26 +273,31 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
     }
   }
 
-  async function allTransactions(credential: BankCredential, accountId: string) {
-    const found: PluggyTransaction[] = []
+  /** Percorre todas as páginas de um endpoint `/v2`. */
+  async function readAll<T>(credential: BankCredential, step: string, path: string, filter: Record<string, string>) {
+    const found: T[] = []
     let after: string | null = null
     do {
-      const query = new URLSearchParams({ accountId })
+      const query = new URLSearchParams(filter)
       if (after) query.set('after', after)
-      const page: { next: string | null; results: PluggyTransaction[] } = await get(
-        credential,
-        'transações',
-        '/v2/transactions?' + query,
-      )
+      const page: { next: string | null; results: T[] } = await get(credential, step, path + '?' + query)
       found.push(...page.results)
       const nextAfter: string | null = page.next === null ? null : new URL(page.next, apiUrl).searchParams.get('after')
-      // Parar em silêncio aqui faria o app achar que transações sumiram do banco.
+      // Parar em silêncio aqui faria o app achar que algo sumiu do banco.
       if (page.next !== null && (!nextAfter || nextAfter === after))
         throw new Error('o Pluggy devolveu um cursor inválido')
       after = nextAfter
     } while (after)
     return found
   }
+  const allTransactions = (credential: BankCredential, accountId: string) =>
+    readAll<PluggyTransaction>(credential, 'transações', '/v2/transactions', { accountId })
+  /** Ausente quando o banco ou o plano não dá acesso aos investimentos, o que não impede de ler o resto. */
+  const allInvestments = (credential: BankCredential, itemId: string) =>
+    readAll<PluggyInvestment>(credential, 'investimentos', '/v2/investments', { itemId }).catch((error) => {
+      if (error instanceof PluggyError && [400, 403, 404].includes(error.status)) return undefined
+      throw error
+    })
 
   async function allBills(credential: BankCredential, accountId: string) {
     const found: PluggyBill[] = []
@@ -332,8 +379,14 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
           }
         }
       }
+      async function investments(): Promise<BankInvestments | undefined> {
+        if (!healthy) return
+        const found = await allInvestments(credential, connectionId)
+        const day = dayOf(item.lastUpdatedAt ?? new Date().toISOString())
+        return found && { institution, day, investments: toInvestments(found) }
+      }
       const authorizedUntil = item.consentExpiresAt ? Date.parse(item.consentExpiresAt) : undefined
-      return { institution, healthy, authorizedUntil, accounts: accounts() }
+      return { institution, healthy, authorizedUntil, accounts: accounts(), investments }
     },
   }
 }

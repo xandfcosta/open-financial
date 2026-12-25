@@ -2,6 +2,7 @@ import { applyToBankNames, type BankNames } from '../domain/bank-name.ts'
 import { applyToBudgets, type Budgets, NO_BUDGETS } from '../domain/budgets.ts'
 import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { Fact, LedgerEvent } from '../domain/events.ts'
+import { applyToInvestments, type Investments } from '../domain/investments.ts'
 import { markOwnMovements } from '../domain/own-movements.ts'
 import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
 import { applyToAccount, applyToTags, applyToTransaction, project, type Transaction } from '../domain/projection.ts'
@@ -21,6 +22,7 @@ async function clocksOf(device: string) {
   return keys.map((key) => Number(key.slice(device.length + 1))).sort((a, b) => a - b)
 }
 
+const INVESTMENTS = 'investments'
 // As tags criadas pelo dono, os nomes que ele deu aos bancos, os orçamentos e os últimos comandos dele.
 const TAGS = 'tags'
 const BANK_NAMES = 'bank.names'
@@ -73,6 +75,18 @@ export const ledger: Ledger = {
     return facts.length
   },
 
+  async recordInvestments(decide) {
+    // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
+    const tx = await openForWriting()
+    const values = tx.objectStore('values')
+    const current = ((await values.get(INVESTMENTS)) as Investments | undefined) ?? {}
+    const facts = decide(current)
+    await append(tx, facts)
+    if (facts.length) values.put(facts.reduce(applyToInvestments, current), INVESTMENTS)
+    await tx.done
+    return facts.length
+  },
+
   async perform({ commandId, transactionId, accountId }, decide) {
     // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
     const tx = await openForWriting()
@@ -110,6 +124,7 @@ export const ledger: Ledger = {
   transaction: async (transactionId) => (await database()).get('transactions', transactionId),
   accounts: async () => (await database()).getAll('accounts'),
   bankNames: async () => (await readValue<BankNames>(BANK_NAMES)) ?? {},
+  investments: async () => (await readValue<Investments>(INVESTMENTS)) ?? {},
   budgets: async () => (await readValue<Budgets>(BUDGETS)) ?? NO_BUDGETS,
 
   async transactions() {
@@ -159,7 +174,7 @@ export const ledger: Ledger = {
     }
     if (fresh.length) {
       // Um evento recebido pode ser anterior aos daqui, então não basta aplicá-lo por cima.
-      const { accounts, transactions, tags, bankNames, budgets } = project(history.values())
+      const { accounts, transactions, tags, bankNames, budgets, investments } = project(history.values())
       for (const id of new Set(fresh.flatMap((event) => ('accountId' in event ? [event.accountId] : [])))) {
         const account = accounts.get(id)
         if (account) tx.objectStore('accounts').put(account)
@@ -171,6 +186,7 @@ export const ledger: Ledger = {
       values.put(tags, TAGS)
       values.put(bankNames, BANK_NAMES)
       values.put(budgets, BUDGETS)
+      values.put(investments, INVESTMENTS)
       values.put(clock, 'clock')
     }
     values.put(received, RECEIVED)

@@ -30,6 +30,10 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Soma das compras contra o total do banco | 12 de 16 faturas ao centavo, 2 por centavos; as 2 mais antigas têm compras fora do período lido |
 | Compra no dia do fechamento, num cartão real | na fatura seguinte, 12 de 12 |
 | Dia do fechamento, num cartão real | 4 dias diferentes em 16 faturas |
+| Investimentos de duas conexões reais (`/v2/investments`) | 5 e 48, das quais 14 já resgatadas e zeradas |
+| Valor da aplicação (`balance`) | líquido nas 39 em aberto: o bruto menos os impostos |
+| Compras de CDB contra as aplicações que saem da conta | 26 e 26, nos mesmos 18 dias |
+| Rendimento dos CDBs pelo valor aplicado (`amountOriginal`) | de 13,5% a 14,5% ao ano, como o CDI |
 | Cheque especial e aplicação automática em contas reais | informados, inclusive como zero |
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
 | Login e gravação no Google Drive de verdade | passou, em teste manual |

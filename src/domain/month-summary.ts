@@ -1,5 +1,6 @@
 import { BUDGET_CURRENCY, type Budgets, isSaved, monthBudget } from './budgets.ts'
 import { shiftMonth } from './day.ts'
+import type { Investment } from './investments.ts'
 import type { Account, Transaction } from './projection.ts'
 
 /** O que conta como gasto no mês, em real. O que se guarda fica fora, como em `monthBudget`. */
@@ -55,17 +56,21 @@ export function monthHistory(
     })
 }
 
-export type NetWorth = { currency: string; bank: number; credit: number; total: number }
-/** O que há nas contas menos o que se deve nos cartões, por moeda. A conta sem saldo conhecido fica fora. */
-export function netWorth(accounts: Account[]): NetWorth[] {
+export type NetWorth = { currency: string; bank: number; credit: number; invested: number; total: number }
+/**
+ * O que há nas contas e nos investimentos menos o que se deve nos cartões, por moeda. A conta sem saldo
+ * conhecido fica fora.
+ */
+export function netWorth(accounts: Account[], investments: Investment[] = []): NetWorth[] {
   const worth = new Map<string, NetWorth>()
-  for (const { currency, kind, balance } of accounts) {
-    if (!balance) continue
-    const sum = worth.get(currency) ?? { currency, bank: 0, credit: 0, total: 0 }
-    sum[kind] += balance.cents
-    sum.total += balance.cents
+  const add = (currency: string, part: 'bank' | 'credit' | 'invested', cents: number) => {
+    const sum = worth.get(currency) ?? { currency, bank: 0, credit: 0, invested: 0, total: 0 }
+    sum[part] += cents
+    sum.total += cents
     worth.set(currency, sum)
   }
+  for (const { currency, kind, balance } of accounts) if (balance) add(currency, kind, balance.cents)
+  for (const { currency, cents } of investments) add(currency, 'invested', cents)
   return [...worth.values()]
 }
 

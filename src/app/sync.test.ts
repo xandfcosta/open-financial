@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { BankInvestments } from '../domain/investments.ts'
 import type { Bank, Ledger, Secrets, SyncReport } from '../domain/ports.ts'
 import type { AccountSnapshot } from '../domain/reconcile.ts'
 import { createSync, SYNC_EVERY_MS } from './sync.ts'
@@ -10,6 +11,7 @@ function setup({ connected = true, last = undefined as SyncReport | undefined, v
     report: last,
     steps: [] as string[],
     failing: undefined as string | undefined,
+    investments: undefined as BankInvestments | undefined,
     onRecord: async () => {},
   }
   const bank = {
@@ -18,7 +20,12 @@ function setup({ connected = true, last = undefined as SyncReport | undefined, v
       async function* accounts() {
         yield { account: { accountId: id, name: 'Conta' }, transactions: [] } as unknown as AccountSnapshot
       }
-      return { institution: 'Banco ' + id, healthy: true, accounts: accounts() }
+      return {
+        institution: 'Banco ' + id,
+        healthy: true,
+        accounts: accounts(),
+        investments: async () => state.investments,
+      }
     },
   } as unknown as Bank
   const ledger = {
@@ -28,7 +35,12 @@ function setup({ connected = true, last = undefined as SyncReport | undefined, v
       await state.onRecord()
       return 0
     },
-  } as unknown as Ledger
+    recordInvestments: async (decide) => {
+      const facts = decide({})
+      state.steps.push('investimentos')
+      return facts.length
+    },
+  } as Partial<Ledger> as Ledger
   const credential = JSON.stringify({ clientId: 'id', clientSecret: 'segredo-inventado', itemIds: ['1', '2'] })
   const sync = createSync({
     bank,
@@ -61,6 +73,13 @@ test('troca com o Drive, lê todos os bancos e troca de novo', async () => {
     problems: [],
     connections: { 1: { readAt: 1000, readBy: 'v1' }, 2: { readAt: 1000, readBy: 'v1' } },
   })
+})
+
+test('os investimentos vêm depois das contas, e só quando o banco os informa', async () => {
+  const { state, sync } = setup()
+  state.investments = { institution: 'Banco', day: '2026-12-20', investments: [] }
+  await sync.run()
+  assert.deepEqual(state.steps, ['troca', 'banco 1', 'investimentos', 'banco 2', 'investimentos', 'troca'])
 })
 
 test('sem banco conectado, só troca com o Drive, e não diz que leu o banco', async () => {

@@ -18,6 +18,14 @@ import {
 import { billDaysOf, billMonthOf, cardBills, setBillDays } from '../domain/card-bills.ts'
 import { dayOf, isDay, isMonth } from '../domain/day.ts'
 import type { Fact } from '../domain/events.ts'
+import {
+  filterInvestments,
+  INVESTMENT_ORDERS,
+  isDueRange,
+  isInvestmentOrder,
+  NO_INVESTMENT_FILTER,
+} from '../domain/investment-filter.ts'
+import { groupInvestments, INVESTMENT_KINDS } from '../domain/investments.ts'
 import { needsTag, setMonthCount } from '../domain/month-count.ts'
 import { latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
@@ -48,6 +56,7 @@ import {
   toSendRow,
 } from './views/drive.ts'
 import { toast } from './views/feedback.ts'
+import { findGroup, investmentResults, investmentSheet, investmentsPage } from './views/investments.ts'
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
 import { HISTORY_MONTHS } from './views/month-panels.ts'
 import { driveRenewal, overview, recentSection } from './views/overview.ts'
@@ -68,7 +77,17 @@ const TICK_MS = 1000
 const LET_OVERVIEW_START_MS = 3000
 const RECENT = 8
 
-const SCREENS = ['/', '/transactions', '/budget', '/budget/plan', '/accounts', '/bills', '/tags', '/settings']
+const SCREENS = [
+  '/',
+  '/transactions',
+  '/budget',
+  '/budget/plan',
+  '/accounts',
+  '/bills',
+  '/investments',
+  '/tags',
+  '/settings',
+]
 /** A tela do app em `address`, com os filtros dela. Ausente se for outro endereço: a volta do Google não leva a outro site. */
 function screenAt(address: string | undefined) {
   if (!address) return
@@ -221,8 +240,9 @@ export function createApp(deps: Deps) {
   }
   async function renderOverview(c: Context, { opening = false } = {}) {
     const month = startedMonth(c.req.query('month'))
-    const [transactions, context, isDue, connected, driveState, driveReport] = await Promise.all([
+    const [transactions, investments, context, isDue, connected, driveState, driveReport] = await Promise.all([
       ledger.transactions(),
+      readInvestments(),
       readRowContext(),
       sync.isDue(),
       hasBanks(secrets),
@@ -240,7 +260,11 @@ export function createApp(deps: Deps) {
       byTag: spentByTag(budgets, inMonth),
       history: monthHistory(budgets, transactions, { month, count: HISTORY_MONTHS }),
       accounts,
-      worth: netWorth(accounts),
+      investments,
+      worth: netWorth(
+        accounts,
+        investments.flatMap((group) => group.investments),
+      ),
       recent: { transactions: latest(transactions), ...context },
       hasBanks: connected,
       hasDrive: Boolean(driveState?.connected),
@@ -309,6 +333,33 @@ export function createApp(deps: Deps) {
     const [accounts, connected, billsOf] = await Promise.all([readAccounts(), hasBanks(secrets), readBills()])
     return accountsPage({ accounts, worth: netWorth(accounts), hasBanks: connected, billsOf })
   }
+  /** As conexões que serão lidas e que esta versão ainda não leu: não se sabe o que elas informam. */
+  async function unreadBanks() {
+    const [credential, report] = await Promise.all([readCredential(secrets), reports.last()])
+    return (credential?.itemIds ?? []).filter((id) => report?.connections?.[id]?.readBy !== deps.version.id)
+  }
+  async function readInvestments() {
+    const [investments, names] = await Promise.all([ledger.investments(), ledger.bankNames()])
+    return groupInvestments(investments, names)
+  }
+  async function readInvestmentsView(c: Context) {
+    const { q = '', kind, bank: connectionId = '', due, order } = c.req.query()
+    const [groups, connected, unread] = await Promise.all([readInvestments(), hasBanks(secrets), unreadBanks()])
+    return {
+      groups,
+      filter: {
+        text: q,
+        kind: INVESTMENT_KINDS.find((each) => each === kind) ?? '',
+        connectionId,
+        due: isDueRange(due) ? due : '',
+      } as const,
+      order: isInvestmentOrder(order) ? order : INVESTMENT_ORDERS[0],
+      today: dayOf(now()),
+      hasBanks: connected,
+      unread: unread.length,
+    }
+  }
+  const renderInvestments = async (c: Context) => investmentsPage(await readInvestmentsView(c))
   /** Lê as transações uma vez só, para as faturas de qualquer cartão. */
   async function readBills() {
     const transactions = await ledger.transactions()
@@ -320,10 +371,7 @@ export function createApp(deps: Deps) {
     const cards = accounts.filter(({ kind }) => kind === 'credit')
     const card = cards.find(({ accountId }) => accountId === asked) ?? cards[0]
     if (!card) return billsPage({ cards, bills: [], today: dayOf(now()) })
-    const [credential, report] = await Promise.all([readCredential(secrets), reports.last()])
-    const { connectionId } = card
-    const willBeRead = credential?.itemIds.includes(connectionId)
-    const isUnread = willBeRead && report?.connections?.[connectionId]?.readBy !== deps.version.id
+    const isUnread = (await unreadBanks()).includes(card.connectionId)
     return billsPage({ cards, card, days: billDaysOf(card), isUnread, ...billsOf(card) })
   }
   async function renderTags() {
@@ -490,6 +538,15 @@ export function createApp(deps: Deps) {
     sendSoon(c)
     return c.html(html`${renderBills(accountId)}${toast('Dias da fatura salvos.')}`)
   })
+  app.get('/investments', async (c) => page(c, { title: 'Investimentos', section: 'investments' }, renderInvestments))
+  app.get('/investments/list', async (c) => c.html(await investmentResults(await readInvestmentsView(c))))
+  app.get('/investments/sheet', async (c) => {
+    const query = c.req.query()
+    const due = isDueRange(query.due) ? query.due : ''
+    const today = dayOf(now())
+    const group = findGroup(filterInvestments(await readInvestments(), { ...NO_INVESTMENT_FILTER, due }, today), query)
+    return group ? c.html(await investmentSheet(group, today, due)) : c.text('Investimento não encontrado.', 404)
+  })
   app.get('/bank-logos/:connector{\\d+}', async (c) => {
     const svg = await logos.read(c.req.param('connector'))
     // Aberto direto no endereço, um SVG de fora poderia rodar um script: a CSP dele não deixa nada.
@@ -546,6 +603,7 @@ export function createApp(deps: Deps) {
     '/budget': (c) => renderBudget(c.req.query('month')),
     '/accounts': renderAccounts,
     '/bills': (c) => renderBills(c.req.query('card')),
+    '/investments': renderInvestments,
     '/tags': renderTags,
     '/settings': renderConnections,
   }
