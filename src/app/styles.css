@@ -42,6 +42,12 @@
   --color-tag-grape: #8a1f8c;
   --color-tag-pink: #d6409f;
   --color-tag-gray: #74869c;
+  --color-share-1: light-dark(#6a5acd, #8f80ee);
+  --color-share-2: light-dark(#008ba3, #1f9aa6);
+  --color-share-3: light-dark(#e0660a, #e0701f);
+  --color-share-4: light-dark(#2e6fd8, #3b8ef0);
+  --color-share-5: light-dark(#b88a00, #bf9826);
+  --color-share-6: light-dark(#c23a8a, #e268ae);
   --color-attention: #ffe14d;
   --color-on-attention: #1b2350;
 }

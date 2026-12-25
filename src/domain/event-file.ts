@@ -3,6 +3,7 @@ import { isBase, isShares } from './budgets.ts'
 import { isMonthDay } from './card-bills.ts'
 import { isDay as isCalendarDay, isMonth } from './day.ts'
 import type { Fact, LedgerEvent } from './events.ts'
+import { isInvestmentList } from './investments.ts'
 
 /** Um trecho do histórico de um aparelho: tudo depois de `after`, até `through`. */
 export type Span = { after: number; through: number }
@@ -85,6 +86,7 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
   },
   TransactionBillRecorded: { transactionId: isText, accountId: isText, month: isMonth },
   CardBillDaysSet: { accountId: isText, closeDay: isMonthDay, dueDay: isMonthDay },
+  InvestmentsRecorded: { connectionId: isText, institution: isText, day: isRealDay, investments: isInvestmentList },
   BankNamed: { connectionId: isText, name: (value) => value === null || isText(value) },
   TagCreated: { tagId: isText, name: isText },
   TagColorSet: { tagId: isText, color: isText },

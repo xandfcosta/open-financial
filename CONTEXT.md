@@ -27,6 +27,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   cheque especial. Muda de banco para banco, e o que não vem não aparece.
 - **Fatura** (`bill`): o que se paga de um cartão de uma vez. O mês dela é o do **vencimento**. É **aberta** a que
   ainda recebe compras, **próxima** a que vem depois e **fechada** a que o banco já somou.
+- **Aplicação** (`investment`): um dinheiro investido, como o banco a informa. Vale o **líquido**, o que se receberia
+  hoje. **Investimentos** são todas elas. O que a conta aplica sozinha é saldo da conta, e não uma aplicação.
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.
 - **Trecho** (`span`): um intervalo do histórico de um aparelho. O nome de cada arquivo do
   Drive diz o trecho que ele cobre.

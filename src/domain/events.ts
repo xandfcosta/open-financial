@@ -1,6 +1,7 @@
 import type { AccountDetail } from './account-detail.ts'
 import type { Shares } from './budgets.ts'
 import type { BankBill, BillDays } from './card-bills.ts'
+import type { BankInvestments } from './investments.ts'
 
 export type AccountDetails = {
   accountId: string
@@ -35,6 +36,8 @@ export type Fact =
   | { type: 'TransactionBillRecorded'; transactionId: string; accountId: string; month: string }
   /** Os dias que o dono cadastrou, para o banco que não os informa. */
   | ({ type: 'CardBillDaysSet'; accountId: string } & BillDays)
+  /** Todas as aplicações que o banco mostrou naquele dia. Substitui as que se conheciam da conexão. */
+  | ({ type: 'InvestmentsRecorded'; connectionId: string } & BankInvestments)
   /** O nome que o dono deu a uma conexão. Nulo volta ao que veio do banco. */
   | { type: 'BankNamed'; connectionId: string; name: string | null }
   | { type: 'TagCreated'; tagId: string; name: string }

@@ -26,6 +26,18 @@ const transaction = (id, accountId, days, amount, type, description, extra = {})
   status: 'POSTED',
   ...extra,
 })
+const investment = (id, balance, extra = {}) => ({
+  id,
+  name: 'CDB Banco Inventado',
+  type: 'FIXED_INCOME',
+  subtype: 'CDB',
+  status: 'ACTIVE',
+  currencyCode: 'BRL',
+  balance,
+  amountOriginal: 1000,
+  dueDate: '2030-03-15T03:00:00.000Z',
+  ...extra,
+})
 const bank = {
   down: false,
   /** Quanto demora cada página de transações, em ms. */
@@ -35,6 +47,12 @@ const bank = {
   authCalls: 0,
   /** As faturas fechadas. Sem elas, o banco responde que não as tem. */
   bills: undefined,
+  investments: [
+    investment('i1', 1100),
+    investment('i2', 1050, { dueDate: '2029-06-01T03:00:00.000Z' }),
+    investment('i3', 0, { status: 'TOTAL_WITHDRAWAL' }),
+    investment('i4', 500, { name: 'AÇÃO11', type: 'EQUITY', subtype: 'STOCK', amountOriginal: null, dueDate: null }),
+  ],
   /** Quantas vezes cada logo foi baixado. */
   logos: {},
   items: {
@@ -129,6 +147,10 @@ const pluggy = createServer(async (req, res) => {
   if (url.pathname === '/bills') {
     const isCard = url.searchParams.get('accountId') === 'card'
     return bank.bills && isCard ? send(200, { results: bank.bills, totalPages: 1 }) : send(404, {})
+  }
+  if (url.pathname === '/v2/investments') {
+    const isKnown = url.searchParams.get('itemId') === 'item-inventado'
+    return isKnown ? send(200, { results: bank.investments, next: null }) : send(404, {})
   }
   if (url.pathname === '/accounts') {
     bank.reads++
@@ -355,7 +377,7 @@ try {
   })
   await check('sincronizar de novo não cria eventos nem pede outra chave', async () => {
     const before = (await events()).length
-    expect(before === 13, 'esperava 13 eventos, havia ' + before)
+    expect(before === 14, 'esperava 14 eventos, havia ' + before)
     await sync()
     expect((await events()).length === before, 'surgiram eventos repetidos')
     expect(bank.authCalls === 1, 'pediu a chave ' + bank.authCalls + ' vezes')
@@ -1055,6 +1077,7 @@ try {
     await openBadge()
     await visible('#drive-exchange', 'última troca em')
     await visible('.transaction', 'Pastel')
+    await visible('#net-worth .invested', '2.650,00')
     expect(await same(eventIds), 'os históricos são diferentes')
     expect(await same(projection), 'as telas mostrariam coisas diferentes')
     expect(await same(() => budgetText(lastMonth)), 'a divisão do mês não chegou igual')
@@ -1881,6 +1904,91 @@ try {
     const repeated = (await events()).filter(({ id }) => !before.has(id))
     expect(!repeated.length, 'reler criou eventos: ' + JSON.stringify(repeated))
   })
+  await check('os investimentos entram no patrimônio, e a tela junta os de mesmo nome', async () => {
+    const textOf = async (selector) => (await page.locator(selector).first().innerText()).replace(/\s+/g, ' ')
+    await page.goto(BASE + '/')
+    // 4.321,09 na conta e 2.650,00 aplicados, menos 980,40 no cartão.
+    await visible('#net-worth .worth', '5.990,69')
+    await visible('#net-worth .invested', '2.650,00')
+    await page.click('#more')
+    await page.locator('#more-menu a', { hasText: 'Investimentos' }).click()
+    await page.waitForURL(BASE + '/investments')
+    const total = await textOf('.investment-total')
+    expect(/2\.650,00.*2\.000,00.*\+R\$ 150,00.*1 de junho de 2029/.test(total), total)
+    expect(/Uma aplicação fica fora/.test(total), total)
+    expect((await page.locator('.investment').count()) === 2, 'não juntou as de mesmo nome')
+    await page.locator('.investment', { hasText: 'CDB Banco Inventado' }).click()
+    await visible('#investment-parts', 'Vence em 1 de junho de 2029')
+    expect((await page.locator('#investment-parts li').count()) === 2, 'mostrou a já resgatada')
+    await page.keyboard.press('Escape')
+    const recorded = async () => (await events()).filter(({ type }) => type === 'InvestmentsRecorded').length
+    const before = await recorded()
+    await sync()
+    expect((await recorded()) === before, 'reler gravou de novo')
+    const names = async () => (await page.locator('.investment button').allInnerTexts()).join()
+    await page.goto(BASE + '/investments')
+    // 2.150,00 de 2.650,00 e 500,00.
+    await visible('#by-kind', '81,1%')
+    await visible('#by-kind', '18,9%')
+    // Um corte no meio da faixa do anel, a cada grau: nenhum ponto pode ser fundo.
+    const drawing = await page.locator('#by-kind svg').evaluate((svg) => svg.outerHTML)
+    // Numa página em branco: a CSP do app não deixa abrir imagem de `data:`.
+    const blank = await context.newPage()
+    const gaps = await blank.evaluate(async (drawing) => {
+      const svg = new DOMParser().parseFromString(drawing, 'text/html').querySelector('svg')
+      const colors = ['#ff0000', '#0000ff']
+      svg.querySelectorAll('circle').forEach((circle, index) => {
+        circle.setAttribute('stroke', colors[index])
+      })
+      svg.setAttribute('width', '420')
+      svg.setAttribute('height', '420')
+      const image = new Image()
+      const loaded = new Promise((resolve, reject) => {
+        image.onload = resolve
+        image.onerror = reject
+      })
+      image.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
+      await loaded
+      const canvas = new OffscreenCanvas(420, 420).getContext('2d')
+      canvas.drawImage(image, 0, 0)
+      return Array.from({ length: 360 }, (_, degree) => {
+        const angle = (degree * Math.PI) / 180
+        const [x, y] = [Math.cos(angle), Math.sin(angle)].map((part) => Math.round(210 + 159 * part))
+        return canvas.getImageData(x, y, 1, 1).data[3]
+      }).filter((alpha) => alpha < 250).length
+    }, drawing)
+    await blank.close()
+    expect(gaps === 0, 'o anel tem ' + gaps + ' graus sem cor')
+    expect(!(await page.locator('#by-bank').count()), 'mostrou o gráfico de um banco só')
+    expect((await names()) === 'CDB Banco Inventado,AÇÃO11', await names())
+    await page.locator('#by-kind a', { hasText: 'Renda variável' }).click()
+    await page.waitForURL('**/investments?kind=equity#investment-list')
+    await visible('#active-filters', 'Renda variável')
+    expect((await names()) === 'AÇÃO11', await names())
+    await page.click('#clear-filters')
+    await page.waitForURL(BASE + '/investments#investment-list')
+    await page.fill('#filters [name=q]', 'acao')
+    await visible('#active-filters', 'Busca: acao')
+    expect((await names()) === 'AÇÃO11', await names())
+    await page.fill('#filters [name=q]', '')
+    await page.locator('#active-filters').waitFor({ state: 'detached' })
+    await page.click('#open-filters')
+    await page.selectOption('#filters [name=due]', { label: 'Sem vencimento' })
+    await page.selectOption('#filters [name=order]', { label: 'Menor valor' })
+    await page.click('#filter-dialog .button')
+    await visible('#active-filters', 'Sem vencimento')
+    expect((await names()) === 'AÇÃO11', await names())
+    await page.locator('.filter-chip').click()
+    await page.waitForURL('**/investments?order=smallest#investment-list')
+    expect((await names()) === 'AÇÃO11,CDB Banco Inventado', await names())
+    await page.goto(BASE + '/investments?kind=nada&due=nunca&order=torta')
+    expect((await names()) === 'CDB Banco Inventado,AÇÃO11', 'aceitou filtro que não existe')
+    bank.investments[0].balance = 1101
+    await sync()
+    expect((await recorded()) === before + 1, 'não gravou a mudança')
+    await page.goto(BASE + '/investments')
+    await visible('.investment-total', '2.651,00')
+  })
   await check('a aparência escolhida vale na hora, em todas as telas, e só muda aqui', async () => {
     const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
     const barColor = () => page.evaluate(() => document.querySelector('#theme-light').content)
@@ -1933,7 +2041,17 @@ try {
     await visible('.total', '4.321,09')
   })
   await check('no celular nenhuma tela rola para o lado', async () => {
-    for (const path of ['/', '/transactions', '/budget', '/budget/plan', '/accounts', '/bills', '/tags', '/settings']) {
+    for (const path of [
+      '/',
+      '/transactions',
+      '/budget',
+      '/budget/plan',
+      '/accounts',
+      '/bills',
+      '/investments',
+      '/tags',
+      '/settings',
+    ]) {
       await page.goto(BASE + path)
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
       expect(extra <= 0, path + ' sobra ' + extra + ' px')
@@ -1971,6 +2089,8 @@ try {
         ['mobile-accounts', 390, 844, '/accounts'],
         ['mobile-bills', 390, 844, '/bills?card=card'],
         ['desktop-bills', 1280, 860, '/bills?card=card'],
+        ['mobile-investments', 390, 844, '/investments'],
+        ['desktop-investments', 1280, 860, '/investments'],
         ['desktop-accounts', 1280, 860, '/accounts'],
         ['desktop-settings', 1280, 860, '/settings'],
         ['desktop-transactions', 1280, 860, '/transactions'],

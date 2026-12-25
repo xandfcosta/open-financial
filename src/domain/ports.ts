@@ -2,6 +2,7 @@ import type { BankNames } from './bank-name.ts'
 import type { Budgets } from './budgets.ts'
 import type { EventFile, Span } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
+import type { BankInvestments, Investments } from './investments.ts'
 import type { Account, Transaction } from './projection.ts'
 import type { AccountSnapshot, AccountState } from './reconcile.ts'
 import type { Tag } from './tags.ts'
@@ -9,6 +10,8 @@ import type { Tag } from './tags.ts'
 export interface Ledger {
   /** Lê a conta, decide e grava eventos e projeção numa transação só. Devolve quantos eventos gravou. */
   record(accountId: string, decide: (current: AccountState) => Fact[]): Promise<number>
+  /** Como `record`, para as aplicações de uma conexão, que não são de nenhuma conta. */
+  recordInvestments(decide: (current: Investments) => Fact[]): Promise<number>
   /**
    * Grava o que o dono mudou. Um comando repetido não grava de novo. Falso quando não havia o que mudar.
    */
@@ -30,6 +33,8 @@ export interface Ledger {
   accounts(): Promise<Account[]>
   bankNames(): Promise<BankNames>
   budgets(): Promise<Budgets>
+  /** Com o nome de banco que veio do Pluggy, como as contas. */
+  investments(): Promise<Investments>
   /** Todas as que o banco ainda mostra, da mais nova para a mais antiga, com `ownMovement`. */
   transactions(): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>
@@ -53,6 +58,8 @@ export type Connection = {
   /** Quando a autorização do banco vence. Ausente se ela não vence ou se o Pluggy não informou. */
   authorizedUntil?: number
   accounts: AsyncIterable<AccountSnapshot>
+  /** Ausente quando o banco não terminou de atualizar ou não informa investimentos: não prova que não há nenhum. */
+  investments(): Promise<BankInvestments | undefined>
 }
 export interface Bank {
   /** Confere a chave. Falha com o motivo se ela não servir, e aí a sessão que havia continua valendo. */

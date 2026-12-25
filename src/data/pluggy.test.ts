@@ -4,10 +4,12 @@ import type { Secrets } from '../domain/ports.ts'
 import {
   createPluggy,
   type PluggyAccount,
+  type PluggyInvestment,
   type PluggyTransaction,
   toBillMonths,
   toBills,
   toDetail,
+  toInvestments,
   toTransactions,
 } from './pluggy.ts'
 
@@ -316,4 +318,83 @@ test('o logo é do banco: do código da conta pelo Meu Pluggy, ou do conector di
   assert.deepEqual(await read({ id: 200, name: 'MeuPluggy' }), [nubank, nubank])
   const direct = { connector: '601' }
   assert.deepEqual(await read({ id: 601, name: 'Itaú' }), [direct, direct])
+})
+
+const investment = (extra: Partial<PluggyInvestment>): PluggyInvestment => ({
+  id: 'inv1',
+  name: 'CDB Inventado',
+  type: 'FIXED_INCOME',
+  subtype: 'CDB',
+  status: 'ACTIVE',
+  currencyCode: 'BRL',
+  balance: 10.1,
+  amountOriginal: 9.99,
+  dueDate: '2027-03-15T03:00:00.000Z',
+  ...extra,
+})
+
+test('do investimento vale o líquido; o já resgatado sai, e o campo ausente não vira zero', () => {
+  assert.deepEqual(
+    toInvestments([
+      investment({}),
+      investment({ id: 'inv2', status: 'TOTAL_WITHDRAWAL', balance: 0 }),
+      investment({ id: 'inv3', type: 'EQUITY', subtype: 'STOCK', amountOriginal: null, dueDate: null }),
+    ]),
+    [
+      {
+        investmentId: 'inv1',
+        name: 'CDB Inventado',
+        kind: 'fixed_income',
+        currency: 'BRL',
+        cents: 1010,
+        invested: 999,
+        dueDay: '2027-03-15',
+      },
+      {
+        investmentId: 'inv3',
+        name: 'CDB Inventado',
+        kind: 'equity',
+        currency: 'BRL',
+        cents: 1010,
+        invested: null,
+        dueDay: null,
+      },
+    ],
+  )
+  const kinds = (pairs: [string, string | null][]) =>
+    toInvestments(pairs.map(([type, subtype]) => investment({ type, subtype }))).map(({ kind }) => kind)
+  assert.deepEqual(
+    kinds([
+      ['FIXED_INCOME', 'TREASURY'],
+      ['SECURITY', 'RETIREMENT'],
+      ['MUTUAL_FUND', null],
+      ['TIPO_NOVO', null],
+    ]),
+    ['treasury', 'retirement', 'fund', 'other'],
+  )
+})
+
+test('sem acesso aos investimentos não se conclui nada; outra falha não passa por "sem investimentos"', async () => {
+  const read = async (status: number, itemStatus = 'UPDATED') => {
+    mockApi((path, _key, after) => {
+      if (path === '/auth') return Response.json({ apiKey: 'k1' })
+      if (path === '/items/i1')
+        return Response.json({
+          status: itemStatus,
+          lastUpdatedAt: '2026-12-21T01:00:00.000Z',
+          connector: { name: 'B' },
+        })
+      if (status !== 200) return Response.json({}, { status })
+      return after
+        ? Response.json({ next: null, results: [investment({ id: 'inv2' })] })
+        : Response.json({ next: '?after=x', results: [investment({})] })
+    })
+    const pluggy = createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() })
+    return (await pluggy.open(credential, 'i1')).investments().finally(() => mock.restoreAll())
+  }
+  const found = await read(200)
+  assert.deepEqual([found?.institution, found?.day, found?.investments.length], ['B', '2026-12-20', 2])
+  assert.equal(await read(200, 'OUTDATED'), undefined)
+  for (const status of [400, 403, 404]) assert.equal(await read(status), undefined)
+  await assert.rejects(read(500), /500 em investimentos/)
 })

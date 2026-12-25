@@ -23,6 +23,9 @@ O protótipo é a referência das telas que ainda serão refeitas. O Tailwind co
 | Violeta | dinheiro guardado, que nunca aparece negativo. Entra no tema com os orçamentos |
 
 - As tags têm dez cores próprias, que só dizem qual é a tag. A bolinha sempre vem com o nome ao lado.
+- As fatias dos gráficos de Investimentos têm seis cores próprias (`share`), que só dizem qual é a fatia. A cor é do tipo
+  ou do banco, e não do tamanho, e vem sempre com o nome ao lado. A sequência foi conferida, nos dois temas, para que
+  cores vizinhas se distingam também por quem não vê todas elas.
 - Nenhum estado depende só da cor: há sempre um texto, um sinal ou um ícone.
 - O tema segue o sistema.
 - A fonte é a Archivo, larga nos títulos. O arquivo mora em `src/assets/fonts` e fica no cache do

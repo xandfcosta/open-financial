@@ -2,6 +2,7 @@ import { type Budgets, budgetOf, isSaved } from './budgets.ts'
 import { needsTag } from './month-count.ts'
 import type { Transaction } from './projection.ts'
 import type { Tag } from './tags.ts'
+import { comparable } from './text.ts'
 
 export const NO_TAG = 'none'
 /** Cada transação é de um tipo só: o que não conta no mês é `outside`, mesmo tendo entrado ou saído. */
@@ -38,14 +39,6 @@ function kindOf(budgets: Budgets, transaction: Transaction): Kind {
   if (transaction.cents >= 0) return 'income'
   return isSaved(budgets, transaction) ? 'saved' : 'spent'
 }
-
-/** Sem acento e sem diferença entre maiúscula e minúscula: "farmacia" acha "Farmácia". */
-const comparable = (text: string) =>
-  text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLocaleLowerCase('pt-BR')
-    .trim()
 
 /** O texto procura no nome da transação e no da tag. */
 export function filterTransactions(

@@ -25,6 +25,15 @@ const december = [
   move('2026-12-11', -70000, { tagId: 'food', excluded: true }),
   move('2026-12-12', -3000, { currency: 'USD', tagId: 'food' }),
 ]
+const account = (kind: 'bank' | 'credit', currency: string, cents?: number): Account => ({
+  accountId: kind + currency + cents,
+  connectionId: 'c1',
+  institution: 'Banco',
+  name: 'Conta',
+  kind,
+  currency,
+  ...(cents === undefined ? {} : { balance: { day: '2026-12-10', cents } }),
+})
 const sum = (values: Iterable<number>) => [...values].reduce((total, cents) => total + cents, 0)
 
 test('gastos por dia e por tag somam o mesmo que o orçamento do mês', () => {
@@ -73,15 +82,6 @@ test('o histórico começa no primeiro mês com transação e mantém o mês vaz
 })
 
 test('o patrimônio desconta os cartões e não mistura moedas', () => {
-  const account = (kind: 'bank' | 'credit', currency: string, cents?: number): Account => ({
-    accountId: kind + currency + cents,
-    connectionId: 'c1',
-    institution: 'Banco',
-    name: 'Conta',
-    kind,
-    currency,
-    ...(cents === undefined ? {} : { balance: { day: '2026-12-10', cents } }),
-  })
   assert.deepEqual(
     netWorth([
       account('bank', 'BRL', 10000),
@@ -90,10 +90,26 @@ test('o patrimônio desconta os cartões e não mistura moedas', () => {
       account('bank', 'BRL'),
     ]),
     [
-      { currency: 'BRL', bank: 10000, credit: -2501, total: 7499 },
-      { currency: 'USD', bank: 700, credit: 0, total: 700 },
+      { currency: 'BRL', bank: 10000, credit: -2501, invested: 0, total: 7499 },
+      { currency: 'USD', bank: 700, credit: 0, invested: 0, total: 700 },
     ],
   )
+})
+
+test('os investimentos entram no patrimônio, até de quem só tem investimentos', () => {
+  const investment = (currency: string, cents: number) => ({
+    investmentId: currency + cents,
+    name: 'CDB Inventado',
+    kind: 'fixed_income' as const,
+    currency,
+    cents,
+    invested: null,
+    dueDay: null,
+  })
+  assert.deepEqual(netWorth([account('bank', 'BRL', 10000)], [investment('BRL', 500), investment('USD', 7)]), [
+    { currency: 'BRL', bank: 10000, credit: 0, invested: 500, total: 10500 },
+    { currency: 'USD', bank: 0, credit: 0, invested: 7, total: 7 },
+  ])
 })
 
 test('a parcela futura só entra nas últimas quando o dia dela chega', () => {
