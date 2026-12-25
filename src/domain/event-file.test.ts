@@ -70,6 +70,12 @@ test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
   const facts: { [T in Fact['type']]: Extract<Fact, { type: T }> } = {
     AccountImported: { type: 'AccountImported', ...account, kind: 'bank' },
     BalanceRecorded: { type: 'BalanceRecorded', accountId: 'a1', day: '2026-12-01', cents: 100 },
+    AccountDetailRecorded: {
+      type: 'AccountDetailRecorded',
+      accountId: 'a1',
+      day: '2026-12-01',
+      detail: { connector: '212', lastDigits: '1234', creditLimit: 0, dueDay: '2027-01-05', brand: 'VISA' },
+    },
     TransactionImported: { type: 'TransactionImported', ...transaction, description: 'Pão "doce"', pending: false },
     TransactionRemoved: { type: 'TransactionRemoved', transactionId: 'a1:t1', accountId: 'a1' },
     TagCreated: { type: 'TagCreated', tagId: 'custom:viagem', name: 'Viagem' },
@@ -99,6 +105,16 @@ test('um só evento errado recusa o arquivo inteiro', () => {
   ]
   for (const change of changes)
     assert.match(refusal(content([event, { ...event, ...change }])), /inválido/, JSON.stringify(change))
+  const detailed = { ...event, type: 'AccountDetailRecorded' }
+  for (const detail of [
+    undefined,
+    null,
+    { lastDigits: '12345' },
+    { connector: '../x' },
+    { creditLimit: 1.5 },
+    { dueDay: '2027-02-30' },
+  ])
+    assert.match(refusal(content([{ ...detailed, detail }])), /inválido/, JSON.stringify(detail))
   for (const text of [
     '',
     'null',

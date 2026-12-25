@@ -67,6 +67,7 @@ function worthPanel(unsorted: Account[], worth: NetWorth[]) {
       .filter(({ currency }) => ofKind(kind).some((account) => account.currency === currency))
       .map((sum) => signedTotal(sum[kind], sum.currency, kind === 'bank' ? 'total' : 'debt'))
   return html`<section id="net-worth" class="panel mt-4"><div class="flex items-start justify-between gap-4"><div><h2>Patrimônio</h2><p class="text-sm text-muted">Contas menos cartões, agora. Ainda sem os investimentos.</p></div><div class="shrink-0 text-right text-lg">${worth.map(({ total, currency }) => signedTotal(total, currency, 'worth'))}</div></div>
+<a class="link mt-2 inline-block text-sm" href="/accounts">Ver contas e cartões</a>
 <div class="mt-4 grid grid-cols-1 items-start gap-x-8 gap-y-6 md:grid-cols-2">${accountGroup('Contas', ofKind('bank'), totalsOf('bank'))}${accountGroup('Cartões', ofKind('credit'), totalsOf('credit'))}</div></section>`
 }
 

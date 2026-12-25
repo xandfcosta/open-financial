@@ -79,6 +79,9 @@ errada; não contorne a regra com `biome-ignore`.
 - Transação só é dada como removida quando o banco terminou de atualizar e ela está
   dentro do período que ele mostrou.
 - A chave e cada Item ID são conferidos no Pluggy antes de serem guardados. Recusados, nada muda.
+- O detalhe da conta (`AccountDetailRecorded`) guarda só o que o banco informou. Campo ausente não vira zero.
+- O logo do banco é baixado uma vez e servido pelo próprio app
+  ([0018](adr/0018-o-logo-do-banco-vem-do-pluggy-e-fica-no-aparelho.md)).
 - Reaproveite a API key enquanto valer e respeite o `429`.
 - Falha de sincronização nunca apaga dado local.
 

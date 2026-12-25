@@ -1,6 +1,7 @@
 import type {
   Bank,
   BankCredential,
+  BankLogos,
   Drive,
   DriveReports,
   Ledger,
@@ -15,6 +16,7 @@ export type AppVersion = { id: string; builtAt: number; commit: string }
 export type Deps = {
   ledger: Ledger
   bank: Bank
+  logos: BankLogos
   /** Ausente quando o app foi gerado sem o Client ID do Google. */
   drive?: Drive
   driveReports: DriveReports

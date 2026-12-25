@@ -1,3 +1,4 @@
+import type { AccountDetail } from './account-detail.ts'
 import type { Shares } from './budgets.ts'
 
 export type AccountDetails = {
@@ -23,6 +24,8 @@ export type TransactionDetails = {
 export type Fact =
   | ({ type: 'AccountImported' } & AccountDetails)
   | { type: 'BalanceRecorded'; accountId: string; day: string; cents: number }
+  /** Tudo o que o banco informou da conta naquele dia. Substitui o que se sabia. */
+  | { type: 'AccountDetailRecorded'; accountId: string; day: string; detail: AccountDetail }
   | ({ type: 'TransactionImported' } & TransactionDetails)
   | { type: 'TransactionRemoved'; transactionId: string; accountId: string }
   /** O nome que o dono deu a uma conexão. Nulo volta ao que veio do banco. */

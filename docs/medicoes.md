@@ -24,6 +24,9 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Datas do Pluggy no sandbox | quase todas às 03:00 UTC, meia-noite de Brasília |
 | Datas do Pluggy com bancos reais, pelo Meu Pluggy | a hora da compra ou 03:00 UTC; nenhuma às 00:00 UTC |
 | Datas das parcelas num cartão real | a primeira na compra, as outras quando a fatura vira |
+| Detalhes de um cartão real, pelo Meu Pluggy | limite, disponível, mínimo, vencimento e bandeira vieram; o fechamento, não |
+| Faturas de um cartão real (`/bills`) | 16, todas com fechamento e vencimento, às 00:00 UTC |
+| Cheque especial e aplicação automática em contas reais | informados, inclusive como zero |
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
 | Login e gravação no Google Drive de verdade | passou, em teste manual |
 | Arquivo gravado num aparelho e lido em outro | passou, no Drive de verdade |

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
 import type { Secrets } from '../domain/ports.ts'
-import { createPluggy, type PluggyAccount, type PluggyTransaction, toTransactions } from './pluggy.ts'
+import { createPluggy, type PluggyAccount, type PluggyTransaction, toDetail, toTransactions } from './pluggy.ts'
 
 afterEach(() => mock.restoreAll())
 const bank: PluggyAccount = {
@@ -50,6 +50,55 @@ test('providerId identifica a transação, menos quando se repete', () => {
     raw({ id: '4' }),
   ]).map((t) => t.transactionId)
   assert.deepEqual(ids, ['a1:p', 'a1:2', 'a1:3', 'a1:4'])
+})
+
+test('do detalhe só entra o que o banco informou, e zero informado continua zero', () => {
+  assert.deepEqual(toDetail(bank, undefined), {})
+  // O número da conta inteiro nunca entra, nem um pedaço dele.
+  assert.deepEqual(toDetail({ ...bank, number: '0001/12345-6' }, undefined), {})
+  assert.deepEqual(
+    toDetail({ ...card, creditData: { creditLimit: null, brand: null, minimumPayment: 0 } }, undefined),
+    {
+      minimumPayment: 0,
+    },
+  )
+  const creditData = {
+    brand: 'VISA',
+    level: 'GOLD',
+    creditLimit: 5000.1,
+    availableCreditLimit: 4019.6,
+    balanceDueDate: '2027-01-05T00:00:00.000Z',
+    balanceCloseDate: '2026-12-29',
+  }
+  assert.deepEqual(toDetail({ ...card, number: '5555 **** 1234', creditData }, { name: 'Banco', connector: '212' }), {
+    connector: '212',
+    lastDigits: '1234',
+    creditLimit: 500010,
+    availableLimit: 401960,
+    dueDay: '2027-01-05',
+    closeDay: '2026-12-29',
+    brand: 'VISA',
+    level: 'GOLD',
+  })
+})
+
+test('valor estranho do banco fica de fora, sem impedir o resto', () => {
+  const creditData = { creditLimit: Number.NaN, balanceDueDate: 'em breve', availableCreditLimit: 10 }
+  assert.deepEqual(toDetail({ ...card, number: 'xx', creditData }, { name: 'Banco', connector: '../x' }), {
+    availableLimit: 1000,
+  })
+})
+
+test('o bloqueado é o que o saldo contábil tem a mais, menos quando o saldo já é o aplicado', () => {
+  const detail = (bankData: PluggyAccount['bankData']) => toDetail({ ...bank, bankData }, undefined)
+  assert.deepEqual(detail({ closingBalance: 15.15 }), { blocked: 505 })
+  assert.deepEqual(detail({ closingBalance: 10.1 }), { blocked: 0 })
+  assert.deepEqual(detail({ closingBalance: 5 }), {})
+  assert.deepEqual(detail({ closingBalance: 15.15, automaticallyInvestedBalance: 10.1 }), { invested: 1010 })
+  assert.deepEqual(detail({ overdraftContractedLimit: 500, overdraftUsedLimit: 0 }), {
+    overdraftLimit: 50000,
+    overdraftUsed: 0,
+  })
 })
 
 function memorySecrets(): Secrets {
@@ -184,4 +233,25 @@ test('pelo Meu Pluggy, o nome do banco sai do código da conta e vale para o car
   for (const number of [null, '999/0001/12345-6', '001/12345-6'])
     assert.deepEqual(await read(proxy, number), ['MeuPluggy', 'MeuPluggy', 'MeuPluggy'])
   assert.deepEqual((await read({ id: 601, name: 'Itaú' }, '260/0001/12345-6'))[0], 'Itaú')
+})
+
+test('o logo é do banco: do código da conta pelo Meu Pluggy, ou do conector direto', async () => {
+  const read = async (connector: object) => {
+    mockApi((path) => {
+      if (path === '/auth') return Response.json({ apiKey: 'k1' })
+      if (path === '/items/i1') return Response.json({ status: 'UPDATED', connector })
+      if (path === '/accounts')
+        return Response.json({ results: [card, { ...bank, bankData: { transferNumber: '260/0001/12345-6' } }] })
+      return Response.json({ next: null, results: [] })
+    })
+    const pluggy = createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() })
+    const found = []
+    for await (const { detail } of (await pluggy.open(credential, 'i1')).accounts) found.push(detail)
+    mock.restoreAll()
+    return found
+  }
+  const nubank = { connector: '212' }
+  assert.deepEqual(await read({ id: 200, name: 'MeuPluggy' }), [nubank, nubank])
+  const direct = { connector: '601' }
+  assert.deepEqual(await read({ id: 601, name: 'Itaú' }), [direct, direct])
 })

@@ -33,6 +33,8 @@ const bank = {
   /** Quantas vezes o app leu o banco. */
   reads: 0,
   authCalls: 0,
+  /** Quantas vezes cada logo foi baixado. */
+  logos: {},
   items: {
     'item-inventado': { connector: { name: 'Banco Inventado' }, consentExpiresAt: null },
     'item-do-banco-novo': { connector: { id: 200, name: 'MeuPluggy' }, consentExpiresAt: '2027-12-02T15:00:00.000Z' },
@@ -57,8 +59,26 @@ const bank = {
       balance: 4321.09,
       currencyCode: 'BRL',
       updatedAt: daysAgo(0),
+      bankData: { closingBalance: 4421.09, overdraftContractedLimit: 500, overdraftUsedLimit: null },
     },
-    { id: 'card', type: 'CREDIT', name: 'Cartão Black', balance: 980.4, currencyCode: 'BRL', updatedAt: daysAgo(0) },
+    {
+      id: 'card',
+      type: 'CREDIT',
+      name: 'Cartão Black',
+      number: '1234',
+      balance: 980.4,
+      currencyCode: 'BRL',
+      updatedAt: daysAgo(0),
+      creditData: {
+        brand: 'MASTERCARD',
+        level: 'BLACK',
+        creditLimit: 5000,
+        availableCreditLimit: 4019.6,
+        minimumPayment: 98.04,
+        balanceDueDate: '2027-01-05T00:00:00.000Z',
+        balanceCloseDate: null,
+      },
+    },
   ],
   transactions: [
     transaction('t1', 'checking', 0, 5200, 'CREDIT', 'Salário'),
@@ -94,6 +114,15 @@ const pluggy = createServer(async (req, res) => {
     const item = bank.items[url.pathname.slice('/items/'.length)]
     if (!item) return send(404, { codeDescription: 'ITEM_NOT_FOUND' })
     return send(200, { status: 'UPDATED', lastUpdatedAt: daysAgo(0), ...item })
+  }
+  if (url.pathname.startsWith('/logos/')) {
+    const name = url.pathname.slice('/logos/'.length)
+    bank.logos[name] = (bank.logos[name] ?? 0) + 1
+    if (name !== '212.svg') return send(404, {})
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Access-Control-Allow-Origin': '*' })
+    return res.end(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="77" height="77"><style>circle{fill:#820ad1}</style><circle cx="5" cy="5" r="3"/><script>alert(1)</script></svg>',
+    )
   }
   if (url.pathname === '/accounts') {
     bank.reads++
@@ -320,7 +349,7 @@ try {
   })
   await check('sincronizar de novo não cria eventos nem pede outra chave', async () => {
     const before = (await events()).length
-    expect(before === 11, 'esperava 11 eventos, havia ' + before)
+    expect(before === 13, 'esperava 13 eventos, havia ' + before)
     await sync()
     expect((await events()).length === before, 'surgiram eventos repetidos')
     expect(bank.authCalls === 1, 'pediu a chave ' + bank.authCalls + ' vezes')
@@ -1726,6 +1755,63 @@ try {
     expect(bank.reads === reads + 1, 'leu o banco removido')
     await visible('.transaction', 'Livraria')
   })
+  await check('Contas mostra logo, saldo e limite, e a folha traz só o que o banco informou', async () => {
+    await page.goto(BASE + '/')
+    await page.click('#more')
+    await page.locator('#more-menu a', { hasText: 'Ajustes' }).click()
+    await page.waitForURL(BASE + '/settings')
+    await page.click('nav a:has-text("Contas")')
+    await visible('.account', 'R$ 4.321,09')
+    await visible('.worth', 'R$ 3.340,69')
+    const card = page.locator('.credit-card', { hasText: 'Cartão Black' })
+    // O valor vem com um espaço que não quebra a linha.
+    const textOf = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ')
+    expect(/R\$ 980,40.*1234.*Vence dia 5/.test(await textOf(card)), await textOf(card))
+    const limit = await textOf(card.locator('.limit-bar'))
+    expect(/usado R\$ 980,40 .*R\$ 4\.019,60/.test(limit), limit)
+    const face = await card.locator('.card-face').boundingBox()
+    expect(Math.abs(face.width / face.height - 85.6 / 54) < 0.02, 'o cartão perdeu a proporção')
+    // O banco inventado não tem logo, e o do Meu Pluggy vem do código da conta.
+    expect((await card.locator('img').count()) === 0, 'mostrou um logo que não existe')
+    const logoWidth = () => page.locator('.account img').evaluate((img) => img.decode().then(() => img.naturalWidth))
+    expect((await logoWidth()) === 77, 'não mostrou o logo do banco')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'accounts.png'), fullPage: true })
+    const detail = async (selector, name) => {
+      await page.locator(selector, { hasText: name }).click()
+      await visible('#sheet-title', name)
+      const text = await textOf(page.locator('#account-detail'))
+      if (screenshots && name === 'Cartão Black') {
+        await page.waitForTimeout(300)
+        await page.screenshot({ path: join(screenshots, 'account-sheet.png') })
+      }
+      await closeSheet()
+      return text
+    }
+    const cardText = await detail('.credit-card', 'Cartão Black')
+    for (const part of ['R$ 980,40', 'R$ 4.019,60', '5 de janeiro', 'R$ 98,04', 'Mastercard Black'])
+      expect(cardText.includes(part), cardText)
+    expect(!cardText.includes('Fechamento'), 'inventou o fechamento')
+    const accountText = await detail('.account', 'Conta corrente inventada')
+    expect(accountText.includes('R$ 100,00') && accountText.includes('R$ 500,00'), accountText)
+    expect(!accountText.includes('em uso'), 'inventou um zero')
+    expect((await detail('.credit-card', 'Cartão Novo')).includes('não informou'), 'faltou dizer que não há mais nada')
+    // Sem o logo, a conta mostra as iniciais.
+    const missing = await page.evaluate(async () => {
+      const initials = await (await fetch('/bank-logos/9?name=Outro%20Banco')).text()
+      return initials.includes('>OB<')
+    })
+    expect(missing, 'faltaram as iniciais')
+    // Offline, o logo vem do aparelho.
+    bank.down = true
+    await page.reload()
+    expect((await logoWidth()) === 77 && bank.logos['212.svg'] === 1, JSON.stringify(bank.logos))
+    bank.down = false
+    const headers = await page.evaluate(async () => {
+      const response = await fetch('/bank-logos/212')
+      return [response.headers.get('content-security-policy'), response.headers.get('x-content-type-options')].join()
+    })
+    expect(headers === "default-src 'none'; sandbox,nosniff", headers)
+  })
   await check('a aparência escolhida vale na hora, em todas as telas, e só muda aqui', async () => {
     const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
     const barColor = () => page.evaluate(() => document.querySelector('#theme-light').content)
@@ -1773,7 +1859,7 @@ try {
     await visible('.total', '4.321,09')
   })
   await check('no celular nenhuma tela rola para o lado', async () => {
-    for (const path of ['/', '/transactions', '/budget', '/budget/plan', '/tags', '/settings']) {
+    for (const path of ['/', '/transactions', '/budget', '/budget/plan', '/accounts', '/tags', '/settings']) {
       await page.goto(BASE + path)
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
       expect(extra <= 0, path + ' sobra ' + extra + ' px')
@@ -1808,6 +1894,8 @@ try {
         ['desktop-budget', 1280, 860, '/budget'],
         ['mobile-plan', 390, 844, '/budget/plan'],
         ['desktop-plan', 1280, 860, '/budget/plan'],
+        ['mobile-accounts', 390, 844, '/accounts'],
+        ['desktop-accounts', 1280, 860, '/accounts'],
         ['desktop-settings', 1280, 860, '/settings'],
         ['desktop-transactions', 1280, 860, '/transactions'],
       ]) {

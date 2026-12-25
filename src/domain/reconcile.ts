@@ -1,3 +1,4 @@
+import { type AccountDetail, isSameDetail } from './account-detail.ts'
 import type { AccountDetails, Fact, TransactionDetails } from './events.ts'
 import type { Account, Transaction } from './projection.ts'
 
@@ -5,6 +6,8 @@ import type { Account, Transaction } from './projection.ts'
 export type AccountSnapshot = {
   account: AccountDetails
   balance: { day: string; cents: number }
+  /** Do mesmo dia do saldo. */
+  detail?: AccountDetail
   transactions: TransactionDetails[]
   /** Falso quando o banco não terminou de atualizar: a ausência de algo não prova nada. */
   complete: boolean
@@ -17,7 +20,7 @@ const TRANSACTION_FIELDS = ['accountId', 'day', 'cents', 'currency', 'descriptio
 /** Compara o que o app sabe com o que o banco mostra e devolve só as diferenças. */
 export function reconcile(current: AccountState, snapshot: AccountSnapshot): Fact[] {
   const facts: Fact[] = []
-  const { account, balance } = snapshot
+  const { account, balance, detail = {} } = snapshot
   const localAccount = current.account
   const accountId = account.accountId
 
@@ -26,6 +29,9 @@ export function reconcile(current: AccountState, snapshot: AccountSnapshot): Fac
   const known = localAccount?.balance
   if (!known || balance.day > known.day || (balance.day === known.day && balance.cents !== known.cents))
     facts.push({ type: 'BalanceRecorded', accountId, ...balance })
+  const knownDetail = localAccount?.detail
+  if (!isSameDetail(detail, knownDetail ?? {}) && (!knownDetail || balance.day >= knownDetail.day))
+    facts.push({ type: 'AccountDetailRecorded', accountId, day: balance.day, detail })
 
   const local = new Map(current.transactions.map((transaction) => [transaction.transactionId, transaction]))
   const seen = new Set<string>()

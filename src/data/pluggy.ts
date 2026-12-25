@@ -1,8 +1,9 @@
+import { type AccountDetail, cleanDetail } from '../domain/account-detail.ts'
 import { dayOf } from '../domain/day.ts'
 import type { TransactionDetails } from '../domain/events.ts'
 import type { Bank, BankCredential, BankKey, Secrets } from '../domain/ports.ts'
 import type { AccountSnapshot } from '../domain/reconcile.ts'
-import { bankOf } from './bank-codes.ts'
+import { type Brand, bankOf } from './bank-codes.ts'
 
 // A API key vale duas horas; dez minutos de folga evitam que ela vença no meio.
 const API_KEY_MS = 110 * 60_000
@@ -21,11 +22,27 @@ export type PluggyAccount = {
   id: string
   type: 'BANK' | 'CREDIT'
   name: string
+  number?: string | null
   marketingName?: string | null
   balance: number
   currencyCode: string
   updatedAt: string
-  bankData?: { transferNumber?: string | null } | null
+  bankData?: {
+    transferNumber?: string | null
+    closingBalance?: number | null
+    automaticallyInvestedBalance?: number | null
+    overdraftContractedLimit?: number | null
+    overdraftUsedLimit?: number | null
+  } | null
+  creditData?: {
+    brand?: string | null
+    level?: string | null
+    creditLimit?: number | null
+    availableCreditLimit?: number | null
+    minimumPayment?: number | null
+    balanceDueDate?: string | null
+    balanceCloseDate?: string | null
+  } | null
 }
 export type PluggyTransaction = {
   id: string
@@ -74,6 +91,43 @@ export function toTransactions(account: PluggyAccount, transactions: PluggyTrans
       description: transaction.description,
       pending: transaction.status === 'PENDING',
     }
+  })
+}
+
+const connectorBrand = (name: string, connector: PluggyItem['connector']): Brand => ({
+  name,
+  connector: connector?.id === undefined ? undefined : String(connector.id),
+})
+
+/** Vencimento e fechamento são datas sem hora. À meia-noite de UTC, o fuso de Brasília cairia no dia anterior. */
+const plainDay = (date: string) =>
+  /^\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?Z)?$/.test(date) ? date.slice(0, 10) : dayOf(date)
+
+/** Só o que o banco informou. */
+export function toDetail(account: PluggyAccount, brand: Brand | undefined): AccountDetail {
+  const { balance, bankData, creditData } = account
+  const cents = (amount: number | null | undefined) => (amount == null ? undefined : toCents(amount))
+  const day = (date: string | null | undefined) =>
+    date && !Number.isNaN(Date.parse(date)) ? plainDay(date) : undefined
+  const invested = cents(bankData?.automaticallyInvestedBalance)
+  const closing = cents(bankData?.closingBalance)
+  // Em alguns bancos o saldo já é o que está aplicado, e aí a diferença não é dinheiro bloqueado.
+  const isInvestedBalance = Boolean(invested) && invested === toCents(balance)
+  const blocked = closing === undefined || isInvestedBalance ? -1 : closing - toCents(balance)
+  return cleanDetail({
+    connector: brand?.connector,
+    lastDigits: creditData ? account.number?.slice(-4) : undefined,
+    creditLimit: cents(creditData?.creditLimit),
+    availableLimit: cents(creditData?.availableCreditLimit),
+    minimumPayment: cents(creditData?.minimumPayment),
+    dueDay: day(creditData?.balanceDueDate),
+    closeDay: day(creditData?.balanceCloseDate),
+    brand: creditData?.brand,
+    level: creditData?.level,
+    blocked: blocked < 0 ? undefined : blocked,
+    invested,
+    overdraftLimit: cents(bankData?.overdraftContractedLimit),
+    overdraftUsed: cents(bankData?.overdraftUsedLimit),
   })
 }
 
@@ -173,7 +227,10 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
       const proxied = item.connector?.id === MEU_PLUGGY ? await listAccounts() : undefined
       const bankIn = (account: PluggyAccount) => proxied && bankOf(account.bankData?.transferNumber)
       // O cartão não tem esse número: vale o banco da conta que veio com ele.
-      const institution = proxied?.map(bankIn).find(Boolean) ?? item.connector?.name ?? 'Banco'
+      const proxiedBank = proxied?.map(bankIn).find(Boolean)
+      const institution = proxiedBank?.name ?? item.connector?.name ?? 'Banco'
+      // O logo do Meu Pluggy não diz nada sobre o banco.
+      const brand = proxied ? proxiedBank : connectorBrand(institution, item.connector)
       const healthy = item.status === 'UPDATED'
       async function* accounts(): AsyncGenerator<AccountSnapshot> {
         for (const account of proxied ?? (await listAccounts())) {
@@ -182,7 +239,7 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
             account: {
               accountId: account.id,
               connectionId,
-              institution: bankIn(account) ?? institution,
+              institution: bankIn(account)?.name ?? institution,
               name: account.marketingName || account.name,
               kind,
               currency: account.currencyCode,
@@ -192,6 +249,7 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
               day: dayOf(item.lastUpdatedAt ?? account.updatedAt),
               cents: toCents(kind === 'credit' ? -account.balance : account.balance) || 0,
             },
+            detail: toDetail(account, bankIn(account) ?? brand),
             transactions: toTransactions(account, await allTransactions(credential, account.id)),
             complete: healthy,
           }

@@ -131,6 +131,11 @@ export interface SyncReports {
   save(report: SyncReport): Promise<void>
 }
 
+export interface BankLogos {
+  /** O SVG do logo. Baixado uma vez e guardado no aparelho. Ausente se nunca se conseguiu baixar. */
+  read(connector: string): Promise<string | undefined>
+}
+
 export const LOOKS = ['system', 'light', 'dark'] as const
 /** A aparência do app. `system` acompanha o aparelho. */
 export type Look = (typeof LOOKS)[number]
