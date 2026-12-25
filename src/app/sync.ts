@@ -16,6 +16,7 @@ type SyncDeps = {
   /** Ausente quando o app foi gerado sem o Drive. */
   exchange?: Exchange
   activity?: Activity
+  version: { id: string }
   now: () => number
 }
 
@@ -33,10 +34,11 @@ export type Sync = {
 }
 
 export function createSync(deps: SyncDeps): Sync {
-  const { reports, now } = deps
+  const { reports, now, version } = deps
   async function nextAt() {
     const last = await reports.last()
-    return last && !last.unfinished ? last.attemptedAt + SYNC_EVERY_MS : 0
+    // Uma versão nova pode ler do banco o que a anterior não lia: não espera o intervalo.
+    return last && !last.unfinished && last.appVersion === version.id ? last.attemptedAt + SYNC_EVERY_MS : 0
   }
   return {
     isRunning: () => isHeld(LOCK),
@@ -57,7 +59,7 @@ export function createSync(deps: SyncDeps): Sync {
 }
 
 async function syncOnce(deps: SyncDeps) {
-  const { reports, exchange, now } = deps
+  const { reports, exchange, now, version } = deps
   const previous = await reports.last()
   const attemptedAt = now()
   // Anotado antes: se o navegador encerrar o app no meio, a próxima abertura recomeça.
@@ -66,14 +68,18 @@ async function syncOnce(deps: SyncDeps) {
   await exchange?.run()
   const { finished, problems, connections } = await readBanks(deps, previous?.connections)
   await exchange?.run()
-  await reports.save({ attemptedAt, finishedAt: finished ? now() : previous?.finishedAt, problems, connections })
+  const finishedAt = finished ? now() : previous?.finishedAt
+  await reports.save({ attemptedAt, finishedAt, appVersion: version.id, problems, connections })
 }
 
 /**
  * Traz as novidades de todas as conexões. Cada conta é gravada por inteiro antes da
  * próxima, então interromper no meio não perde nem repete nada.
  */
-async function readBanks({ bank, ledger, secrets, activity, now }: SyncDeps, previous: SyncReport['connections'] = {}) {
+async function readBanks(
+  { bank, ledger, secrets, activity, now, version }: SyncDeps,
+  previous: SyncReport['connections'] = {},
+) {
   const credential = await readCredential(secrets)
   const problems: string[] = []
   // Só com o Drive também se sincroniza.
@@ -102,6 +108,7 @@ async function readBanks({ bank, ledger, secrets, activity, now }: SyncDeps, pre
         activity?.report(`${institution}: ${snapshot.account.name} em dia`)
       }
       report.readAt = now()
+      report.readBy = version.id
     } catch (error) {
       finished = false
       warn((error as Error).message)

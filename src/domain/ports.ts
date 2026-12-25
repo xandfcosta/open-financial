@@ -116,10 +116,18 @@ export interface DriveReports {
 }
 
 /** Como foi a última leitura de uma conexão. */
-export type ConnectionReport = { readAt?: number; authorizedUntil?: number; problem?: string }
+export type ConnectionReport = {
+  readAt?: number
+  /** A versão do app que a leu. Uma mais nova pode buscar o que esta não buscava. */
+  readBy?: string
+  authorizedUntil?: number
+  problem?: string
+}
 export type SyncReport = {
   attemptedAt: number
   finishedAt?: number
+  /** A versão do app que a fez. Ausente nos relatórios de antes deste campo. */
+  appVersion?: string
   problems: string[]
   /** Por conexão. Ausente nos relatórios de antes deste campo. */
   connections?: Record<string, ConnectionReport>
