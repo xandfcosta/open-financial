@@ -26,6 +26,10 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Datas das parcelas num cartão real | a primeira na compra, as outras quando a fatura vira |
 | Detalhes de um cartão real, pelo Meu Pluggy | limite, disponível, mínimo, vencimento e bandeira vieram; o fechamento, não |
 | Faturas de um cartão real (`/bills`) | 16, todas com fechamento e vencimento, às 00:00 UTC |
+| Mês da fatura dado a cada compra (`billForecastDate`) | igual ao mês do vencimento nas 246 compras já faturadas |
+| Soma das compras contra o total do banco | 12 de 16 faturas ao centavo, 2 por centavos; as 2 mais antigas têm compras fora do período lido |
+| Compra no dia do fechamento, num cartão real | na fatura seguinte, 12 de 12 |
+| Dia do fechamento, num cartão real | 4 dias diferentes em 16 faturas |
 | Cheque especial e aplicação automática em contas reais | informados, inclusive como zero |
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
 | Login e gravação no Google Drive de verdade | passou, em teste manual |

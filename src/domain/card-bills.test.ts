@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { type BankBill, billMonthOn, cardBills, currentBillCents, expectedDays, setBillDays } from './card-bills.ts'
+import type { Fact, LedgerEvent } from './events.ts'
+import { type Account, project, type Transaction } from './projection.ts'
+import { reconcile } from './reconcile.ts'
+
+const card: Account = {
+  accountId: 'card',
+  connectionId: 'i1',
+  institution: 'Banco',
+  name: 'Cartão',
+  kind: 'credit',
+  currency: 'BRL',
+}
+const buy = (transactionId: string, day: string, cents: number, extra: Partial<Transaction> = {}): Transaction => ({
+  transactionId,
+  accountId: 'card',
+  day,
+  cents: -cents,
+  currency: 'BRL',
+  description: 'Compra',
+  pending: false,
+  removed: false,
+  ...extra,
+})
+const bill = (month: string, cents: number, extra: Partial<BankBill> = {}): BankBill => ({
+  month,
+  dueDay: month + '-05',
+  closeDay: null,
+  cents,
+  paid: 0,
+  ...extra,
+})
+const shown = (account: Account, transactions: Transaction[], today: string) =>
+  cardBills(account, transactions, today).map(({ month, status, cents }) => [month, status, cents].join(' '))
+
+test('a compra até a véspera do fechamento entra na fatura que fecha, e a do próprio dia, na seguinte', () => {
+  const days = { closeDay: 28, dueDay: 5 }
+  assert.equal(billMonthOn('2026-11-27', days), '2026-12')
+  assert.equal(billMonthOn('2026-11-28', days), '2027-01')
+  assert.equal(billMonthOn('2026-12-31', days), '2027-02')
+  // Fecha e vence no mesmo mês.
+  assert.equal(billMonthOn('2026-12-02', { closeDay: 3, dueDay: 10 }), '2026-12')
+  assert.equal(billMonthOn('2026-12-03', { closeDay: 3, dueDay: 10 }), '2027-01')
+})
+
+test('o dia que não existe no mês vira o último, também em ano bissexto', () => {
+  const days = { closeDay: 31, dueDay: 10 }
+  assert.equal(billMonthOn('2027-02-27', days), '2027-03')
+  assert.equal(billMonthOn('2027-02-28', days), '2027-04')
+  assert.equal(billMonthOn('2028-02-28', days), '2028-03')
+  assert.equal(billMonthOn('2028-02-29', days), '2028-04')
+  assert.deepEqual(expectedDays('2027-03', days), { closeDay: '2027-02-28', dueDay: '2027-03-10' })
+  assert.deepEqual(expectedDays('2027-01', days), { closeDay: '2026-12-31', dueDay: '2027-01-10' })
+  assert.equal(expectedDays('2027-02', { closeDay: 20, dueDay: 30 }).dueDay, '2027-02-28')
+})
+
+test('o total e as datas do banco valem mais do que a conta feita aqui', () => {
+  const account = {
+    ...card,
+    bills: [bill('2026-11', 5000, { paid: 5000 }), bill('2026-12', 7000, { closeDay: '2026-11-28' })],
+    billDays: { closeDay: 1, dueDay: 2 },
+  }
+  const transactions = [
+    buy('1', '2026-11-20', 6900, { billMonth: '2026-12' }),
+    buy('2', '2026-12-10', 1000, { billMonth: '2027-01' }),
+    // O banco não disse a fatura: vale o dia.
+    buy('3', '2026-11-28', 200),
+    buy('4', '2027-01-15', 300, { billMonth: '2027-02' }),
+  ]
+  assert.deepEqual(shown(account, transactions, '2026-12-03'), [
+    '2027-02 next 300',
+    '2027-01 open 1200',
+    '2026-12 closed 7000',
+    '2026-11 paid 5000',
+  ])
+  const [, open] = cardBills(account, transactions, '2026-12-03')
+  assert.deepEqual([open?.closeDay, open?.dueDay, open?.isFromBank], ['2026-12-28', '2027-01-05', false])
+  // A que fechou e ainda não venceu também está para pagar.
+  assert.equal(currentBillCents(cardBills(account, transactions, '2026-12-03'), '2026-12-03'), 8200)
+  assert.equal(currentBillCents(cardBills(account, transactions, '2026-12-06'), '2026-12-06'), 1200)
+})
+
+test('a fatura do banco que atrasa continua aberta até o vencimento previsto', () => {
+  const account = { ...card, bills: [bill('2026-12', 1, { closeDay: '2026-11-28' })] }
+  assert.equal(shown(account, [], '2027-01-05')[0], '2027-01 open 0')
+  assert.equal(shown(account, [], '2027-01-06')[0], '2027-02 open 0')
+})
+
+test('o pagamento da fatura anterior e outra moeda não entram na soma, e o estorno entra', () => {
+  const account = { ...card, billDays: { closeDay: 28, dueDay: 5 } }
+  const transactions = [
+    buy('1', '2026-12-01', 1000),
+    buy('2', '2026-12-02', -5000, { ownMovement: { kind: 'bill' }, excluded: true }),
+    buy('3', '2026-12-03', -300),
+    buy('4', '2026-12-04', 900, { currency: 'USD' }),
+    // O dono a tirou do mês, mas ela será cobrada.
+    buy('5', '2026-12-05', 50, { excluded: true }),
+    { ...buy('6', '2026-12-06', 77), accountId: 'outra' },
+  ]
+  assert.deepEqual(shown(account, transactions, '2026-12-10'), ['2027-01 open 750'])
+})
+
+test('sem os dias, só aparece a fatura que o banco disse, e nenhuma data é inventada', () => {
+  assert.deepEqual(cardBills(card, [buy('1', '2026-12-01', 1000)], '2026-12-10'), [])
+  const known = cardBills(card, [buy('1', '2026-12-01', 1000, { billMonth: '2027-01' })], '2026-12-10')
+  assert.deepEqual(known, [{ month: '2027-01', status: 'open', cents: 1000, isFromBank: false }])
+})
+
+test('a fatura e o mês da compra viram evento só quando mudam', () => {
+  const { billMonth: _month, removed: _removed, ...purchase } = buy('1', '2026-12-01', 1000)
+  const snapshot = {
+    account: card,
+    balance: { day: '2026-12-10', cents: 0 },
+    transactions: [purchase],
+    bills: [bill('2026-12', 7000)],
+    billMonths: new Map([['1', '2027-01']]),
+    complete: true,
+  }
+  const types = (facts: Fact[]) => facts.map(({ type }) => type).filter((type) => type.includes('Bill'))
+  const first = reconcile({ transactions: [] }, snapshot)
+  assert.deepEqual(types(first), ['CardBillRecorded', 'TransactionBillRecorded'])
+  const events = first.map((fact, i): LedgerEvent => ({ ...fact, id: 'd:' + i, device: 'd', clock: i, version: 1 }))
+  const { accounts, transactions } = project([...events].reverse().concat(events))
+  const state = { account: accounts.get('card'), transactions: [...transactions.values()] }
+  assert.equal(state.transactions[0]?.billMonth, '2027-01')
+  assert.deepEqual(reconcile(state, snapshot), [])
+  // O banco deixou de mostrar a fatura antiga: ela continua aqui.
+  assert.deepEqual(reconcile(state, { ...snapshot, bills: [] }), [])
+  const paid = reconcile(state, { ...snapshot, bills: [bill('2026-12', 7000, { paid: 7000 })] })
+  assert.deepEqual(types(paid), ['CardBillRecorded'])
+})
+
+test('os dias cadastrados são conferidos, e repetir os mesmos não muda nada', () => {
+  assert.equal(setBillDays(card, { closeDay: 31, dueDay: 7 }).length, 1)
+  assert.deepEqual(setBillDays({ ...card, billDays: { closeDay: 31, dueDay: 7 } }, { closeDay: 31, dueDay: 7 }), [])
+  assert.deepEqual(setBillDays(undefined, { closeDay: 1, dueDay: 7 }), [])
+  assert.deepEqual(setBillDays({ ...card, kind: 'bank' }, { closeDay: 1, dueDay: 7 }), [])
+  for (const closeDay of [0, 32, 1.5, Number.NaN]) assert.deepEqual(setBillDays(card, { closeDay, dueDay: 7 }), [])
+})

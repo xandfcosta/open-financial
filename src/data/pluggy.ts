@@ -1,5 +1,6 @@
 import { type AccountDetail, cleanDetail } from '../domain/account-detail.ts'
-import { dayOf } from '../domain/day.ts'
+import type { BankBill } from '../domain/card-bills.ts'
+import { dayOf, isMonth } from '../domain/day.ts'
 import type { TransactionDetails } from '../domain/events.ts'
 import type { Bank, BankCredential, BankKey, Secrets } from '../domain/ports.ts'
 import type { AccountSnapshot } from '../domain/reconcile.ts'
@@ -54,6 +55,19 @@ export type PluggyTransaction = {
   date: string
   type?: 'DEBIT' | 'CREDIT'
   status?: 'POSTED' | 'PENDING'
+  creditCardMetadata?: {
+    billId?: string | null
+    /** AAAA-MM. Nos cartões conferidos, é sempre o mês do vencimento. */
+    billForecastDate?: string | null
+  } | null
+}
+export type PluggyBill = {
+  id: string
+  dueDate: string
+  billClosingDate?: string | null
+  totalAmount: number
+  totalAmountCurrencyCode?: string | null
+  payments?: { amount: number }[] | null
 }
 type PluggyItem = {
   status: string
@@ -73,16 +87,23 @@ function signedCents(amount: number, transaction: PluggyTransaction, account: Pl
   return toCents(account.type === 'CREDIT' ? -amount : amount)
 }
 
-export function toTransactions(account: PluggyAccount, transactions: PluggyTransaction[]): TransactionDetails[] {
+/** O ID de cada transação no app, na mesma ordem. */
+function transactionIds(account: PluggyAccount, transactions: PluggyTransaction[]) {
   const uses = new Map<string, number>()
   for (const { providerId } of transactions) if (providerId) uses.set(providerId, (uses.get(providerId) ?? 0) + 1)
-  return transactions.map((transaction) => {
-    const { providerId } = transaction
+  return transactions.map(({ id, providerId }) => {
     // Um providerId repetido juntaria duas transações numa só e sumiria com dinheiro.
-    const sourceId = providerId && uses.get(providerId) === 1 ? providerId : transaction.id
+    const sourceId = providerId && uses.get(providerId) === 1 ? providerId : id
+    return `${account.id}:${sourceId}`
+  })
+}
+
+export function toTransactions(account: PluggyAccount, transactions: PluggyTransaction[]): TransactionDetails[] {
+  const ids = transactionIds(account, transactions)
+  return transactions.map((transaction, index) => {
     const converted = transaction.amountInAccountCurrency
     return {
-      transactionId: `${account.id}:${sourceId}`,
+      transactionId: ids[index],
       accountId: account.id,
       day: dayOf(transaction.date),
       // Zero negativo seria uma diferença falsa na próxima comparação.
@@ -103,12 +124,44 @@ const connectorBrand = (name: string, connector: PluggyItem['connector']): Brand
 const plainDay = (date: string) =>
   /^\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?Z)?$/.test(date) ? date.slice(0, 10) : dayOf(date)
 
+const isSameCurrency = (account: PluggyAccount, bill: PluggyBill) =>
+  !bill.totalAmountCurrencyCode || bill.totalAmountCurrencyCode === account.currencyCode
+const isDate = (date: string | null | undefined): date is string =>
+  Boolean(date) && !Number.isNaN(Date.parse(date ?? ''))
+
+export const toBills = (account: PluggyAccount, bills: PluggyBill[]): BankBill[] =>
+  bills
+    .filter((bill) => isDate(bill.dueDate) && isSameCurrency(account, bill))
+    .map(({ dueDate, billClosingDate, totalAmount, payments }) => {
+      const dueDay = plainDay(dueDate)
+      return {
+        month: dueDay.slice(0, 7),
+        dueDay,
+        closeDay: isDate(billClosingDate) ? plainDay(billClosingDate) : null,
+        cents: toCents(totalAmount),
+        paid: (payments ?? []).reduce((sum, { amount }) => sum + toCents(amount), 0),
+      }
+    })
+
+/** A fatura já fechada diz o mês com certeza. Nas outras, vale a previsão do banco. */
+export function toBillMonths(account: PluggyAccount, transactions: PluggyTransaction[], bills: PluggyBill[]) {
+  const ids = transactionIds(account, transactions)
+  const months = new Map(
+    bills.filter(({ dueDate }) => isDate(dueDate)).map(({ id, dueDate }) => [id, plainDay(dueDate).slice(0, 7)]),
+  )
+  return new Map(
+    transactions.flatMap(({ creditCardMetadata }, index) => {
+      const month = months.get(creditCardMetadata?.billId ?? '') ?? creditCardMetadata?.billForecastDate
+      return isMonth(month) ? [[ids[index], month] as const] : []
+    }),
+  )
+}
+
 /** Só o que o banco informou. */
 export function toDetail(account: PluggyAccount, brand: Brand | undefined): AccountDetail {
   const { balance, bankData, creditData } = account
   const cents = (amount: number | null | undefined) => (amount == null ? undefined : toCents(amount))
-  const day = (date: string | null | undefined) =>
-    date && !Number.isNaN(Date.parse(date)) ? plainDay(date) : undefined
+  const day = (date: string | null | undefined) => (isDate(date) ? plainDay(date) : undefined)
   const invested = cents(bankData?.automaticallyInvestedBalance)
   const closing = cents(bankData?.closingBalance)
   // Em alguns bancos o saldo já é o que está aplicado, e aí a diferença não é dinheiro bloqueado.
@@ -199,6 +252,26 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
     return found
   }
 
+  async function allBills(credential: BankCredential, accountId: string) {
+    const found: PluggyBill[] = []
+    let page = 1
+    let pages = 1
+    do {
+      const query = new URLSearchParams({ accountId, page: String(page) })
+      const answer = await get<{ results: PluggyBill[]; totalPages?: number }>(credential, 'faturas', '/bills?' + query)
+      found.push(...answer.results)
+      pages = answer.totalPages ?? 1
+      page++
+    } while (page <= pages)
+    return found
+  }
+  /** Nem todo banco manda as faturas. Sem elas, o app usa as compras e os dias que o dono cadastrar. */
+  const billsOf = (credential: BankCredential, accountId: string) =>
+    allBills(credential, accountId).catch((error) => {
+      if (error instanceof PluggyError && (error.status === 400 || error.status === 404)) return []
+      throw error
+    })
+
   return {
     forgetSession: () => secrets.forget(API_KEY_SECRET),
 
@@ -235,6 +308,8 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
       async function* accounts(): AsyncGenerator<AccountSnapshot> {
         for (const account of proxied ?? (await listAccounts())) {
           const kind = account.type === 'CREDIT' ? 'credit' : 'bank'
+          const transactions = await allTransactions(credential, account.id)
+          const bills = kind === 'credit' ? await billsOf(credential, account.id) : []
           yield {
             account: {
               accountId: account.id,
@@ -250,7 +325,9 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
               cents: toCents(kind === 'credit' ? -account.balance : account.balance) || 0,
             },
             detail: toDetail(account, bankIn(account) ?? brand),
-            transactions: toTransactions(account, await allTransactions(credential, account.id)),
+            transactions: toTransactions(account, transactions),
+            bills: toBills(account, bills),
+            billMonths: toBillMonths(account, transactions, bills),
             complete: healthy,
           }
         }

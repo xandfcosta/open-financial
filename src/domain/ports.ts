@@ -13,8 +13,14 @@ export interface Ledger {
    * Grava o que o dono mudou. Um comando repetido não grava de novo. Falso quando não havia o que mudar.
    */
   perform(
-    command: { commandId: string; transactionId?: string },
-    decide: (current: { transaction?: Transaction; tags: Tag[]; bankNames: BankNames; budgets: Budgets }) => Fact[],
+    command: { commandId: string; transactionId?: string; accountId?: string },
+    decide: (current: {
+      transaction?: Transaction
+      account?: Account
+      tags: Tag[]
+      bankNames: BankNames
+      budgets: Budgets
+    }) => Fact[],
   ): Promise<boolean>
   /** As iniciais e as que o dono criou, em ordem alfabética. */
   tags(): Promise<Tag[]>

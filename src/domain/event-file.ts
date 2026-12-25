@@ -1,6 +1,7 @@
 import { isAccountDetail } from './account-detail.ts'
 import { isBase, isShares } from './budgets.ts'
-import { isMonth } from './day.ts'
+import { isMonthDay } from './card-bills.ts'
+import { isDay as isCalendarDay, isMonth } from './day.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 
 /** Um trecho do histórico de um aparelho: tudo depois de `after`, até `through`. */
@@ -51,6 +52,7 @@ export function joinSpans(spans: Span[]): Span[] {
 type Check = (value: unknown) => boolean
 const isText: Check = (value) => typeof value === 'string'
 const isDay: Check = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+const isRealDay: Check = (value) => typeof value === 'string' && isCalendarDay(value)
 const isCents: Check = Number.isSafeInteger
 const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: T }>, 'type'>, Check> } = {
   AccountImported: {
@@ -73,6 +75,16 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
     pending: (value) => typeof value === 'boolean',
   },
   TransactionRemoved: { transactionId: isText, accountId: isText },
+  CardBillRecorded: {
+    accountId: isText,
+    month: isMonth,
+    dueDay: isRealDay,
+    closeDay: (value) => value === null || isRealDay(value),
+    cents: isCents,
+    paid: isCents,
+  },
+  TransactionBillRecorded: { transactionId: isText, accountId: isText, month: isMonth },
+  CardBillDaysSet: { accountId: isText, closeDay: isMonthDay, dueDay: isMonthDay },
   BankNamed: { connectionId: isText, name: (value) => value === null || isText(value) },
   TagCreated: { tagId: isText, name: isText },
   TagColorSet: { tagId: isText, color: isText },

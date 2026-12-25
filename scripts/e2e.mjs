@@ -33,6 +33,8 @@ const bank = {
   /** Quantas vezes o app leu o banco. */
   reads: 0,
   authCalls: 0,
+  /** As faturas fechadas. Sem elas, o banco responde que não as tem. */
+  bills: undefined,
   /** Quantas vezes cada logo foi baixado. */
   logos: {},
   items: {
@@ -123,6 +125,10 @@ const pluggy = createServer(async (req, res) => {
     return res.end(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="77" height="77"><style>circle{fill:#820ad1}</style><circle cx="5" cy="5" r="3"/><script>alert(1)</script></svg>',
     )
+  }
+  if (url.pathname === '/bills') {
+    const isCard = url.searchParams.get('accountId') === 'card'
+    return bank.bills && isCard ? send(200, { results: bank.bills, totalPages: 1 }) : send(404, {})
   }
   if (url.pathname === '/accounts') {
     bank.reads++
@@ -1515,7 +1521,7 @@ try {
     await visible('#sync-badge', 'Próxima em instantes')
     if (screenshots) await page.screenshot({ path: join(screenshots, 'badge.png') })
     await page.evaluate(() => (window.sameDocument = true))
-    bank.transactions.push(transaction('t15', 'checking', 0, -15, 'DEBIT', 'Barbearia'))
+    bank.transactions.push(transaction('t16', 'checking', 0, -15, 'DEBIT', 'Barbearia'))
     bank.delay = 300
     await visible('#sync-badge', 'Sincronizando')
     await visible('.transaction', 'Barbearia')
@@ -1812,6 +1818,69 @@ try {
     })
     expect(headers === "default-src 'none'; sandbox,nosniff", headers)
   })
+  await check(
+    'sem ajuda do banco, o app pede os dias da fatura, separa as compras e leva os dias ao Drive',
+    async () => {
+      await page.goto(BASE + '/accounts')
+      await page.locator('.credit-card', { hasText: 'Cartão Black' }).click()
+      await page.locator('#account-detail').waitFor()
+      await page.click('#sheet a:has-text("Ver faturas")')
+      await visible('#ask-days', 'Em que dia a fatura fecha?')
+      expect((await page.locator('.bill').count()) === 0, 'adivinhou uma fatura')
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'bills-ask.png'), fullPage: true })
+      // Fecha hoje: a compra de hoje já é da próxima fatura, e a de ontem, da que fechou.
+      await page.fill('[name=closeDay]', String(today.getUTCDate()))
+      await page.fill('[name=dueDay]', '5')
+      await page.click('.bill-days button')
+      await visible('#toast', 'Dias da fatura salvos')
+      await visible('#own-days', 'vence no dia 5')
+      await page.click('#open-bill')
+      await visible('#month', 'Fatura de')
+      await visible('.transaction', 'Supermercado')
+      expect((await page.locator('.transaction', { hasText: 'Farmácia' }).count()) === 0, 'misturou as faturas')
+      await page.click('[aria-label="Fatura anterior"]')
+      await visible('.transaction', 'Farmácia')
+      expect((await page.locator('.transaction', { hasText: 'Supermercado' }).count()) === 0, 'misturou as faturas')
+      // Os filtros valem dentro da fatura, e limpar não sai dela.
+      await page.fill('#filters [name=q]', 'nada disso')
+      await visible('#transaction-results', 'Nenhuma transação com esses filtros')
+      await page.click('#clear-filters')
+      await visible('.transaction', 'Farmácia')
+      await visible('#month', 'Fatura de')
+      const saved = (await events()).filter(({ type }) => type === 'CardBillDaysSet')
+      expect(saved.length === 1 && saved[0].dueDay === 5, JSON.stringify(saved))
+      await page.goto(BASE + '/accounts')
+      await visible('.credit-card', 'Fatura aberta')
+      await visible('.limit-bar', 'Próximas')
+    },
+  )
+  await check('quando o banco manda as faturas, valem as dele', async () => {
+    const month = (delta) =>
+      new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + delta, 1)).toISOString().slice(0, 7)
+    bank.bills = [
+      {
+        id: 'b1',
+        dueDate: month(0) + '-08T00:00:00.000Z',
+        billClosingDate: month(0) + '-01T00:00:00.000Z',
+        totalAmount: 321.09,
+        totalAmountCurrencyCode: 'BRL',
+        payments: [{ amount: 321.09 }],
+      },
+    ]
+    const later = bank.transactions.find(({ id }) => id === 'c2')
+    later.creditCardMetadata = { billForecastDate: month(3) }
+    await sync()
+    await page.goto(BASE + '/bills?card=card')
+    await visible('.bill', 'Paga, venceu em 8')
+    await visible('.bill', '321,09')
+    await visible('.bill', 'Incompleta')
+    expect((await page.locator('.bill-days').count()) === 0, 'pediu os dias que o banco já disse')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'bills.png'), fullPage: true })
+    const before = new Set((await events()).map(({ id }) => id))
+    await sync()
+    const repeated = (await events()).filter(({ id }) => !before.has(id))
+    expect(!repeated.length, 'reler criou eventos: ' + JSON.stringify(repeated))
+  })
   await check('a aparência escolhida vale na hora, em todas as telas, e só muda aqui', async () => {
     const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
     const barColor = () => page.evaluate(() => document.querySelector('#theme-light').content)
@@ -1852,14 +1921,19 @@ try {
     const changed = built['dist-e2e/sw.js'].replaceAll(current.id, next.id).replaceAll(current.commit, next.commit)
     expect(changed.includes(next.id) && changed.includes(next.commit), 'não achou a versão no service worker')
     await writeFile('dist-e2e/sw.js', changed)
+    const { reads } = bank
     await page.click('#update-app')
     await visible('#app-version', 'commit-novo')
     await visible('#version-status', 'está na versão mais recente')
+    // A versão nova pode ler o que a anterior não lia: sem um toque, e sem esperar os 15 minutos.
+    for (let i = 0; i < 100 && bank.reads === reads; i++) await page.waitForTimeout(100)
+    await visible('#sync-badge', 'Sincronizado agora')
+    expect(bank.reads === reads + 1, 'leu o banco ' + (bank.reads - reads) + ' vezes')
     await page.goto(BASE + '/')
     await visible('.total', '4.321,09')
   })
   await check('no celular nenhuma tela rola para o lado', async () => {
-    for (const path of ['/', '/transactions', '/budget', '/budget/plan', '/accounts', '/tags', '/settings']) {
+    for (const path of ['/', '/transactions', '/budget', '/budget/plan', '/accounts', '/bills', '/tags', '/settings']) {
       await page.goto(BASE + path)
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
       expect(extra <= 0, path + ' sobra ' + extra + ' px')
@@ -1895,6 +1969,8 @@ try {
         ['mobile-plan', 390, 844, '/budget/plan'],
         ['desktop-plan', 1280, 860, '/budget/plan'],
         ['mobile-accounts', 390, 844, '/accounts'],
+        ['mobile-bills', 390, 844, '/bills?card=card'],
+        ['desktop-bills', 1280, 860, '/bills?card=card'],
         ['desktop-accounts', 1280, 860, '/accounts'],
         ['desktop-settings', 1280, 860, '/settings'],
         ['desktop-transactions', 1280, 860, '/transactions'],

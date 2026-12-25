@@ -1,6 +1,7 @@
 import type { AccountDetail } from './account-detail.ts'
 import { applyToBankNames, type BankNames } from './bank-name.ts'
 import { applyToBudgets, type Budgets, NO_BUDGETS } from './budgets.ts'
+import { applyToBills, type BankBill, type BillDays } from './card-bills.ts'
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
 import type { OwnMovement } from './own-movements.ts'
 import type { CreatedTag } from './tags.ts'
@@ -9,9 +10,15 @@ export type Account = AccountDetails & {
   balance?: { day: string; cents: number }
   /** Ausente se o banco nunca informou nada além do nome e do saldo. */
   detail?: AccountDetail & { day: string }
+  /** As faturas fechadas que o banco informou, da mais antiga para a mais nova. */
+  bills?: BankBill[]
+  /** O que o dono cadastrou. Só vale se o banco não disser. */
+  billDays?: BillDays
 }
 export type Transaction = TransactionDetails & {
   removed: boolean
+  /** A fatura em que o banco a pôs, pelo mês do vencimento. */
+  billMonth?: string
   tagId?: string
   /** O orçamento que o dono escolheu só para ela. Sem ele, vale o da tag. */
   budgetId?: string
@@ -34,6 +41,9 @@ export function applyToAccount(current: Account | undefined, fact: Fact): Accoun
   }
   if (fact.type === 'AccountDetailRecorded' && current && (!current.detail || fact.day >= current.detail.day))
     return { ...current, detail: { ...fact.detail, day: fact.day } }
+  if (fact.type === 'CardBillRecorded' && current) return { ...current, bills: applyToBills(current.bills, fact) }
+  if (fact.type === 'CardBillDaysSet' && current)
+    return { ...current, billDays: { closeDay: fact.closeDay, dueDay: fact.dueDay } }
   return current
 }
 
@@ -43,6 +53,7 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
     return { ...current, transactionId, accountId, day, cents, currency, description, pending, removed: false }
   }
   if (fact.type === 'TransactionRemoved' && current) return { ...current, removed: true }
+  if (fact.type === 'TransactionBillRecorded' && current) return { ...current, billMonth: fact.month }
   if (fact.type === 'MonthCountSet' && current) return { ...current, excluded: !fact.counts }
   if (fact.type === 'TransactionBudgetSet' && current) return { ...current, budgetId: fact.budgetId ?? undefined }
   if (fact.type === 'TagSet' && current) return { ...current, tagId: fact.tagId ?? undefined }

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
 import type { Secrets } from '../domain/ports.ts'
-import { createPluggy, type PluggyAccount, type PluggyTransaction, toDetail, toTransactions } from './pluggy.ts'
+import {
+  createPluggy,
+  type PluggyAccount,
+  type PluggyTransaction,
+  toBillMonths,
+  toBills,
+  toDetail,
+  toTransactions,
+} from './pluggy.ts'
 
 afterEach(() => mock.restoreAll())
 const bank: PluggyAccount = {
@@ -99,6 +107,60 @@ test('o bloqueado é o que o saldo contábil tem a mais, menos quando o saldo j�
     overdraftLimit: 50000,
     overdraftUsed: 0,
   })
+})
+
+test('a fatura vale pelo mês do vencimento, e a previsão só para a compra que ainda não está em uma', () => {
+  const bills = [
+    {
+      id: 'b1',
+      dueDate: '2026-12-01T00:00:00.000Z',
+      billClosingDate: '2026-11-24T00:00:00.000Z',
+      totalAmount: 100.1,
+      payments: [{ amount: 60 }, { amount: 40.1 }],
+    },
+    { id: 'b2', dueDate: 'xx', totalAmount: 1 },
+    { id: 'b3', dueDate: '2026-11-01T00:00:00.000Z', totalAmount: 1, totalAmountCurrencyCode: 'USD' },
+  ]
+  assert.deepEqual(toBills(card, bills), [
+    { month: '2026-12', dueDay: '2026-12-01', closeDay: '2026-11-24', cents: 10010, paid: 10010 },
+  ])
+  const transactions = [
+    raw({ id: 't1', creditCardMetadata: { billId: 'b1', billForecastDate: '2026-11' } }),
+    raw({ id: 't2', creditCardMetadata: { billForecastDate: '2027-01' } }),
+    raw({ id: 't3', creditCardMetadata: { billForecastDate: 'xx' } }),
+    raw({ id: 't4' }),
+  ]
+  assert.deepEqual(
+    [...toBillMonths(card, transactions, bills)],
+    [
+      ['a2:t1', '2026-12'],
+      ['a2:t2', '2027-01'],
+    ],
+  )
+})
+
+test('sem as faturas do banco a leitura segue; outra falha não passa por "sem faturas"', async () => {
+  let status = 404
+  mockApi((path) => {
+    if (path === '/auth') return Response.json({ apiKey: 'k1' })
+    if (path === '/items/i1') return Response.json({ status: 'UPDATED', connector: { name: 'Banco' } })
+    if (path === '/accounts') return Response.json({ results: [card] })
+    if (path === '/bills') return Response.json({}, { status })
+    return Response.json({ next: null, results: [raw({ id: 't1' })] })
+  })
+  const read = async () => {
+    const connection = await createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() }).open(
+      credential,
+      'i1',
+    )
+    return Array.fromAsync(connection.accounts)
+  }
+  assert.deepEqual(
+    (await read()).map(({ bills, transactions }) => [bills, transactions.length]),
+    [[[], 1]],
+  )
+  status = 500
+  await assert.rejects(read)
 })
 
 function memorySecrets(): Secrets {

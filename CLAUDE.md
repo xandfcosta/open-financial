@@ -63,6 +63,11 @@ errada; não contorne a regra com `biome-ignore`.
 - Aplicação e resgate nunca saem sozinhos: quem diz o que são é o dono.
 - A parcela conta no dia em que o banco a lança. Não recalcule o mês dela.
 
+**Faturas** ([0019](adr/0019-a-fatura-e-a-do-banco-e-o-dia-e-so-previsao.md))
+- O mês da fatura é o do vencimento. O que o banco diz vale mais que a conta feita pelo dia.
+- Sem o banco, a compra do dia do fechamento entra na fatura seguinte.
+- A fatura não muda o mês em que a compra conta no orçamento.
+
 **Dinheiro e datas**
 - Dinheiro é inteiro em centavos, com a moeda junto. Nunca some ponto flutuante.
 - O Pluggy manda a data em UTC, e a meia-noite de Brasília chega como 03:00. O dia da
