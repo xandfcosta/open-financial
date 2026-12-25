@@ -7,7 +7,7 @@
     "dev": "vite build && node scripts/serve.mjs",
     "build": "vite build",
     "test": "node --test \"src/**/*.test.ts\"",
-    "e2e": "VITE_PLUGGY_URL=http://localhost:4198 VITE_GOOGLE_CLIENT_ID=cliente-inventado VITE_GOOGLE_LOGIN_URL=http://localhost:4197/login VITE_GOOGLE_API_URL=http://localhost:4197 vite build --outDir dist-e2e && node scripts/e2e.mjs",
+    "e2e": "VITE_PLUGGY_URL=http://localhost:4198 VITE_LOGO_URL=http://localhost:4198/logos VITE_GOOGLE_CLIENT_ID=cliente-inventado VITE_GOOGLE_LOGIN_URL=http://localhost:4197/login VITE_GOOGLE_API_URL=http://localhost:4197 vite build --outDir dist-e2e && node scripts/e2e.mjs",
     "check": "biome check --error-on-warnings && tsc --noEmit",
     "fix": "biome check --write",
     "verify": "pnpm check && pnpm test && pnpm e2e",

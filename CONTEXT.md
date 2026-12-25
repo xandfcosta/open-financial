@@ -23,6 +23,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 - **Conexão** (`connection`): um banco que o dono ligou no Pluggy, com um Item ID. O nome vem do
   Pluggy, ou do código do banco quando ela passa pelo Meu Pluggy. O dono pode dar outro
   (`BankNamed`), que vale em todos os aparelhos.
+- **Detalhe da conta** (`detail`): o que o banco informa além do nome e do saldo, como limite, vencimento e
+  cheque especial. Muda de banco para banco, e o que não vem não aparece.
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.
 - **Trecho** (`span`): um intervalo do histórico de um aparelho. O nome de cada arquivo do
   Drive diz o trecho que ele cobre.

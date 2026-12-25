@@ -2,6 +2,7 @@ import { handle } from '@hono/service-worker'
 import { parseItemIds } from './app/credential.ts'
 import type { AppVersion } from './app/deps.ts'
 import { createApp } from './app/routes.ts'
+import { createBankLogos } from './data/bank-logos.ts'
 import { eraseDatabase } from './data/db.ts'
 import { createGoogleDrive } from './data/google-drive.ts'
 import { driveReports, ledger, syncReports } from './data/ledger.ts'
@@ -58,6 +59,9 @@ const app = createApp({
   ledger,
   secrets,
   bank: createPluggy({ apiUrl: import.meta.env.VITE_PLUGGY_URL || 'https://api.pluggy.ai', secrets }),
+  logos: createBankLogos({
+    url: import.meta.env.VITE_LOGO_URL || 'https://cdn.pluggy.ai/assets/connector-icons',
+  }),
   drive,
   driveReports,
   reports: syncReports,

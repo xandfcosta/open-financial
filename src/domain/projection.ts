@@ -1,10 +1,15 @@
+import type { AccountDetail } from './account-detail.ts'
 import { applyToBankNames, type BankNames } from './bank-name.ts'
 import { applyToBudgets, type Budgets, NO_BUDGETS } from './budgets.ts'
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
 import type { OwnMovement } from './own-movements.ts'
 import type { CreatedTag } from './tags.ts'
 
-export type Account = AccountDetails & { balance?: { day: string; cents: number } }
+export type Account = AccountDetails & {
+  balance?: { day: string; cents: number }
+  /** Ausente se o banco nunca informou nada além do nome e do saldo. */
+  detail?: AccountDetail & { day: string }
+}
 export type Transaction = TransactionDetails & {
   removed: boolean
   tagId?: string
@@ -27,6 +32,8 @@ export function applyToAccount(current: Account | undefined, fact: Fact): Accoun
   if (fact.type === 'BalanceRecorded' && current && (!current.balance || fact.day >= current.balance.day)) {
     return { ...current, balance: { day: fact.day, cents: fact.cents } }
   }
+  if (fact.type === 'AccountDetailRecorded' && current && (!current.detail || fact.day >= current.detail.day))
+    return { ...current, detail: { ...fact.detail, day: fact.day } }
   return current
 }
 

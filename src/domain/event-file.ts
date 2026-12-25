@@ -1,3 +1,4 @@
+import { isAccountDetail } from './account-detail.ts'
 import { isBase, isShares } from './budgets.ts'
 import { isMonth } from './day.ts'
 import type { Fact, LedgerEvent } from './events.ts'
@@ -61,6 +62,7 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
     currency: isText,
   },
   BalanceRecorded: { accountId: isText, day: isDay, cents: isCents },
+  AccountDetailRecorded: { accountId: isText, day: isDay, detail: isAccountDetail },
   TransactionImported: {
     transactionId: isText,
     accountId: isText,

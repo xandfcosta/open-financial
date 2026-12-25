@@ -6,7 +6,7 @@ import { toastPlace } from './feedback.ts'
 import { lineIcon } from './icons.ts'
 import { sheetPlace } from './sheet.ts'
 
-export type Section = 'overview' | 'transactions' | 'budget' | 'tags' | 'settings'
+export type Section = 'overview' | 'transactions' | 'budget' | 'accounts' | 'tags' | 'settings'
 const LINKS: { section: Section; href: string; label: string; icon: string }[] = [
   { section: 'overview', href: '/', label: 'Início', icon: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z' },
   {
@@ -16,6 +16,12 @@ const LINKS: { section: Section; href: string; label: string; icon: string }[] =
     icon: 'M4 7h16M4 12h16M4 17h10',
   },
   { section: 'budget', href: '/budget', label: 'Orçamento', icon: 'M5 20V10h3v10zM10.5 20V4h3v16zM16 20v-7h3v7z' },
+  {
+    section: 'accounts',
+    href: '/accounts',
+    label: 'Contas',
+    icon: 'M4 10l8-5 8 5zM6.5 10v7M12 10v7M17.5 10v7M4 19.5h16',
+  },
   { section: 'tags', href: '/tags', label: 'Tags', icon: 'M4 4h8l8 8-8 8-8-8zM8.5 8.5h.01' },
   {
     section: 'settings',
@@ -25,9 +31,22 @@ const LINKS: { section: Section; href: string; label: string; icon: string }[] =
   },
 ]
 
+// No celular só cabem cinco itens. Estes ficam atrás de "Mais".
+const MORE: Section[] = ['tags', 'settings']
+
+const BAR_ITEM =
+  'min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-[0.8125rem] md:min-h-11 md:flex-none md:flex-row md:justify-start md:gap-3 md:px-3 md:text-base'
+
+function moreMenu(current: Section) {
+  const link = ({ section, href, label, icon }: (typeof LINKS)[number]) =>
+    html`<a href="${href}" ${section === current ? html`aria-current="page"` : ''} class="flex min-h-12 items-center gap-3 rounded-lg px-3 hover:bg-surface ${section === current ? 'font-semibold' : ''}">${lineIcon(icon)}${label}</a>`
+  return html`<button type="button" id="more" popovertarget="more-menu" class="flex cursor-pointer md:hidden ${BAR_ITEM} ${MORE.includes(current) ? 'font-semibold text-ink' : 'font-medium text-muted'}">${lineIcon('M5 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0M17 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0')}Mais</button>
+<div id="more-menu" popover class="fixed inset-auto right-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] w-48 rounded-xl border border-line bg-panel p-1 text-ink shadow-lg md:hidden">${LINKS.filter(({ section }) => MORE.includes(section)).map(link)}</div>`
+}
+
 function navLink({ section, href, label, icon }: (typeof LINKS)[number], current: Section) {
   const state = section === current ? 'font-semibold text-ink md:bg-surface' : 'font-medium text-muted hover:text-ink'
-  return html`<a href="${href}" ${section === current ? html`aria-current="page"` : ''} class="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-[0.8125rem] md:min-h-11 md:flex-none md:flex-row md:justify-start md:gap-3 md:px-3 md:text-base ${state}">
+  return html`<a href="${href}" ${section === current ? html`aria-current="page"` : ''} class="${MORE.includes(section) ? 'hidden md:flex' : 'flex'} ${BAR_ITEM} ${state}">
 ${lineIcon(icon)}${label}</a>`
 }
 
@@ -66,6 +85,7 @@ ${themeColors(look)}
 <nav aria-label="Principal" class="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:sticky md:top-0 md:h-dvh md:w-56 md:shrink-0 md:flex-col md:gap-1 md:border-r md:border-t-0 md:px-3 md:py-6">
 <p class="mb-5 hidden px-3 text-lg font-semibold [font-stretch:120%] md:block">Open Financial</p>
 ${LINKS.map((link) => navLink(link, section))}
+${moreMenu(section)}
 ${badge}
 </nav>
 ${content}

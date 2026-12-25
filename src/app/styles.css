@@ -172,3 +172,110 @@
     background: currentColor;
   }
 }
+
+/* O cartão do banco. A cor é a dele, escurecida até o canto para o texto branco se ler. */
+@layer components {
+  .card-face {
+    --card: #2b3568;
+    @apply flex aspect-[856/540] w-full flex-col overflow-hidden rounded-2xl p-5 text-white shadow-md;
+    background: linear-gradient(
+      135deg,
+      var(--card),
+      color-mix(in oklab, var(--card), black 30%) 50%,
+      color-mix(in oklab, var(--card), black 60%)
+    );
+  }
+  .card-face[data-bank='bb'] {
+    --card: #1d55b0;
+  }
+  .card-face[data-bank='banestes'] {
+    --card: #1b62b7;
+  }
+  .card-face[data-bank='santander'] {
+    --card: #cc0000;
+  }
+  .card-face[data-bank='inter'] {
+    --card: #f07000;
+  }
+  .card-face[data-bank='xp'] {
+    --card: #1d1d1f;
+  }
+  .card-face[data-bank='caixa'] {
+    --card: #005ca9;
+  }
+  .card-face[data-bank='unicred'] {
+    --card: #00573f;
+  }
+  .card-face[data-bank='stone'] {
+    --card: #00915a;
+  }
+  .card-face[data-bank='btg'] {
+    --card: #0b2a6b;
+  }
+  .card-face[data-bank='bs2'] {
+    --card: #3c3cb4;
+  }
+  .card-face[data-bank='bradesco'] {
+    --card: #cc092f;
+  }
+  .card-face[data-bank='nubank'] {
+    --card: #9a12e8;
+  }
+  .card-face[data-bank='mercado-pago'] {
+    --card: #0086c9;
+  }
+  .card-face[data-bank='c6'] {
+    --card: #2b2b2d;
+  }
+  .card-face[data-bank='itau'] {
+    --card: #ec7000;
+  }
+  .card-face[data-bank='picpay'] {
+    --card: #0f9f58;
+  }
+  .card-face[data-bank='cora'] {
+    --card: #e02e5e;
+  }
+  .card-face[data-bank='safra'] {
+    --card: #1b2a4e;
+  }
+  .card-face[data-bank='sofisa'] {
+    --card: #00856f;
+  }
+  .card-face[data-bank='bv'] {
+    --card: #2233cc;
+  }
+  .card-face[data-bank='sicredi'] {
+    --card: #33870c;
+  }
+  .card-face[data-bank='sicoob'] {
+    --card: #00525a;
+  }
+  .card-face[data-bank='inter'][data-level='platinum'] {
+    --card: #8b8b8e;
+  }
+  .card-face:is([data-level='black'], [data-level='infinite']) {
+    --card: #3a3a40;
+  }
+  .card-face[data-bank='nubank'][data-level='black'] {
+    --card: #4a2360;
+  }
+  .card-chip {
+    @apply h-8 w-10.5 rounded-md;
+    background:
+      linear-gradient(#8a6a1e66 0 0) 50% 0 / 1px 100% no-repeat,
+      linear-gradient(#8a6a1e66 0 0) 0 33% / 100% 1px no-repeat,
+      linear-gradient(#8a6a1e66 0 0) 0 67% / 100% 1px no-repeat,
+      linear-gradient(135deg, #c9a24a, #f0dc92 45%, #b8892f);
+  }
+  /* Os dois círculos são a mesma caixa, pintada duas vezes. */
+  .card-mastercard {
+    @apply h-7 w-11;
+    background:
+      radial-gradient(circle at calc(100% - 0.875rem) 50%, #f79e1b 0.84rem, transparent 0.875rem),
+      radial-gradient(circle at 0.875rem 50%, #eb001b 0.84rem, transparent 0.875rem);
+  }
+  .card-due {
+    @apply shrink-0 rounded-full bg-white/25 px-3 py-1 text-sm font-semibold;
+  }
+}

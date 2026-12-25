@@ -32,6 +32,8 @@ import { capitalize } from './format.ts'
 import { createPending } from './pending.ts'
 import { type Fragment, streamFragments } from './stream.ts'
 import { createSync } from './sync.ts'
+import { accountSheet, accountsPage } from './views/accounts.ts'
+import { initialsLogo } from './views/bank-logo.ts'
 import { bankProblem, bankSettings, bankSheet, keyProblem, keySheet, newBankSheet } from './views/banks.ts'
 import { planPage, planProblem } from './views/budget-plan.ts'
 import { budgetPage, tagBudgetSheet } from './views/budgets.ts'
@@ -107,7 +109,7 @@ async function readFields(c: Context): Promise<Record<string, string | undefined
 }
 
 export function createApp(deps: Deps) {
-  const { bank, drive, driveReports, ledger, secrets, reports, preferences, now, readDevCredential } = deps
+  const { bank, logos, drive, driveReports, ledger, secrets, reports, preferences, now, readDevCredential } = deps
   const app = new Hono()
   const activity = createActivity()
   const exchange = drive && createExchange({ ...deps, drive, activity })
@@ -278,6 +280,14 @@ export function createApp(deps: Deps) {
     const { plan, income } = await readBudget(month)
     return planPage({ month, currentMonth: thisMonth(), plan, income })
   }
+  const readAccounts = async () => {
+    const [accounts, names] = await Promise.all([ledger.accounts(), ledger.bankNames()])
+    return withBankNames(accounts, names)
+  }
+  async function renderAccounts() {
+    const [accounts, connected] = await Promise.all([readAccounts(), hasBanks(secrets)])
+    return accountsPage({ accounts, worth: netWorth(accounts), hasBanks: connected })
+  }
   async function renderTags() {
     const month = thisMonth()
     const [tags, budgets, transactions] = await Promise.all([ledger.tags(), ledger.budgets(), monthTransactions(month)])
@@ -423,6 +433,21 @@ export function createApp(deps: Deps) {
     return c.html(html`${renderPlan(month)}${toast('Divisão salva.')}`)
   })
 
+  app.get('/accounts', async (c) => page(c, { title: 'Contas', section: 'accounts' }, renderAccounts))
+  app.get('/accounts/sheet', async (c) => {
+    const id = c.req.query('id')
+    const account = (await readAccounts()).find(({ accountId }) => accountId === id)
+    return account ? c.html(await accountSheet(account)) : c.text('Conta não encontrada.', 404)
+  })
+  app.get('/bank-logos/:connector{\\d+}', async (c) => {
+    const svg = await logos.read(c.req.param('connector'))
+    // Aberto direto no endereço, um SVG de fora poderia rodar um script: a CSP dele não deixa nada.
+    c.header('Content-Security-Policy', "default-src 'none'; sandbox")
+    c.header('X-Content-Type-Options', 'nosniff')
+    c.header('Content-Type', 'image/svg+xml')
+    c.header('Cache-Control', svg ? 'max-age=86400' : 'no-store')
+    return c.body(svg ?? String(await initialsLogo(c.req.query('name') ?? '')))
+  })
   app.get('/tags', async (c) => page(c, { title: 'Tags', section: 'tags' }, renderTags))
   app.get('/tags/budget', async (c) => {
     const [tags, budgets] = await Promise.all([ledger.tags(), ledger.budgets()])
@@ -468,6 +493,7 @@ export function createApp(deps: Deps) {
     '/': (c) => renderOverview(c),
     '/transactions': renderTransactions,
     '/budget': (c) => renderBudget(c.req.query('month')),
+    '/accounts': renderAccounts,
     '/tags': renderTags,
     '/settings': renderConnections,
   }
