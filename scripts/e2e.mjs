@@ -2371,8 +2371,34 @@ try {
     expect(changed.includes(next.id) && changed.includes(next.commit), 'não achou a versão no service worker')
     await writeFile('dist-e2e/sw.js', changed)
     const { reads } = bank
+    // A mudança do dono segura a versão antiga por alguns segundos, à espera de ir ao Drive. A tela
+    // não pode ficar reconectando nesse tempo: a versão antiga nunca pararia.
+    let connections = 0
+    const countLive = (request) => {
+      if (request.url().includes('/live/')) connections++
+    }
+    const saved = await page.evaluate(
+      async (day) => {
+        const commandId = crypto.randomUUID()
+        const fields = {
+          commandId,
+          accountId: 'card',
+          flow: 'out',
+          amount: '5',
+          day,
+          description: 'Antes de atualizar',
+        }
+        return (await fetch('/transactions/manual', { method: 'POST', body: new URLSearchParams(fields) })).text()
+      },
+      daysAgo(1).slice(0, 10),
+    )
+    expect(!/Preencha|Nada foi guardado/.test(saved), 'não gravou a mudança do dono')
+    page.on('request', countLive)
     await page.click('#update-app')
+    await visible('#version-status', 'Atualizando')
     await visible('#app-version', 'commit-novo')
+    page.off('request', countLive)
+    expect(connections <= 3, 'a tela reconectou ' + connections + ' vezes durante a troca')
     await visible('#version-status', 'está na versão mais recente')
     // A versão nova pode ler o que a anterior não lia: sem um toque, e sem esperar os 15 minutos.
     for (let i = 0; i < 100 && bank.reads === reads; i++) await page.waitForTimeout(100)

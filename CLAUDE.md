@@ -39,7 +39,8 @@ errada; não contorne a regra com `biome-ignore`.
 - O que o app faz sozinho com a tela aberta parte da conexão ao vivo (`/live`). Ela nunca tira o
   dono da tela, nem para renovar o acesso ao Google.
 - A conexão ao vivo dura 30 segundos e é reaberta: o navegador encerra o worker que demora, e uma
-  versão nova só assume quando a atual não tem resposta pendente.
+  versão nova só assume quando a atual não tem resposta pendente. Com uma esperando, a tela só
+  reconecta depois de `UPDATE_PAUSE_MS`: antes disso, a atual não para e a troca trava.
 - O Datastar repete requisição interrompida. Todo comando que grava traz o próprio
   ID ([0011](adr/0011-todo-comando-traz-o-proprio-id.md)).
 

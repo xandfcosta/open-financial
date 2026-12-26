@@ -97,10 +97,12 @@ ${ring(data)}
 ${details(data)}</div></details>`
 }
 
+export const LIVE_RETRY_MS = 250
+
 /**
  * O badge e a conexão por onde o service worker manda as novidades. Ela termina de tempos em
  * tempos, ou quando o navegador encerra o app, e a tela abre outra. Em segundo plano, fecha.
  * O evento `live` a recomeça, para quando o endereço muda sem sair da tela.
  */
 export const liveUpdates = (data: SyncBadgeData | undefined, revision: string) =>
-  html`<div id="live" class="contents" data-on:live="@post('/live' + location.pathname + location.search, {requestCancellation: 'cleanup', openWhenHidden: false, retry: 'always', retryInterval: 250, retryMaxCount: Infinity})" data-init="el.dispatchEvent(new CustomEvent('live'))">${syncBadge(data, revision)}</div>`
+  html`<div id="live" class="contents" data-on:live="@post('/live' + location.pathname + location.search, {requestCancellation: 'cleanup', openWhenHidden: false, retry: 'always', retryInterval: ${LIVE_RETRY_MS}, retryMaxCount: Infinity})" data-init="el.dispatchEvent(new CustomEvent('live'))">${syncBadge(data, revision)}</div>`

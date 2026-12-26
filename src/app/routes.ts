@@ -67,7 +67,7 @@ import { driveRenewal, overview, recentSection } from './views/overview.ts'
 import { recurringPage } from './views/recurring.ts'
 import { connectionSettings, erasedSheet, eraseProblem, eraseSheet, lookSettings, settings } from './views/settings.ts'
 import { closedSheet } from './views/sheet.ts'
-import { liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
+import { LIVE_RETRY_MS, liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
 import { newTagSheet, tagProblem, tagsPage } from './views/tags.ts'
 import { transactionRow } from './views/transaction-list.ts'
 import { transactionSheet } from './views/transaction-sheet.ts'
@@ -78,6 +78,9 @@ import { versionStatus, versionUpdating } from './views/version.ts'
 // tela abre a próxima em seguida; o intervalo entre elas também deixa uma versão nova assumir.
 const CONNECTION_MS = 30_000
 const TICK_MS = 1000
+// A versão nova só assume com a atual parada, e o navegador leva até 30 segundos sem pedidos para
+// pará-la. Reconectar antes disso a mantém acordada, e a troca pode não terminar.
+const UPDATE_PAUSE_MS = 35_000
 // Ao abrir, o Início começa a própria sincronização, e só ele pode renovar o acesso ao Google.
 const LET_OVERVIEW_START_MS = 3000
 const RECENT = 8
@@ -722,7 +725,7 @@ export function createApp(deps: Deps) {
     const openedAt = now()
     const canGoOn = () => now() - openedAt < CONNECTION_MS && !deps.isUpdateWaiting()
 
-    return streamFragments(async (show, isWatched) => {
+    return streamFragments(async (show, isWatched, reconnectIn) => {
       let shownRevision = signals.revision
       let shownChanges = signals.changes
       let shownBadge = ''
@@ -749,6 +752,7 @@ export function createApp(deps: Deps) {
         shownBadge = String(badge)
         await Promise.race([changed, new Promise((resolve) => setTimeout(resolve, TICK_MS))])
       }
+      reconnectIn(deps.isUpdateWaiting() ? UPDATE_PAUSE_MS : LIVE_RETRY_MS)
     }, keepAlive)
   })
 

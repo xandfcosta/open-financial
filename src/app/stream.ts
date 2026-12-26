@@ -5,9 +5,14 @@ export type Fragment = ReturnType<typeof html>
 /**
  * Manda cada pedaço de HTML à tela assim que `work` o mostra. Se a tela sair, `work` vai até o
  * fim do mesmo jeito, a não ser que pergunte por `isWatched`, e `keepAlive` pede ao navegador para não encerrar o app antes disso.
+ * `reconnectIn` diz à tela quanto esperar antes de abrir a próxima conexão.
  */
 export function streamFragments(
-  work: (show: (fragment: Fragment) => Promise<void>, isWatched: () => boolean) => Promise<void>,
+  work: (
+    show: (fragment: Fragment) => Promise<void>,
+    isWatched: () => boolean,
+    reconnectIn: (ms: number) => void,
+  ) => Promise<void>,
   keepAlive: (work: Promise<void>) => void,
 ) {
   const encoder = new TextEncoder()
@@ -20,7 +25,10 @@ export function streamFragments(
           .map((line) => 'data: elements ' + line)
         if (watching) controller.enqueue(encoder.encode('event: datastar-patch-elements\n' + lines.join('\n') + '\n\n'))
       }
-      const finished = work(show, () => watching).then(
+      const reconnectIn = (ms: number) => {
+        if (watching) controller.enqueue(encoder.encode('retry: ' + ms + '\n\n'))
+      }
+      const finished = work(show, () => watching, reconnectIn).then(
         () => {
           if (watching) controller.close()
         },
