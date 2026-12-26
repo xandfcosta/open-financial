@@ -1,4 +1,6 @@
 // O pouco que precisa rodar na página, e não no service worker.
+import './app/components/share-donut.ts'
+
 const STALE_MS = Number(document.querySelector<HTMLMetaElement>('meta[name=sync-every-ms]')?.content)
 const openedAt = Date.now()
 

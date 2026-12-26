@@ -33,6 +33,8 @@ export default defineConfig({
     target: 'es2022',
     modulePreload: false,
     rollupOptions: {
+      // Já está pronto em src/assets, e a página inteira precisa usar a mesma cópia dele.
+      external: ['/datastar-rocket.js'],
       input: {
         index: 'index.html',
         sw: 'src/sw.ts',

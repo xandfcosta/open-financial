@@ -9,7 +9,8 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": { "/datastar-rocket.js": ["./src/datastar-rocket.d.ts"] }
   },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]

@@ -446,6 +446,49 @@ try {
     await rowOf(description).locator('button').click()
     await visible('#sheet-title', description)
   }
+  /** Percorre o meio da faixa do anel, grau a grau: nenhum ponto pode deixar ver o fundo. */
+  const expectClosedRing = async (selector) => {
+    await page
+      .locator(selector + ' share-donut circle:not(.stroke-panel)')
+      .first()
+      .waitFor()
+    const drawing = await page
+      .locator(selector + ' share-donut svg')
+      .evaluate((svg) => new XMLSerializer().serializeToString(svg))
+    // Numa página em branco: a CSP do app não deixa abrir imagem de `data:`.
+    const blank = await context.newPage()
+    const gaps = await blank.evaluate(async (drawing) => {
+      const svg = new DOMParser().parseFromString(drawing, 'image/svg+xml').documentElement
+      for (const circle of svg.querySelectorAll('circle:not(.stroke-panel)')) circle.setAttribute('stroke', '#ff0000')
+      svg.setAttribute('width', '420')
+      svg.setAttribute('height', '420')
+      const image = new Image()
+      const loaded = new Promise((resolve, reject) => {
+        image.onload = resolve
+        image.onerror = () => reject(new Error('o desenho não abriu'))
+      })
+      image.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
+      await loaded
+      const canvas = new OffscreenCanvas(420, 420).getContext('2d')
+      canvas.drawImage(image, 0, 0)
+      return Array.from({ length: 360 }, (_, degree) => {
+        const angle = (degree * Math.PI) / 180
+        const [x, y] = [Math.cos(angle), Math.sin(angle)].map((part) => Math.round(210 + 159 * part))
+        return canvas.getImageData(x, y, 1, 1).data[3]
+      }).filter((alpha) => alpha < 250).length
+    }, drawing)
+    await blank.close()
+    expect(gaps === 0, selector + ': o anel tem ' + gaps + ' graus sem cor')
+  }
+  /** Onde cada parte do anel começa, com a volta valendo 100. */
+  const ringStarts = (selector) =>
+    page
+      .locator(selector + ' share-donut circle:not(.stroke-panel)')
+      .evaluateAll((arcs) => arcs.map((arc) => Math.round(-Number(arc.getAttribute('stroke-dashoffset')) * 10) / 10))
+  const waitRing = async (selector, starts) => {
+    for (let i = 0; i < 50 && String(await ringStarts(selector)) !== String(starts); i++) await page.waitForTimeout(100)
+    expect(String(await ringStarts(selector)) === String(starts), 'anel: ' + (await ringStarts(selector)))
+  }
   const openFilters = () => page.click('#open-filters')
   const closeFilters = async () => {
     await page.click('#filter-dialog .button')
@@ -685,11 +728,18 @@ try {
     if (screenshots) await page.screenshot({ path: join(screenshots, 'budget.png'), fullPage: true })
     await openPlan()
     expect(await page.isDisabled('#restore-plan'), 'restauraria o que já é o padrão')
+    await waitRing('#plan-form', [0, 30, 45, 55, 70, 75])
+    await expectClosedRing('#plan-form')
     await fillPlan({ fixed: '20' })
     await visible('#plan-status', 'Faltam 10% para distribuir')
+    // A última parte é o que falta.
+    await waitRing('#plan-form', [0, 20, 35, 45, 60, 65, 90])
+    await expectClosedRing('#plan-form')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'plan-missing.png'), fullPage: true })
     expect(await page.isDisabled('#save-plan'), 'deixaria salvar 90%')
     await fillPlan({ freedom: '35.5' })
     await visible('#plan-status', 'Passou 0,5% do total')
+    await waitRing('#plan-form', [0, 19.9, 34.8, 44.8, 59.7, 64.7])
     await fillPlan({ freedom: '35' })
     await visible('#plan-status', 'Tudo distribuído')
     if (screenshots) await page.screenshot({ path: join(screenshots, 'plan.png'), fullPage: true })
@@ -1930,35 +1980,7 @@ try {
     // 2.150,00 de 2.650,00 e 500,00.
     await visible('#by-kind', '81,1%')
     await visible('#by-kind', '18,9%')
-    // Um corte no meio da faixa do anel, a cada grau: nenhum ponto pode ser fundo.
-    const drawing = await page.locator('#by-kind svg').evaluate((svg) => svg.outerHTML)
-    // Numa página em branco: a CSP do app não deixa abrir imagem de `data:`.
-    const blank = await context.newPage()
-    const gaps = await blank.evaluate(async (drawing) => {
-      const svg = new DOMParser().parseFromString(drawing, 'text/html').querySelector('svg')
-      const colors = ['#ff0000', '#0000ff']
-      svg.querySelectorAll('circle').forEach((circle, index) => {
-        circle.setAttribute('stroke', colors[index])
-      })
-      svg.setAttribute('width', '420')
-      svg.setAttribute('height', '420')
-      const image = new Image()
-      const loaded = new Promise((resolve, reject) => {
-        image.onload = resolve
-        image.onerror = reject
-      })
-      image.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
-      await loaded
-      const canvas = new OffscreenCanvas(420, 420).getContext('2d')
-      canvas.drawImage(image, 0, 0)
-      return Array.from({ length: 360 }, (_, degree) => {
-        const angle = (degree * Math.PI) / 180
-        const [x, y] = [Math.cos(angle), Math.sin(angle)].map((part) => Math.round(210 + 159 * part))
-        return canvas.getImageData(x, y, 1, 1).data[3]
-      }).filter((alpha) => alpha < 250).length
-    }, drawing)
-    await blank.close()
-    expect(gaps === 0, 'o anel tem ' + gaps + ' graus sem cor')
+    await expectClosedRing('#by-kind')
     expect(!(await page.locator('#by-bank').count()), 'mostrou o gráfico de um banco só')
     expect((await names()) === 'CDB Banco Inventado,AÇÃO11', await names())
     await page.locator('#by-kind a', { hasText: 'Renda variável' }).click()
@@ -1988,6 +2010,33 @@ try {
     expect((await recorded()) === before + 1, 'não gravou a mudança')
     await page.goto(BASE + '/investments')
     await visible('.investment-total', '2.651,00')
+    await waitRing('#by-kind', [0, 81.1])
+    // A conexão ao vivo troca as fatias com a tela aberta, e o anel acompanha.
+    bank.investments[3].balance = 2151
+    await page.evaluate(() => fetch('/sync', { method: 'POST' }).then((response) => response.text()))
+    await visible('.investment-total', '4.302,00')
+    await waitRing('#by-kind', [0, 50])
+    bank.investments[3].balance = 500
+    await page.evaluate(() => fetch('/sync', { method: 'POST' }).then((response) => response.text()))
+    await waitRing('#by-kind', [0, 81.1])
+  })
+  await check('o nome de uma fatia é só texto, mesmo parecendo código', async () => {
+    await page.goto(BASE + '/investments')
+    await page.locator('#by-kind share-donut circle').first().waitFor()
+    const name = '<img src=x onerror="window.hacked=1"></title><script>window.hacked=1</script>$hacked'
+    const shown = await page.evaluate(async (title) => {
+      const donut = document.querySelector('#by-kind share-donut')
+      donut.setAttribute('label', title)
+      donut.setAttribute('slices', JSON.stringify([{ title, value: 1, look: 'stroke-share-1' }]))
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      return {
+        title: donut.querySelector('title').textContent,
+        label: donut.querySelector('svg').getAttribute('aria-label'),
+        extra: donut.querySelectorAll('img, script').length,
+        hacked: Boolean(window.hacked),
+      }
+    }, name)
+    expect(shown.title === name && shown.label === name && !shown.extra && !shown.hacked, JSON.stringify(shown))
   })
   await check('a aparência escolhida vale na hora, em todas as telas, e só muda aqui', async () => {
     const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
@@ -2130,6 +2179,8 @@ try {
     )
     await page.goto(BASE + '/transactions')
     await visible('.transaction', 'Supermercado')
+    await page.goto(BASE + '/investments')
+    await page.locator('#by-kind share-donut circle').first().waitFor()
     await page.goto(BASE + '/settings')
     await visible('#app-version', 'Versão de')
     await visible('#version-status', 'Não deu para conferir')
