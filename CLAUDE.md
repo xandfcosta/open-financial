@@ -67,6 +67,10 @@ errada; não contorne a regra com `biome-ignore`.
 - Na tela, o nome sai de `nameOf`. Reconhecimento usa `description`, que é o do banco.
 - As transações de um mês saem de `transactionsIn` ou `listedIn`, pelo mês de referência, e nunca do começo do dia.
 
+**Transações à mão** ([0024](adr/0024-o-dono-cria-transacoes-e-o-app-avisa-da-repetida.md))
+- Têm `manual`. O banco nunca as muda nem remove, e elas ficam fora do saldo, da fatura e das transferências.
+- A que parece repetida (`markTwins`) conta até o dono decidir. O app nunca junta sozinho.
+
 **Recorrentes** ([0022](adr/0022-o-app-sugere-o-gasto-recorrente-e-o-dono-decide.md))
 - Só é recorrente o que o dono confirma. O app sugere (`findRecurring`), e sugestão nunca entra em soma.
 - A escolha vale para o nome, comparado sem números, e não para uma transação.

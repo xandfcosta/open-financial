@@ -12,6 +12,10 @@ const OWNER_TYPES = [
   'RecurrenceSet',
   'TransactionRenamed',
   'ReferenceMonthSet',
+  'ManualTransactionRecorded',
+  'ManualTransactionDeleted',
+  'TransactionsMerged',
+  'TwinDismissed',
 ] as const satisfies Fact['type'][]
 /** O que só o dono faz. O resto vem dos bancos e volta sozinho na próxima leitura. */
 export type OwnerChange = Extract<LedgerEvent, { type: (typeof OWNER_TYPES)[number] }>

@@ -27,6 +27,7 @@ import {
   NO_INVESTMENT_FILTER,
 } from '../domain/investment-filter.ts'
 import { groupInvestments, INVESTMENT_KINDS } from '../domain/investments.ts'
+import { deleteManual, keepBoth, mergeManual, saveManual } from '../domain/manual.ts'
 import { needsTag, setMonthCount } from '../domain/month-count.ts'
 import { latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
@@ -60,6 +61,7 @@ import {
 import { toast } from './views/feedback.ts'
 import { findGroup, investmentResults, investmentSheet, investmentsPage } from './views/investments.ts'
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
+import { manualProblem, newTransactionSheet } from './views/manual.ts'
 import { HISTORY_MONTHS } from './views/month-panels.ts'
 import { driveRenewal, overview, recentSection } from './views/overview.ts'
 import { recurringPage } from './views/recurring.ts'
@@ -404,12 +406,10 @@ export function createApp(deps: Deps) {
       month ? monthTransactions(month) : [],
       ledger.recurring(),
     ])
-    const accountWith = (id: string | undefined) => accounts.find(({ accountId }) => accountId === id)
     const triage = month ? { month, left: inMonth.filter(needsTag).length } : undefined
     return transactionSheet({
       transaction,
-      account: accountWith(transaction.accountId),
-      otherAccount: accountWith(transaction.ownMovement?.other?.accountId),
+      accounts,
       tags,
       budgets,
       isRecurring: isConfirmed(choices, transaction),
@@ -518,6 +518,55 @@ export function createApp(deps: Deps) {
   app.post('/transactions/budget', async (c) => {
     const fields = await readFields(c)
     return changeTransaction(c, fields, ({ transaction }) => setTransactionBudget(transaction, fields.budgetId || null))
+  })
+
+  /** O que muda a lista inteira fecha a folha, e a conexão ao vivo refaz a tela. */
+  function listChanged(c: Context, message: string) {
+    sendSoon(c)
+    activity.report(activity.step())
+    return c.html(html`${closedSheet()}${toast(message)}`)
+  }
+  app.get('/transactions/new', async (c) => {
+    const { accounts, tags } = await readRowContext()
+    return c.html(await newTransactionSheet({ accounts, tags, today: dayOf(now()) }))
+  })
+  app.post('/transactions/manual', async (c) => {
+    const { commandId, transactionId, accountId, flow, amount, day = '', description = '', tagId } = await readFields(c)
+    if (!commandId || !accountId) return c.text('Pedido incompleto.', 400)
+    const size = hundredths(amount)
+    if (!(size > 0) || !isDay(day) || !description.trim())
+      return c.html(await manualProblem('Preencha o valor, o dia e o nome.'))
+    // O ID sai do comando: repetido, ele nunca cria outra.
+    const id = transactionId || 'manual-' + commandId
+    const entry = { day, cents: flow === 'in' ? size : -size, description }
+    const saved = await ledger.perform(
+      { commandId, transactionId: id, accountId },
+      ({ transaction, account, tags }) => {
+        const facts = saveManual({ transaction, account }, id, entry)
+        // Só ao criar: depois, a tag se troca na folha.
+        const tag = transaction ? undefined : tags.find((each) => each.tagId === tagId)
+        if (!facts.length || !tag) return facts
+        return [...facts, { type: 'TagSet', transactionId: id, accountId, tagId: tag.tagId }]
+      },
+    )
+    if (!saved) return c.html(await manualProblem('Nada foi guardado. Feche e abra de novo para ver como está.'))
+    return listChanged(c, transactionId ? 'Transação corrigida.' : 'Transação criada.')
+  })
+  app.post('/transactions/manual/delete', async (c) => {
+    const { commandId, transactionId } = await readFields(c)
+    if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)
+    await ledger.perform({ commandId, transactionId }, ({ transaction }) => deleteManual(transaction))
+    return listChanged(c, 'Transação apagada.')
+  })
+  app.post('/transactions/twin', async (c) => {
+    const { commandId, transactionId, otherTransactionId, choice } = await readFields(c)
+    if (!commandId || !transactionId || !otherTransactionId) return c.text('Pedido incompleto.', 400)
+    const isMerging = choice === 'merge'
+    const decide = isMerging ? mergeManual : keepBoth
+    await ledger.perform({ commandId, transactionId, otherTransactionId }, ({ transaction, otherTransaction }) =>
+      decide(transaction, otherTransaction),
+    )
+    return listChanged(c, isMerging ? 'Juntadas. Ficou a do banco.' : 'Certo, as duas continuam contando.')
   })
 
   app.post('/transactions/name', async (c) => {

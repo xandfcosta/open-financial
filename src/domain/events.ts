@@ -52,6 +52,14 @@ export type Fact =
   | { type: 'TransactionBudgetSet'; transactionId: string; accountId: string; budgetId: string | null }
   /** O dono disse se o gasto se repete todo mês. Vale para todos com este nome, comparado sem os números. */
   | { type: 'RecurrenceSet'; description: string; recurring: boolean }
+  /** A transação que o dono criou, inteira. Outra com o mesmo ID é a correção dela. */
+  | ({ type: 'ManualTransactionRecorded' } & Omit<TransactionDetails, 'pending'>)
+  /** O dono apagou a que criou. É definitivo, mesmo se outro aparelho a corrigir depois. */
+  | { type: 'ManualTransactionDeleted'; transactionId: string; accountId: string }
+  /** `transactionId` é a do banco, que ficou no lugar da do dono. */
+  | { type: 'TransactionsMerged'; transactionId: string; accountId: string; manualId: string }
+  /** A do dono e `otherId`, do banco, são compras diferentes. */
+  | { type: 'TwinDismissed'; transactionId: string; accountId: string; otherId: string }
   /** O nome que o dono deu a ela. Nulo volta ao que veio do banco. */
   | { type: 'TransactionRenamed'; transactionId: string; accountId: string; name: string | null }
   /** O mês (AAAA-MM) em que ela conta. Nulo volta ao do dia dela, que não muda. */

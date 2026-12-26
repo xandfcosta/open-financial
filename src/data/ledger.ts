@@ -3,6 +3,7 @@ import { applyToBudgets, type Budgets, NO_BUDGETS } from '../domain/budgets.ts'
 import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { Fact, LedgerEvent } from '../domain/events.ts'
 import { applyToInvestments, type Investments } from '../domain/investments.ts'
+import { markTwins } from '../domain/manual.ts'
 import { markOwnMovements } from '../domain/own-movements.ts'
 import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
 import { applyToAccount, applyToTags, applyToTransaction, project, type Transaction } from '../domain/projection.ts'
@@ -89,7 +90,7 @@ export const ledger: Ledger = {
     return facts.length
   },
 
-  async perform({ commandId, transactionId, accountId }, decide) {
+  async perform({ commandId, transactionId, otherTransactionId, accountId }, decide) {
     // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
     const tx = await openForWriting()
     const values = tx.objectStore('values')
@@ -100,10 +101,14 @@ export const ledger: Ledger = {
     let bankNames = ((await values.get(BANK_NAMES)) as BankNames | undefined) ?? {}
     let budgets = ((await values.get(BUDGETS)) as Budgets | undefined) ?? NO_BUDGETS
     let recurring = ((await values.get(RECURRING)) as RecurringChoices | undefined) ?? {}
-    let transaction = transactionId ? await transactions.get(transactionId) : undefined
+    const transaction = transactionId ? await transactions.get(transactionId) : undefined
+    const otherTransaction = otherTransactionId ? await transactions.get(otherTransactionId) : undefined
+    const changed = new Map(
+      [transaction, otherTransaction].flatMap((each) => (each ? [[each.transactionId, each]] : [])),
+    )
     let account = accountId ? await tx.objectStore('accounts').get(accountId) : undefined
 
-    const facts = decide({ transaction, account, tags: allTags(tags), bankNames, budgets, recurring })
+    const facts = decide({ transaction, otherTransaction, account, tags: allTags(tags), bankNames, budgets, recurring })
     if (!facts.length) return false
     await append(tx, facts)
     for (const fact of facts) {
@@ -111,11 +116,14 @@ export const ledger: Ledger = {
       bankNames = applyToBankNames(bankNames, fact)
       budgets = applyToBudgets(budgets, fact)
       recurring = applyToRecurring(recurring, fact)
-      transaction = applyToTransaction(transaction, fact)
+      if ('transactionId' in fact) {
+        const next = applyToTransaction(changed.get(fact.transactionId), fact)
+        if (next) changed.set(fact.transactionId, next)
+      }
       account = applyToAccount(account, fact)
     }
     if (account) tx.objectStore('accounts').put(account)
-    if (transaction) transactions.put(transaction)
+    for (const each of changed.values()) transactions.put(each)
     values.put(tags, TAGS)
     values.put(bankNames, BANK_NAMES)
     values.put(budgets, BUDGETS)
@@ -136,7 +144,7 @@ export const ledger: Ledger = {
   async transactions() {
     const db = await database()
     const [found, accounts] = await Promise.all([db.getAllFromIndex('transactions', 'byDay'), db.getAll('accounts')])
-    return markOwnMovements(found.filter(({ removed }) => !removed).reverse(), accounts)
+    return markTwins(markOwnMovements(found.filter(({ removed }) => !removed).reverse(), accounts))
   },
 
   events: async () => (await database()).getAll('events'),

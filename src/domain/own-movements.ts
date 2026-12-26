@@ -1,3 +1,4 @@
+import { daysApart } from './day.ts'
 import type { Account, Transaction } from './projection.ts'
 
 /**
@@ -6,10 +7,8 @@ import type { Account, Transaction } from './projection.ts'
  */
 export type OwnMovement = { kind: 'transfer' | 'bill'; other?: { accountId: string; day: string } }
 
-const DAY_MS = 86_400_000
 /** Um valor pode sair na sexta e só entrar na segunda. */
 const MAX_DAYS_APART = 3
-const daysApart = (a: Transaction, b: Transaction) => Math.abs(Date.parse(a.day) - Date.parse(b.day)) / DAY_MS
 
 type Pair = { out: Transaction; in: Transaction; days: number }
 const pairKey = ({ out, in: received }: Pair) => out.transactionId + ' ' + received.transactionId
@@ -33,7 +32,7 @@ function possiblePairs(transactions: Transaction[], isCard: (transaction: Transa
     .flatMap((out) =>
       (received.get(amountKey(out)) ?? [])
         .filter((other) => other.accountId !== out.accountId)
-        .map((other) => ({ out, in: other, days: daysApart(out, other) })),
+        .map((other) => ({ out, in: other, days: daysApart(out.day, other.day) })),
     )
     .filter(({ days }) => days <= MAX_DAYS_APART)
     .sort(byCloseness)
@@ -54,8 +53,9 @@ export function markOwnMovements(transactions: Transaction[], accounts: Account[
   const cards = new Set(accounts.filter(({ kind }) => kind === 'credit').map(({ accountId }) => accountId))
   const isCard = ({ accountId }: Transaction) => cards.has(accountId)
   // A que o dono mandou contar não é transferência, então a outra ponta também não tem par nela.
+  // A criada à mão nunca forma par: o dono a fez para contar, e a do banco pode estar a caminho.
   const candidates = transactions.filter(
-    ({ excluded, description }) => excluded !== false && !isInvestmentText(description),
+    ({ excluded, description, manual }) => excluded !== false && !manual && !isInvestmentText(description),
   )
   const movements = new Map<string, OwnMovement>()
   for (const { out, in: received } of possiblePairs(candidates, isCard)) {
