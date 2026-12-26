@@ -263,7 +263,9 @@ let page
 function expect(condition, message) {
   if (!condition) throw new Error(message)
 }
+const durations = []
 async function check(name, run) {
+  const startedAt = performance.now()
   try {
     await run()
     console.log('OK    ' + name)
@@ -271,6 +273,7 @@ async function check(name, run) {
     failures++
     console.log('FALHA ' + name + ': ' + error.message.trim().replace(/\s+/g, ' ').slice(0, 400))
   }
+  durations.push({ name, seconds: (performance.now() - startedAt) / 1000 })
 }
 async function openBrowser(directory = profile) {
   context = await chromium.launchPersistentContext(directory, {
@@ -314,14 +317,15 @@ async function sync() {
           const g = r.result.transaction('values').objectStore('values').get('sync.last')
           g.onsuccess = () => {
             r.result.close()
-            resolve(g.result?.attemptedAt > previous)
+            resolve(g.result?.attemptedAt > previous && !g.result.unfinished)
           }
         }
       }),
     before,
   )
   await page.locator('#sync:not([disabled])').waitFor()
-  await page.waitForTimeout(400)
+  // A tela só está pronta quando mostra o resultado, e não o que havia antes.
+  await page.locator('#sync-badge', { hasNotText: 'Sincronizando' }).waitFor()
 }
 
 async function exchange() {
@@ -1722,11 +1726,20 @@ try {
     for (let i = 0; i < 100 && (await shown()) === stopped; i++) await page.waitForTimeout(100)
     expect((await shown()) !== stopped, 'a contagem não voltou')
     await cdp.detach()
-    // Mais que uma conexão inteira.
-    await page.waitForTimeout(32_000)
+    // Adianta só o relógio do app: a conexão, que dura 30 segundos, vence sem o teste esperar por ela.
+    const worker = context.serviceWorkers().at(-1)
+    const reopened = page.waitForRequest((request) => request.url().includes('/live'), { timeout: 5000 })
+    await worker.evaluate(() => {
+      self.realNow = Date.now
+      Date.now = () => self.realNow() + 31_000
+    })
+    await reopened
     const before = await shown()
-    await page.waitForTimeout(2500)
+    for (let i = 0; i < 50 && (await shown()) === before; i++) await page.waitForTimeout(100)
     expect((await shown()) !== before, 'a contagem parou depois da primeira conexão')
+    await worker.evaluate(() => {
+      Date.now = self.realNow
+    })
   })
   await check('resposta do Google que o app não pediu é recusada', async () => {
     google.answer = { state: 'forjado' }
@@ -2323,5 +2336,9 @@ try {
   for (const [path, content] of Object.entries(built)) await writeFile(path, content)
   for (const directory of [profile, otherProfile]) await rm(directory, { recursive: true, force: true })
 }
+const total = durations.reduce((sum, { seconds }) => sum + seconds, 0)
+const slowest = durations.sort((a, b) => b.seconds - a.seconds).slice(0, 5)
+console.log(`${durations.length} testes em ${total.toFixed(0)} s. Os mais demorados:`)
+for (const { name, seconds } of slowest) console.log(`${seconds.toFixed(1).padStart(6)} s  ${name}`)
 console.log(failures ? failures + ' falharam' : 'tudo passou')
 process.exitCode = failures ? 1 : 0

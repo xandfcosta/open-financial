@@ -66,7 +66,8 @@ const app = createApp({
   driveReports,
   reports: syncReports,
   preferences,
-  now: Date.now,
+  // Lido a cada vez: os testes de navegador adiantam o relógio.
+  now: () => Date.now(),
   isOnline: () => navigator.onLine,
   isStoragePersistent: () => navigator.storage.persisted(),
   eraseDevice: eraseDatabase,
