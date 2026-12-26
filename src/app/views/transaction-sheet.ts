@@ -1,6 +1,7 @@
 import { html } from 'hono/html'
 import { BUDGETS, type Budgets, budgetOf, isSaved } from '../../domain/budgets.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
+import { canRecur } from '../../domain/recurring.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { dayLabel } from '../format.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
@@ -51,6 +52,11 @@ const countForm = ({ transactionId, excluded }: Transaction) =>
 <input type="hidden" name="transactionId" value="${transactionId}">
 <label class="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" name="excluded" value="1" class="size-5 accent-ink" ${excluded ? 'checked' : ''}>Não contar no mês</label></form>`
 
+const recurringForm = ({ transactionId }: Transaction, isRecurring: boolean) =>
+  html`<form id="recurring-choice" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/recurring', {contentType: 'form'})">${commandInput}
+<input type="hidden" name="transactionId" value="${transactionId}">
+<label class="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" name="recurring" value="1" class="size-5 accent-ink" ${isRecurring ? 'checked' : ''}><span>Recorrente<span class="block text-sm text-muted">Vem todo mês. Vale para todas com este nome.</span></span></label></form>`
+
 const triageBar = ({ month, left }: Triage, transactionId: string) =>
   html`<div class="flex items-center justify-between gap-4"><p id="triage-left" class="text-muted">${left === 1 ? 'Falta 1' : `Faltam ${left}`}</p>
 <button type="button" id="skip" class="button-quiet" value="${transactionId}" data-on:click="@get('/transactions/sheet?triage=${month}&after=' + encodeURIComponent(el.value))" ${left < 2 ? 'disabled' : ''}>Pular</button></div>`
@@ -61,6 +67,7 @@ export function transactionSheet({
   otherAccount,
   tags,
   budgets,
+  isRecurring,
   isOpening,
   triage,
 }: {
@@ -70,6 +77,7 @@ export function transactionSheet({
   otherAccount: Account | undefined
   tags: Tag[]
   budgets: Budgets
+  isRecurring: boolean
   isOpening: boolean
   triage?: Triage
 }) {
@@ -83,6 +91,7 @@ export function transactionSheet({
 ${movementReason(transaction, otherAccount)}
 ${excluded ? '' : tagForm(transaction, tags, triage)}
 ${excluded || triage || cents >= 0 ? '' : budgetForm(transaction, budgets)}
+${!triage && canRecur(budgets, transaction) ? recurringForm(transaction, isRecurring) : ''}
 ${triage ? triageBar(triage, transactionId) : countForm(transaction)}`,
   })
 }

@@ -94,6 +94,7 @@ test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
     CardBillDaysSet: { type: 'CardBillDaysSet', accountId: 'a1', closeDay: 31, dueDay: 7 },
     TransactionImported: { type: 'TransactionImported', ...transaction, description: 'Pão "doce"', pending: false },
     TransactionRemoved: { type: 'TransactionRemoved', transactionId: 'a1:t1', accountId: 'a1' },
+    RecurrenceSet: { type: 'RecurrenceSet', description: 'Academia', recurring: false },
     TagCreated: { type: 'TagCreated', tagId: 'custom:viagem', name: 'Viagem' },
     TagSet: { type: 'TagSet', transactionId: 'a1:t1', accountId: 'a1', tagId: null },
   }
