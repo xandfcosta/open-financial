@@ -1,5 +1,6 @@
 import { BUDGET_CURRENCY, type Budgets, isSaved, monthBudget } from './budgets.ts'
 import { shiftMonth } from './day.ts'
+import { monthOf } from './edits.ts'
 import type { Investment } from './investments.ts'
 import type { Account, Transaction } from './projection.ts'
 
@@ -21,7 +22,7 @@ function spentBy<Key>(budgets: Budgets, transactions: Transaction[], keyOf: (tra
   return spent
 }
 
-/** Os gastos de cada dia. O dia sem gasto não aparece. */
+/** Os gastos de cada dia. O dia sem gasto não aparece, e o de outro mês, sim, se a transação conta neste. */
 export const spentByDay = (budgets: Budgets, transactions: Transaction[]) =>
   spentBy(budgets, transactions, ({ day }) => day)
 
@@ -41,7 +42,7 @@ export function monthHistory(
 ): MonthSummary[] {
   const byMonth = new Map<string, Transaction[]>()
   for (const transaction of transactions) {
-    const key = transaction.day.slice(0, 7)
+    const key = monthOf(transaction)
     const sameMonth = byMonth.get(key)
     if (sameMonth) sameMonth.push(transaction)
     else byMonth.set(key, [transaction])

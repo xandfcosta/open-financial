@@ -17,6 +17,7 @@ import {
 } from '../domain/budgets.ts'
 import { billDaysOf, billMonthOf, cardBills, setBillDays } from '../domain/card-bills.ts'
 import { dayOf, isDay, isMonth } from '../domain/day.ts'
+import { isMoved, listedIn, renameTransaction, setReferenceMonth, transactionsIn } from '../domain/edits.ts'
 import type { Fact } from '../domain/events.ts'
 import {
   filterInvestments,
@@ -253,7 +254,7 @@ export function createApp(deps: Deps) {
       driveReports.last(),
     ])
     const { accounts, budgets } = context
-    const inMonth = transactions.filter(({ day }) => day.startsWith(month))
+    const inMonth = transactionsIn(transactions, month)
     return overview({
       month,
       today: dayOf(now()),
@@ -275,8 +276,7 @@ export function createApp(deps: Deps) {
       syncOnOpen: opening && isDue && deps.isOnline(),
     })
   }
-  const monthTransactions = async (month: string) =>
-    (await ledger.transactions()).filter(({ day }) => day.startsWith(month))
+  const monthTransactions = async (month: string) => transactionsIn(await ledger.transactions(), month)
   const findTransaction = async (id: string) =>
     (await ledger.transactions()).find(({ transactionId }) => transactionId === id)
   const thisMonth = () => dayOf(now()).slice(0, 7)
@@ -305,7 +305,7 @@ export function createApp(deps: Deps) {
       today: dayOf(now()),
       filter: readFilter(c.req.query(), bill ? '' : month),
       order: isOrder(order) ? order : ORDERS[0],
-      transactions: bill?.transactions ?? all.filter(({ day }) => day.startsWith(month)),
+      transactions: bill?.transactions ?? listedIn(all, month),
       ...context,
     }
   }
@@ -499,7 +499,8 @@ export function createApp(deps: Deps) {
     activity.report(activity.step())
     const [transaction, context] = await Promise.all([findTransaction(transactionId), readRowContext()])
     if (!transaction) return c.text('Transação não encontrada.', 404)
-    const row = transactionRow(transaction, context)
+    // A linha da que conta em outro mês depende do mês da tela, que só a conexão ao vivo conhece.
+    const row = isMoved(transaction) ? '' : transactionRow(transaction, context)
     if (!isMonth(triage)) return c.html(html`${row}${renderSheet(transaction)}`)
     const next = await nextUntagged(triage)
     if (next) return c.html(html`${row}${renderSheet(next, { month: triage })}`)
@@ -517,6 +518,19 @@ export function createApp(deps: Deps) {
   app.post('/transactions/budget', async (c) => {
     const fields = await readFields(c)
     return changeTransaction(c, fields, ({ transaction }) => setTransactionBudget(transaction, fields.budgetId || null))
+  })
+
+  app.post('/transactions/name', async (c) => {
+    const fields = await readFields(c)
+    return changeTransaction(c, fields, ({ transaction }) =>
+      renameTransaction(transaction, fields.transactionName ?? ''),
+    )
+  })
+  app.post('/transactions/reference-month', async (c) => {
+    const fields = await readFields(c)
+    const { month } = fields
+    if (month && !isMonth(month)) return c.text('Mês inválido.', 400)
+    return changeTransaction(c, fields, ({ transaction }) => setReferenceMonth(transaction, month || null))
   })
 
   app.post('/transactions/recurring', async (c) => {

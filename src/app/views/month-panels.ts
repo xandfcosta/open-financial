@@ -33,7 +33,10 @@ export function spendingCalendar({
   today: string
   spent: Map<string, number>
 }) {
-  const average = [...spent.values()].reduce((sum, cents) => sum + cents, 0) / (spent.size || 1)
+  const total = (amounts: number[]) => amounts.reduce((sum, cents) => sum + cents, 0)
+  const inside = [...spent].flatMap(([day, cents]) => (day.startsWith(month) ? [cents] : []))
+  const average = total(inside) / (inside.length || 1)
+  const fromOthers = total([...spent.values()]) - total(inside)
   const firstColumn = FIRST_COLUMN[new Date(month + '-01T00:00:00Z').getUTCDay()]
   const days = Array.from({ length: daysIn(month) }, (_, index) => {
     const day = `${month}-${String(index + 1).padStart(2, '0')}`
@@ -46,7 +49,7 @@ export function spendingCalendar({
   })
   return html`<section id="spent-by-day" class="panel"><div class="flex items-baseline justify-between gap-4"><h2>Gastos por dia</h2><span class="text-sm text-muted">em reais</span></div>
 <div class="mt-3 grid grid-cols-7 gap-1 text-center text-sm text-muted" aria-hidden="true">${WEEK.map((name) => html`<span>${name}</span>`)}</div>
-<ol class="mt-1 grid grid-cols-7 gap-1">${days}</ol></section>`
+<ol class="mt-1 grid grid-cols-7 gap-1">${days}</ol>${fromOthers ? html`<p id="spent-from-others" class="mt-3 text-sm text-muted tabular-nums">Mais ${reais(fromOthers)} de dias de outros meses, que contam neste.</p>` : ''}</section>`
 }
 
 export function tagPanel({ month, tags, spent }: { month: string; tags: Tag[]; spent: TagSpent[] }) {

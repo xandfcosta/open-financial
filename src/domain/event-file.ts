@@ -98,6 +98,16 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
     budgetId: (value) => value === null || isText(value),
   },
   MonthCountSet: { transactionId: isText, accountId: isText, counts: (value) => typeof value === 'boolean' },
+  TransactionRenamed: {
+    transactionId: isText,
+    accountId: isText,
+    name: (value) => value === null || isText(value),
+  },
+  ReferenceMonthSet: {
+    transactionId: isText,
+    accountId: isText,
+    month: (value) => value === null || isMonth(value),
+  },
   RecurrenceSet: { description: isText, recurring: (value) => typeof value === 'boolean' },
   TagSet: { transactionId: isText, accountId: isText, tagId: (value) => value === null || isText(value) },
 }

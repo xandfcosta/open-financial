@@ -1,5 +1,6 @@
 import { budgetWith } from '../domain/budgets.ts'
 import { type OwnerChange, ownerChanges } from '../domain/changes.ts'
+import { nameOf } from '../domain/edits.ts'
 import { missingSpans, type Span } from '../domain/event-file.ts'
 import type { DriveReports, Ledger, Secrets } from '../domain/ports.ts'
 import { deliveredSpans, driveStatus } from './drive.ts'
@@ -72,13 +73,16 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
       if (change.type === 'MonthCountSet') return change.counts ? 'Conta no mês' : 'Não conta no mês'
       if (change.type === 'TransactionBudgetSet')
         return 'Orçamento: ' + (budgetWith(change.budgetId ?? undefined)?.name ?? 'o da tag')
+      if (change.type === 'TransactionRenamed') return change.name === null ? 'Nome do banco' : 'Nome novo'
+      if (change.type === 'ReferenceMonthSet')
+        return change.month === null ? 'Conta no mês do dia' : 'Conta em ' + monthLabel(change.month).toLowerCase()
       const tag = tags.find(({ tagId }) => tagId === change.tagId)
       return tag ? 'Tag: ' + tag.name : 'Sem tag'
     }
     return {
       id,
       clock,
-      title: transaction?.description ?? 'Transação',
+      title: transaction ? nameOf(transaction) : 'Transação',
       what: describeChoice(),
       transactionId,
       day: transaction?.day,

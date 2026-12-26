@@ -1,4 +1,5 @@
 import { shiftMonth } from './day.ts'
+import { monthOf } from './edits.ts'
 import type { Fact } from './events.ts'
 import type { Transaction } from './projection.ts'
 
@@ -118,8 +119,9 @@ export function withBudget(created: Fact[], { budgetId, month }: { budgetId: str
 }
 
 /** O que o dono escolheu para esta transação ou, sem escolha, o orçamento da tag dela. */
-export function budgetOf(budgets: Budgets, { budgetId, tagId, day }: Transaction): Budget | undefined {
-  return budgetWith(budgetId) ?? (tagId ? budgetOfTag(budgets, tagId, day.slice(0, 7)) : undefined)
+export function budgetOf(budgets: Budgets, transaction: Transaction): Budget | undefined {
+  const { budgetId, tagId } = transaction
+  return budgetWith(budgetId) ?? (tagId ? budgetOfTag(budgets, tagId, monthOf(transaction)) : undefined)
 }
 
 /** Põe só esta transação em outro orçamento ou, com `null`, a devolve ao da tag. */

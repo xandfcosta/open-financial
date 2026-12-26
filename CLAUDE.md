@@ -63,6 +63,10 @@ errada; não contorne a regra com `biome-ignore`.
 - Aplicação e resgate nunca saem sozinhos: quem diz o que são é o dono.
 - A parcela conta no dia em que o banco a lança. Não recalcule o mês dela.
 
+**Edições do dono** ([0023](adr/0023-o-dono-edita-nome-e-mes-sem-tocar-no-que-veio-do-banco.md))
+- Na tela, o nome sai de `nameOf`. Reconhecimento usa `description`, que é o do banco.
+- As transações de um mês saem de `transactionsIn` ou `listedIn`, pelo mês de referência, e nunca do começo do dia.
+
 **Recorrentes** ([0022](adr/0022-o-app-sugere-o-gasto-recorrente-e-o-dono-decide.md))
 - Só é recorrente o que o dono confirma. O app sugere (`findRecurring`), e sugestão nunca entra em soma.
 - A escolha vale para o nome, comparado sem números, e não para uma transação.
