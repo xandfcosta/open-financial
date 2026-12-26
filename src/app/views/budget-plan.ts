@@ -11,6 +11,7 @@ import {
 import { monthLabel } from '../format.ts'
 import { budgetSquare, monthNav, percent, reais } from './budgets.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
+import { donut } from './donut.ts'
 import { waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
 import { problemText } from './rows.ts'
@@ -64,22 +65,21 @@ const basePanel = ({ month, plan, income }: PlanData) =>
 <label class="flex items-center gap-2" data-show="$_base === 'fixed'">R$ <input class="field mt-0 w-36 text-right tabular-nums" type="number" inputmode="decimal" name="amount" aria-label="Valor fixo por mês, em reais" data-bind:_amount data-attr:disabled="$_base !== 'fixed'" min="0" max="1000000000" step="0.01" value="${amountText(plan)}"></label></div>
 <p class="text-sm text-muted" data-text="$_base === 'fixed' ? 'Só serve para planejar. Não cria entrada nem muda o saldo.' : 'Tudo o que entrou em ${monthLabel(month).toLowerCase()}. Os limites mudam se entrar mais.'"></p></section>`
 
-/** Uma volta tem 100. Se as fatias passam disso, todas encolhem para caber. */
-function donut({ shares }: MonthPlan) {
-  const scale = 'Math.max(100, $_plan_total / 100)'
-  const arcs = BUDGETS.map(({ id }, index) => {
-    const before = BUDGETS.slice(0, index)
-    const start = before.reduce((sum, each) => sum + shares[each.id], 0) / 100
-    const startNow = ['0', ...before.map((each) => share(each.id))].join(' + ')
-    const size = Math.max(0, shares[id] / 100 - 0.6)
-    return html`<circle cx="21" cy="21" r="16" pathLength="100" stroke-width="6" class="${LOOKS[id].arc}" stroke-dasharray="${size} 100" stroke-dashoffset="${-start}" data-attr:stroke-dasharray="Math.max(0, ${share(id)} / ${scale} - 0.6) + ' 100'" data-attr:stroke-dashoffset="-(${startNow}) / ${scale}"/>`
-  })
-  return html`<div class="relative mx-auto my-4 max-w-60"><svg viewBox="0 0 42 42" class="w-full -rotate-90" fill="none" role="img" aria-label="Divisão do orçamento, na ordem da lista abaixo, a partir do topo">${arcs}</svg>
-<p class="absolute inset-0 grid place-content-center text-center text-muted"><strong id="plan-total" class="block text-3xl font-semibold text-ink tabular-nums [font-stretch:115%]" data-class:text-bad="$_plan_left !== 0" data-text="($_plan_total / 100).toLocaleString('pt-BR') + '%'"></strong>distribuído</p></div>`
+/** Enquanto a divisão não soma 100%, o anel mostra o que falta. Se passa, as fatias encolhem para caber. */
+function planDonut({ shares }: MonthPlan) {
+  const slice = ({ id, name }: Budget) => ({ title: name, value: shares[id], look: LOOKS[id].arc })
+  const current = BUDGETS.map(({ id, name }) => `{title: '${name}', value: ${share(id)}, look: '${LOOKS[id].arc}'}`)
+  return html`<div class="mx-auto my-4 max-w-60">${donut({
+    label: 'Divisão do orçamento, na ordem da lista abaixo, a partir do topo',
+    slices: BUDGETS.map(slice),
+    whole: WHOLE,
+    current: `JSON.stringify([${current.join(', ')}])`,
+    center: html`<strong id="plan-total" class="block text-3xl font-semibold text-ink tabular-nums [font-stretch:115%]" data-class:text-bad="$_plan_left !== 0" data-text="($_plan_total / 100).toLocaleString('pt-BR') + '%'"></strong>distribuído`,
+  })}</div>`
 }
 
 const divisionPanel = (plan: MonthPlan) =>
-  html`<section class="panel order-last md:order-none"><h2>Divisão</h2>${donut(plan)}
+  html`<section class="panel order-last md:order-none"><h2>Divisão</h2>${planDonut(plan)}
 <ul class="space-y-2">${BUDGETS.map((budget) => html`<li class="flex items-center gap-2">${budgetSquare(budget)}<span class="min-w-0 flex-1">${budget.name}</span><span class="tabular-nums" data-text="(${share(budget.id)} / 100).toLocaleString('pt-BR') + '%'">${percent(plan.shares[budget.id])}</span></li>`)}</ul>
 <button type="button" id="restore-plan" class="button-quiet mt-4 w-full" data-on:click="${setShares(DEFAULT_PLAN.shares)}" data-attr:disabled="${areShares(DEFAULT_PLAN.shares)}">Restaurar valores padrão</button></section>`
 

@@ -83,7 +83,7 @@ export const layout = ({
 <title>${title} · Open Financial</title>
 ${themeColors(look)}
 <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/assets/styles.css"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg">
-<script type="module" src="/datastar.js" nonce="${nonce}"></script>
+<script type="module" src="/datastar-rocket.js" nonce="${nonce}"></script>
 <script type="module" src="/assets/client.js" nonce="${nonce}"></script>
 </head>
 <body class="bg-surface text-ink antialiased md:flex">

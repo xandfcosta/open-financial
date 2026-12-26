@@ -19,7 +19,7 @@ const SHELL_FILES = [
   '/assets/client.js',
   '/assets/drive-callback.js',
   '/fonts/archivo.woff2',
-  '/datastar.js',
+  '/datastar-rocket.js',
   '/icon.svg',
   '/manifest.webmanifest',
 ]

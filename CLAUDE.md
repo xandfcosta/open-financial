@@ -107,8 +107,10 @@ errada; não contorne a regra com `biome-ignore`.
 **Visual** ([0013](adr/0013-o-visual-usa-tailwind.md), [0015](adr/0015-o-visual-tem-cores-com-sentido-e-uma-fonte-propria.md))
 - Cada cor do tema tem um sentido só: verde é bom, vermelho é ruim, amarelo é a sincronização
   pedindo atenção. A referência das telas novas é `docs/design/prototipo.html`.
-- `src/assets` vai como está para a raiz do site. O `datastar.js` ali é o pacote
-  oficial v1.0.5, copiado do repositório porque o do npm é um beta antigo.
+- `src/assets` vai como está para a raiz do site. O `datastar-rocket.js` ali é o pacote
+  oficial v1.0.5, com o Rocket, copiado do repositório porque o do npm é um beta antigo.
+- Gráfico de rosca é o `donut` de `src/app/views/donut.ts`. Componente do Rocket só para o que se redesenha
+  sozinho na página ([0021](adr/0021-o-componente-de-tela-usa-o-rocket.md)).
 - Tailwind, com as cores do tema em `src/app/styles.css`. Nome de classe aparece
   inteiro no código.
 - Espera só aparece no que depende do Google, do Pluggy ou da internet. O que deu certo vira aviso
