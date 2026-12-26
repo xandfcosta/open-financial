@@ -929,6 +929,21 @@ try {
     await page.goto(BASE + '/')
     await sync()
   })
+  await check('o dono marca um gasto como recorrente antes de o app o sugerir', async () => {
+    await page.goto(BASE + '/transactions')
+    await page.click('nav[aria-label="Abas de Transações"] >> text=Recorrentes')
+    await visible('#no-recurring', 'Nenhum gasto recorrente ainda')
+    await page.goto(BASE + '/transactions?month=' + daysAgo(41).slice(0, 7))
+    await openSheet('Assinatura de streaming')
+    await page.check('#recurring-choice input[type=checkbox]')
+    await visible('#toast', 'Entrou nos recorrentes')
+    expect(await page.isChecked('#recurring-choice input[type=checkbox]'), 'a folha não mostra a escolha')
+    await page.goto(BASE + '/transactions/recurring')
+    await visible('.recurring', 'Assinatura de streaming')
+    await page.goto(BASE + '/transactions')
+    await openSheet('Salário')
+    expect(!(await page.locator('#recurring-choice').count()), 'ofereceu marcar uma entrada')
+  })
   await check('o mês sem transações diz o que fazer, e as setas trocam o mês', async () => {
     await page.goto(BASE + '/')
     await page.click('[aria-label="Mês anterior"]')
@@ -1139,6 +1154,9 @@ try {
     await page.goto(BASE + '/transactions')
     expect((await shownTag('Supermercado')) === 'Transporte', 'a tag não chegou')
     expect((await shownTag('Salário')) === '<b>Viagem</b>', 'a tag criada não chegou')
+    await page.goto(BASE + '/transactions/recurring')
+    await visible('.recurring', 'Assinatura de streaming')
+    await page.goto(BASE + '/transactions')
     await chooseTag('Supermercado', 'Alimentação')
     await exchange()
     use(first)
@@ -2038,6 +2056,51 @@ try {
     }, name)
     expect(shown.title === name && shown.label === name && !shown.extra && !shown.hacked, JSON.stringify(shown))
   })
+  await check('o app só sugere o que se repete, e o dono decide', async () => {
+    const monthly = (id, cents, nameOf) =>
+      [62, 32, 2].map((days, index) => transaction(id + index, 'card', days, cents[index], 'DEBIT', nameOf(index)))
+    bank.transactions.push(
+      ...monthly('gym', [100, 100, 112.5], () => 'Academia Inventada'),
+      ...monthly('light', [180, 140, 90], (index) => 'Conta de luz ref ' + (index + 1) + '881'),
+      ...monthly('friend', [30, 30, 30], () => 'Pix para Fulano'),
+      ...monthly('sofa', [55, 55, 55], (index) => 'Sofá ' + (index + 2) + '/10'),
+    )
+    await sync()
+    await page.goto(BASE + '/transactions/recurring')
+    const row = (name) => page.locator('.recurring', { hasText: name })
+    const suggestion = (name) => page.locator('.suggestion', { hasText: name })
+    const totals = () => page.textContent('#recurring-totals')
+    await visible('.suggestion', 'Academia Inventada')
+    expect((await page.locator('.suggestion').count()) === 3, 'sugeriu outra coisa')
+    expect(!(await row('Academia Inventada').count()), 'entrou na lista sem o dono confirmar')
+    const before = await totals()
+
+    await suggestion('Academia Inventada').locator('text=É recorrente').click()
+    await visible('#toast', 'Entrou nos recorrentes')
+    await visible('.recurring', 'Subiu R$ 12,50'.replace(' 12', String.fromCharCode(160) + '12'))
+    expect(!(await suggestion('Academia Inventada').count()), 'continuou sugerindo')
+    const after = await totals()
+    expect(after !== before, 'a soma não mudou')
+
+    await suggestion('Pix para Fulano').locator('text=Não é').click()
+    await visible('#toast', 'Não será mais sugerido')
+    await suggestion('Pix para Fulano').waitFor({ state: 'detached' })
+    expect(!(await row('Pix para Fulano').count()) && (await totals()) === after, 'o recusado entrou na soma')
+    await page.reload()
+    await visible('.suggestion', 'Conta de luz')
+    expect(!(await suggestion('Pix para Fulano').count()), 'sugeriu de novo o que o dono recusou')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'recurring.png'), fullPage: true })
+
+    // Pela folha, a conexão ao vivo refaz a lista por baixo.
+    await row('Academia Inventada').locator('button').click()
+    await visible('#sheet-title', 'Academia Inventada')
+    await page.uncheck('#recurring-choice input[type=checkbox]')
+    await visible('#toast', 'Saiu dos recorrentes')
+    await row('Academia Inventada').waitFor({ state: 'detached' })
+    expect((await totals()) === before, 'a soma não voltou')
+    await page.check('#recurring-choice input[type=checkbox]')
+    await row('Academia Inventada').waitFor()
+  })
   await check('a aparência escolhida vale na hora, em todas as telas, e só muda aqui', async () => {
     const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
     const barColor = () => page.evaluate(() => document.querySelector('#theme-light').content)
@@ -2093,6 +2156,7 @@ try {
     for (const path of [
       '/',
       '/transactions',
+      '/transactions/recurring',
       '/budget',
       '/budget/plan',
       '/accounts',
@@ -2128,6 +2192,8 @@ try {
       for (const [name, width, height, path] of [
         ['mobile', 390, 844, '/'],
         ['mobile-transactions', 390, 844, '/transactions'],
+        ['mobile-recurring', 390, 844, '/transactions/recurring'],
+        ['desktop-recurring', 1280, 860, '/transactions/recurring'],
         ['desktop', 1280, 860, '/'],
         ['mobile-settings', 390, 844, '/settings'],
         ['mobile-tags', 390, 844, '/tags'],

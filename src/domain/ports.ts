@@ -5,6 +5,7 @@ import type { Fact, LedgerEvent } from './events.ts'
 import type { BankInvestments, Investments } from './investments.ts'
 import type { Account, Transaction } from './projection.ts'
 import type { AccountSnapshot, AccountState } from './reconcile.ts'
+import type { RecurringChoices } from './recurring.ts'
 import type { Tag } from './tags.ts'
 
 export interface Ledger {
@@ -23,6 +24,7 @@ export interface Ledger {
       tags: Tag[]
       bankNames: BankNames
       budgets: Budgets
+      recurring: RecurringChoices
     }) => Fact[],
   ): Promise<boolean>
   /** As iniciais e as que o dono criou, em ordem alfabética. */
@@ -33,6 +35,8 @@ export interface Ledger {
   accounts(): Promise<Account[]>
   bankNames(): Promise<BankNames>
   budgets(): Promise<Budgets>
+  /** O que o dono disse que se repete todo mês, ou que não. */
+  recurring(): Promise<RecurringChoices>
   /** Com o nome de banco que veio do Pluggy, como as contas. */
   investments(): Promise<Investments>
   /** Todas as que o banco ainda mostra, da mais nova para a mais antiga, com `ownMovement`. */

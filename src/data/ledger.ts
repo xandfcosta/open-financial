@@ -6,6 +6,7 @@ import { applyToInvestments, type Investments } from '../domain/investments.ts'
 import { markOwnMovements } from '../domain/own-movements.ts'
 import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
 import { applyToAccount, applyToTags, applyToTransaction, project, type Transaction } from '../domain/projection.ts'
+import { applyToRecurring, type RecurringChoices } from '../domain/recurring.ts'
 import { allTags, type CreatedTag } from '../domain/tags.ts'
 import { database, readValue, writeValue } from './db.ts'
 
@@ -23,10 +24,11 @@ async function clocksOf(device: string) {
 }
 
 const INVESTMENTS = 'investments'
-// As tags criadas pelo dono, os nomes que ele deu aos bancos, os orçamentos e os últimos comandos dele.
+// As tags criadas pelo dono, os nomes que ele deu aos bancos, os orçamentos, os gastos recorrentes e os últimos comandos dele.
 const TAGS = 'tags'
 const BANK_NAMES = 'bank.names'
 const BUDGETS = 'budgets'
+const RECURRING = 'recurring'
 const COMMANDS = 'commands'
 // A repetição chega segundos depois: não é preciso lembrar de todos para sempre.
 const COMMANDS_KEPT = 100
@@ -97,16 +99,18 @@ export const ledger: Ledger = {
     let tags = ((await values.get(TAGS)) as CreatedTag[] | undefined) ?? []
     let bankNames = ((await values.get(BANK_NAMES)) as BankNames | undefined) ?? {}
     let budgets = ((await values.get(BUDGETS)) as Budgets | undefined) ?? NO_BUDGETS
+    let recurring = ((await values.get(RECURRING)) as RecurringChoices | undefined) ?? {}
     let transaction = transactionId ? await transactions.get(transactionId) : undefined
     let account = accountId ? await tx.objectStore('accounts').get(accountId) : undefined
 
-    const facts = decide({ transaction, account, tags: allTags(tags), bankNames, budgets })
+    const facts = decide({ transaction, account, tags: allTags(tags), bankNames, budgets, recurring })
     if (!facts.length) return false
     await append(tx, facts)
     for (const fact of facts) {
       tags = applyToTags(tags, fact)
       bankNames = applyToBankNames(bankNames, fact)
       budgets = applyToBudgets(budgets, fact)
+      recurring = applyToRecurring(recurring, fact)
       transaction = applyToTransaction(transaction, fact)
       account = applyToAccount(account, fact)
     }
@@ -115,6 +119,7 @@ export const ledger: Ledger = {
     values.put(tags, TAGS)
     values.put(bankNames, BANK_NAMES)
     values.put(budgets, BUDGETS)
+    values.put(recurring, RECURRING)
     values.put([...commands, commandId].slice(-COMMANDS_KEPT), COMMANDS)
     await tx.done
     return true
@@ -126,6 +131,7 @@ export const ledger: Ledger = {
   bankNames: async () => (await readValue<BankNames>(BANK_NAMES)) ?? {},
   investments: async () => (await readValue<Investments>(INVESTMENTS)) ?? {},
   budgets: async () => (await readValue<Budgets>(BUDGETS)) ?? NO_BUDGETS,
+  recurring: async () => (await readValue<RecurringChoices>(RECURRING)) ?? {},
 
   async transactions() {
     const db = await database()
@@ -174,7 +180,7 @@ export const ledger: Ledger = {
     }
     if (fresh.length) {
       // Um evento recebido pode ser anterior aos daqui, então não basta aplicá-lo por cima.
-      const { accounts, transactions, tags, bankNames, budgets, investments } = project(history.values())
+      const { accounts, transactions, tags, bankNames, budgets, recurring, investments } = project(history.values())
       for (const id of new Set(fresh.flatMap((event) => ('accountId' in event ? [event.accountId] : [])))) {
         const account = accounts.get(id)
         if (account) tx.objectStore('accounts').put(account)
@@ -186,6 +192,7 @@ export const ledger: Ledger = {
       values.put(tags, TAGS)
       values.put(bankNames, BANK_NAMES)
       values.put(budgets, BUDGETS)
+      values.put(recurring, RECURRING)
       values.put(investments, INVESTMENTS)
       values.put(clock, 'clock')
     }

@@ -30,6 +30,7 @@ import { needsTag, setMonthCount } from '../domain/month-count.ts'
 import { latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
 import type { Account, Transaction } from '../domain/projection.ts'
+import { findRecurring, isConfirmed, setRecurring } from '../domain/recurring.ts'
 import { createTag, isTagColor, setTag, type Tag } from '../domain/tags.ts'
 import { isKind, isOrder, ORDERS, type TransactionFilter } from '../domain/transaction-filter.ts'
 import { createActivity } from './activity.ts'
@@ -60,6 +61,7 @@ import { findGroup, investmentResults, investmentSheet, investmentsPage } from '
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
 import { HISTORY_MONTHS } from './views/month-panels.ts'
 import { driveRenewal, overview, recentSection } from './views/overview.ts'
+import { recurringPage } from './views/recurring.ts'
 import { connectionSettings, erasedSheet, eraseProblem, eraseSheet, lookSettings, settings } from './views/settings.ts'
 import { closedSheet } from './views/sheet.ts'
 import { liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
@@ -80,6 +82,7 @@ const RECENT = 8
 const SCREENS = [
   '/',
   '/transactions',
+  '/transactions/recurring',
   '/budget',
   '/budget/plan',
   '/accounts',
@@ -307,6 +310,15 @@ export function createApp(deps: Deps) {
     }
   }
   const renderTransactions = async (c: Context) => transactionsPage(await readTransactions(c))
+  async function renderRecurring() {
+    const [transactions, choices, budgets, accounts] = await Promise.all([
+      ledger.transactions(),
+      ledger.recurring(),
+      ledger.budgets(),
+      ledger.accounts(),
+    ])
+    return recurringPage({ ...findRecurring(transactions, { choices, budgets, today: dayOf(now()) }), accounts })
+  }
   /** O mês pedido, até o atual: o orçamento de um mês que não começou ainda não existe. */
   function startedMonth(asked: string | undefined) {
     const currentMonth = thisMonth()
@@ -385,11 +397,12 @@ export function createApp(deps: Deps) {
   /** Ausente se a transação não existe. Com `month`, a folha segue pelas que estão sem tag. */
   async function renderSheet(transaction: Transaction | undefined, { month = '', isOpening = false } = {}) {
     if (!transaction) return
-    const [accounts, tags, budgets, inMonth] = await Promise.all([
+    const [accounts, tags, budgets, inMonth, choices] = await Promise.all([
       ledger.accounts(),
       ledger.tags(),
       ledger.budgets(),
       month ? monthTransactions(month) : [],
+      ledger.recurring(),
     ])
     const accountWith = (id: string | undefined) => accounts.find(({ accountId }) => accountId === id)
     const triage = month ? { month, left: inMonth.filter(needsTag).length } : undefined
@@ -399,6 +412,7 @@ export function createApp(deps: Deps) {
       otherAccount: accountWith(transaction.ownMovement?.other?.accountId),
       tags,
       budgets,
+      isRecurring: isConfirmed(choices, transaction),
       isOpening,
       triage,
     })
@@ -459,6 +473,9 @@ export function createApp(deps: Deps) {
   )
   app.get('/settings', async (c) => page(c, { title: 'Ajustes', section: 'settings' }, () => renderSettings()))
   app.get('/transactions', async (c) => page(c, { title: 'Transações', section: 'transactions' }, renderTransactions))
+  app.get('/transactions/recurring', async (c) =>
+    page(c, { title: 'Recorrentes', section: 'transactions' }, renderRecurring),
+  )
   app.get('/transactions/list', async (c) => c.html(await transactionResults(await readTransactions(c))))
   app.get('/transactions/sheet', async (c) => {
     const { id, triage = '', after } = c.req.query()
@@ -500,6 +517,24 @@ export function createApp(deps: Deps) {
   app.post('/transactions/budget', async (c) => {
     const fields = await readFields(c)
     return changeTransaction(c, fields, ({ transaction }) => setTransactionBudget(transaction, fields.budgetId || null))
+  })
+
+  app.post('/transactions/recurring', async (c) => {
+    const { commandId, transactionId, recurring, from } = await readFields(c)
+    if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)
+    await ledger.perform({ commandId, transactionId }, ({ transaction, recurring: choices }) =>
+      setRecurring(choices, transaction, Boolean(recurring)),
+    )
+    sendSoon(c)
+    // Acorda a conexão ao vivo, que refaz a lista.
+    activity.report(activity.step())
+    if (from === 'suggestions')
+      return c.html(
+        html`${renderRecurring()}${toast(recurring ? 'Entrou nos recorrentes.' : 'Não será mais sugerido.')}`,
+      )
+    const content = await renderSheet(await findTransaction(transactionId))
+    if (!content) return c.text('Transação não encontrada.', 404)
+    return c.html(html`${content}${toast(recurring ? 'Entrou nos recorrentes.' : 'Saiu dos recorrentes.')}`)
   })
 
   app.get('/budget', async (c) =>
@@ -600,6 +635,7 @@ export function createApp(deps: Deps) {
   const liveScreens: Record<string, Render> = {
     '/': (c) => renderOverview(c),
     '/transactions': renderTransactions,
+    '/transactions/recurring': renderRecurring,
     '/budget': (c) => renderBudget(c.req.query('month')),
     '/accounts': renderAccounts,
     '/bills': (c) => renderBills(c.req.query('card')),

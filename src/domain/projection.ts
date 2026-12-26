@@ -5,6 +5,7 @@ import { applyToBills, type BankBill, type BillDays } from './card-bills.ts'
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
 import { applyToInvestments, type Investments } from './investments.ts'
 import type { OwnMovement } from './own-movements.ts'
+import { applyToRecurring, type RecurringChoices } from './recurring.ts'
 import type { CreatedTag } from './tags.ts'
 
 export type Account = AccountDetails & {
@@ -78,6 +79,7 @@ export function project(events: Iterable<LedgerEvent>) {
   let tags: CreatedTag[] = []
   let bankNames: BankNames = {}
   let budgets: Budgets = NO_BUDGETS
+  let recurring: RecurringChoices = {}
   let investments: Investments = {}
   for (const event of [...unique.values()].sort(byClock)) {
     if (event.type === 'TagCreated' || event.type === 'TagColorSet') {
@@ -86,6 +88,8 @@ export function project(events: Iterable<LedgerEvent>) {
       bankNames = applyToBankNames(bankNames, event)
     } else if (event.type === 'BudgetPlanSet' || event.type === 'TagBudgetSet') {
       budgets = applyToBudgets(budgets, event)
+    } else if (event.type === 'RecurrenceSet') {
+      recurring = applyToRecurring(recurring, event)
     } else if (event.type === 'InvestmentsRecorded') {
       investments = applyToInvestments(investments, event)
     } else if ('transactionId' in event) {
@@ -96,5 +100,5 @@ export function project(events: Iterable<LedgerEvent>) {
       if (account) accounts.set(event.accountId, account)
     }
   }
-  return { accounts, transactions, tags, bankNames, budgets, investments }
+  return { accounts, transactions, tags, bankNames, budgets, recurring, investments }
 }

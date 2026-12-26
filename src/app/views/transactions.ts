@@ -19,6 +19,7 @@ import { billState, billsAddress } from './bills.ts'
 import { addressWith, column, filterChips, filterForm, labeled, option, select, sortableColumn } from './filters.ts'
 import { lineIcon } from './icons.ts'
 import { mainClass } from './layout.ts'
+import { transactionsHeading } from './recurring.ts'
 import { COLUMNS, type TransactionListData, transactionTable } from './transaction-list.ts'
 
 /** O que a tela mostra. Mora inteiro no endereço. */
@@ -209,7 +210,7 @@ ${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10
 }
 
 export const transactionsPage = (data: TransactionsData) => html`<main id="transactions" class="${mainClass}">
-<h1>Transações</h1>
+${transactionsHeading('history')}
 ${filters(data)}
 ${transactionResults(data)}
 </main>`

@@ -50,6 +50,8 @@ export type Fact =
   | { type: 'TagBudgetSet'; tagId: string; budgetId: string; month: string }
   /** Só desta transação. Nulo volta ao orçamento da tag. */
   | { type: 'TransactionBudgetSet'; transactionId: string; accountId: string; budgetId: string | null }
+  /** O dono disse se o gasto se repete todo mês. Vale para todos com este nome, comparado sem os números. */
+  | { type: 'RecurrenceSet'; description: string; recurring: boolean }
   /** `counts` falso deixa a transação fora das contas do mês. Ela continua no histórico. */
   | { type: 'MonthCountSet'; transactionId: string; accountId: string; counts: boolean }
 

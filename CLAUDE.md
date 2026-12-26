@@ -63,6 +63,10 @@ errada; não contorne a regra com `biome-ignore`.
 - Aplicação e resgate nunca saem sozinhos: quem diz o que são é o dono.
 - A parcela conta no dia em que o banco a lança. Não recalcule o mês dela.
 
+**Recorrentes** ([0022](adr/0022-o-app-sugere-o-gasto-recorrente-e-o-dono-decide.md))
+- Só é recorrente o que o dono confirma. O app sugere (`findRecurring`), e sugestão nunca entra em soma.
+- A escolha vale para o nome, comparado sem números, e não para uma transação.
+
 **Faturas** ([0019](adr/0019-a-fatura-e-a-do-banco-e-o-dia-e-so-previsao.md))
 - O mês da fatura é o do vencimento. O que o banco diz vale mais que a conta feita pelo dia.
 - Sem o banco, a compra do dia do fechamento entra na fatura seguinte.
