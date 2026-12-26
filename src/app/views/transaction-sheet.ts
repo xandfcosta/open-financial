@@ -13,7 +13,7 @@ import { transactionAmount } from './transaction-list.ts'
 export type Triage = { month: string; left: number }
 
 const tagButton = (tag: Tag, isChosen: boolean) =>
-  html`<button name="tagId" value="${tag.tagId}" aria-pressed="${isChosen}" class="flex min-h-12 min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-3 text-left ${isChosen ? 'border-ink bg-surface font-semibold ring-1 ring-ink' : 'border-edge hover:border-ink'}">${tagDot(tag)}<span class="truncate">${tag.name}</span></button>`
+  html`<button name="tagId" value="${tag.tagId}" aria-pressed="${String(isChosen)}" class="flex min-h-12 min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-3 text-left ${isChosen ? 'border-ink bg-surface font-semibold ring-1 ring-ink' : 'border-edge hover:border-ink'}">${tagDot(tag)}<span class="truncate">${tag.name}</span></button>`
 
 const tagForm = ({ transactionId, tagId }: Transaction, tags: Tag[], triage: Triage | undefined) =>
   html`<form id="tag-choice" autocomplete="off" data-on:submit="${NEW_COMMAND}; @post('/transactions/tag', {contentType: 'form'})">${commandInput}

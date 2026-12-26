@@ -193,7 +193,7 @@ ${foreignNote(foreign)}
 }
 
 const budgetButton = (budget: Budget, isChosen: boolean) =>
-  html`<button name="budgetId" value="${budget.id}" aria-pressed="${isChosen}" class="flex min-h-12 w-full cursor-pointer items-center gap-2 rounded-lg border px-3 text-left ${isChosen ? 'border-ink bg-surface font-semibold ring-1 ring-ink' : 'border-edge hover:border-ink'}">${budgetSquare(budget)}${budget.name}</button>`
+  html`<button name="budgetId" value="${budget.id}" aria-pressed="${String(isChosen)}" class="flex min-h-12 w-full cursor-pointer items-center gap-2 rounded-lg border px-3 text-left ${isChosen ? 'border-ink bg-surface font-semibold ring-1 ring-ink' : 'border-edge hover:border-ink'}">${budgetSquare(budget)}${budget.name}</button>`
 
 export const tagBudgetSheet = ({ tag, budget, month }: { tag: Tag; budget: Budget | undefined; month: string }) =>
   sheet({
