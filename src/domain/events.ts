@@ -52,6 +52,10 @@ export type Fact =
   | { type: 'TransactionBudgetSet'; transactionId: string; accountId: string; budgetId: string | null }
   /** O dono disse se o gasto se repete todo mês. Vale para todos com este nome, comparado sem os números. */
   | { type: 'RecurrenceSet'; description: string; recurring: boolean }
+  /** O nome que o dono deu a ela. Nulo volta ao que veio do banco. */
+  | { type: 'TransactionRenamed'; transactionId: string; accountId: string; name: string | null }
+  /** O mês (AAAA-MM) em que ela conta. Nulo volta ao do dia dela, que não muda. */
+  | { type: 'ReferenceMonthSet'; transactionId: string; accountId: string; month: string | null }
   /** `counts` falso deixa a transação fora das contas do mês. Ela continua no histórico. */
   | { type: 'MonthCountSet'; transactionId: string; accountId: string; counts: boolean }
 

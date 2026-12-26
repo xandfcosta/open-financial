@@ -1,0 +1,50 @@
+import type { Fact } from './events.ts'
+import type { Transaction } from './projection.ts'
+
+export const TRANSACTION_NAME_LIMIT = 80
+
+/** O nome que o dono deu ou, sem ele, o que veio do banco. */
+export const nameOf = ({ name, description }: Transaction) => name ?? description
+
+const dayMonth = ({ day }: Transaction) => day.slice(0, 7)
+
+/** O mês (AAAA-MM) em que a transação conta. A que não conta em nenhum fica no do dia dela. */
+export const monthOf = (transaction: Transaction) =>
+  (!transaction.excluded && transaction.referenceMonth) || dayMonth(transaction)
+
+/** Conta num mês que não é o do dia dela? */
+export const isMoved = (transaction: Transaction) => monthOf(transaction) !== dayMonth(transaction)
+
+/** As que contam no mês, e as que não contam em nenhum mas são de um dia dele. */
+export const transactionsIn = (transactions: Transaction[], month: string) =>
+  transactions.filter((transaction) => monthOf(transaction) === month)
+
+/**
+ * O que a lista do mês mostra: além das dele, as de um dia dele que contam em outro. Estas vêm fora das somas,
+ * com o mês em `movedTo`.
+ */
+export const listedIn = (transactions: Transaction[], month: string): Transaction[] =>
+  transactions.flatMap((transaction) => {
+    if (monthOf(transaction) === month) return [transaction]
+    if (dayMonth(transaction) !== month) return []
+    return [{ ...transaction, excluded: true, movedTo: monthOf(transaction) }]
+  })
+
+/** Vazio quando nada muda. Um nome em branco, ou igual ao do banco, volta ao que veio dele. */
+export function renameTransaction(transaction: Transaction | undefined, typed: string): Fact[] {
+  if (!transaction) return []
+  const { transactionId, accountId, description } = transaction
+  const clean = typed.trim().replace(/\s+/g, ' ').slice(0, TRANSACTION_NAME_LIMIT)
+  const name = clean && clean !== description ? clean : null
+  if ((transaction.name ?? null) === name) return []
+  return [{ type: 'TransactionRenamed', transactionId, accountId, name }]
+}
+
+/** Põe a transação nas contas de outro mês ou, com `null`, a devolve ao do dia dela. Vazio quando nada muda. */
+export function setReferenceMonth(transaction: Transaction | undefined, asked: string | null): Fact[] {
+  if (!transaction) return []
+  const { transactionId, accountId } = transaction
+  const month = asked === dayMonth(transaction) ? null : asked
+  if ((transaction.referenceMonth ?? null) === month) return []
+  return [{ type: 'ReferenceMonthSet', transactionId, accountId, month }]
+}

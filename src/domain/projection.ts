@@ -21,6 +21,10 @@ export type Transaction = TransactionDetails & {
   removed: boolean
   /** A fatura em que o banco a pôs, pelo mês do vencimento. */
   billMonth?: string
+  /** O que o dono deu. O do banco continua em `description`. */
+  name?: string
+  /** O mês em que conta, se não for o do dia. Leia por `monthOf`. */
+  referenceMonth?: string
   tagId?: string
   /** O orçamento que o dono escolheu só para ela. Sem ele, vale o da tag. */
   budgetId?: string
@@ -31,6 +35,8 @@ export type Transaction = TransactionDetails & {
   excluded?: boolean
   /** O app reconheceu dinheiro que só mudou de lugar. Calculado na leitura, nunca gravado. */
   ownMovement?: OwnMovement
+  /** Na lista do mês do dia dela, o outro mês em que conta. Calculado em `listedIn`, nunca gravado. */
+  movedTo?: string
 }
 
 export function applyToAccount(current: Account | undefined, fact: Fact): Account | undefined {
@@ -56,6 +62,8 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
   }
   if (fact.type === 'TransactionRemoved' && current) return { ...current, removed: true }
   if (fact.type === 'TransactionBillRecorded' && current) return { ...current, billMonth: fact.month }
+  if (fact.type === 'TransactionRenamed' && current) return { ...current, name: fact.name ?? undefined }
+  if (fact.type === 'ReferenceMonthSet' && current) return { ...current, referenceMonth: fact.month ?? undefined }
   if (fact.type === 'MonthCountSet' && current) return { ...current, excluded: !fact.counts }
   if (fact.type === 'TransactionBudgetSet' && current) return { ...current, budgetId: fact.budgetId ?? undefined }
   if (fact.type === 'TagSet' && current) return { ...current, tagId: fact.tagId ?? undefined }
