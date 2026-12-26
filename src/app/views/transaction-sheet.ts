@@ -9,6 +9,7 @@ import { dayLabel, monthLabel } from '../format.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { waiting } from './feedback.ts'
 import { option } from './filters.ts'
+import { deleteForm, manualForm, twinPanel } from './manual.ts'
 import { sheet } from './sheet.ts'
 import { tagDot } from './tags.ts'
 import { transactionAmount } from './transaction-list.ts'
@@ -94,8 +95,7 @@ const triageBar = ({ month, left }: Triage, transactionId: string) =>
 
 export function transactionSheet({
   transaction,
-  account,
-  otherAccount,
+  accounts,
   tags,
   budgets,
   isRecurring,
@@ -103,29 +103,28 @@ export function transactionSheet({
   triage,
 }: {
   transaction: Transaction
-  account: Account | undefined
-  /** A da outra ponta, quando o dinheiro só mudou de lugar. */
-  otherAccount: Account | undefined
+  accounts: Account[]
   tags: Tag[]
   budgets: Budgets
   isRecurring: boolean
   isOpening: boolean
   triage?: Triage
 }) {
-  const { transactionId, description, cents, day, excluded, name } = transaction
+  const { transactionId, description, cents, day, excluded, name, manual } = transaction
+  const accountWith = (id: string | undefined) => accounts.find(({ accountId }) => accountId === id)
   const { text, look } = transactionAmount(transaction, isSaved(budgets, transaction))
   return sheet({
     key: transactionId,
     title: nameOf(transaction),
     isOpening,
-    content: html`<p class="text-muted"><strong class="font-semibold tabular-nums ${look}">${text}</strong>, ${account?.name ?? 'Conta'}, ${dayLabel(day)}</p>
+    content: html`<p class="text-muted"><strong class="font-semibold tabular-nums ${look}">${text}</strong>, ${accountWith(transaction.accountId)?.name ?? 'Conta'}, ${dayLabel(day)}${manual ? ', criada por você' : ''}</p>
 ${name ? html`<p id="bank-description" class="text-sm break-words text-muted">No banco: ${description}</p>` : ''}
-${triage ? '' : nameForm(transaction)}
-${movementReason(transaction, otherAccount)}
+${triage ? '' : html`${twinPanel(transaction)}${manual ? manualForm({ transaction, accounts }) : nameForm(transaction)}`}
+${movementReason(transaction, accountWith(transaction.ownMovement?.other?.accountId))}
 ${excluded ? '' : tagForm(transaction, tags, triage)}
 ${excluded || triage || cents >= 0 ? '' : budgetForm(transaction, budgets)}
 ${excluded || triage ? '' : monthForm(transaction)}
 ${!triage && canRecur(budgets, transaction) ? recurringForm(transaction, isRecurring) : ''}
-${triage ? triageBar(triage, transactionId) : countForm(transaction)}`,
+${triage ? triageBar(triage, transactionId) : html`${countForm(transaction)}${manual ? deleteForm(transaction) : ''}`}`,
   })
 }

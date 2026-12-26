@@ -3,6 +3,7 @@ import { nameOf } from '../../domain/edits.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import { type Recurring, type RecurringLists, type RecurringTotal, recurringTotals } from '../../domain/recurring.ts'
 import { money, monthLabel, movement } from '../format.ts'
+import type { Fragment } from '../stream.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { mainClass } from './layout.ts'
 import { SEGMENTS } from './segment.ts'
@@ -13,12 +14,12 @@ const TABS: { tab: Tab; href: string; label: string }[] = [
   { tab: 'recurring', href: '/transactions/recurring', label: 'Recorrentes' },
 ]
 
-/** O título de Transações, com as duas abas dela. */
-export const transactionsHeading = (current: Tab) =>
+/** O título de Transações, com as duas abas dela. `action` é o botão da aba. */
+export const transactionsHeading = (current: Tab, action: Fragment | '' = '') =>
   html`<div class="flex flex-wrap items-center justify-between gap-3"><h1>Transações</h1><nav aria-label="Abas de Transações" class="${SEGMENTS}">${TABS.map(
     ({ tab, href, label }) =>
       html`<a href="${href}" ${tab === current ? html`aria-current="page"` : ''} class="grid min-h-10 place-items-center px-3 text-sm focus-visible:-outline-offset-3 ${tab === current ? 'bg-ink font-semibold text-on-ink' : 'hover:bg-panel'}">${label}</a>`,
-  )}</nav></div>`
+  )}</nav>${action}</div>`
 
 export type RecurringData = RecurringLists & { accounts: Account[] }
 

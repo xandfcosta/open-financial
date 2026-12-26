@@ -162,6 +162,18 @@ function untagged(month: string, transactions: Transaction[]) {
 <button type="button" id="triage" class="button shrink-0" data-on:click="@get('/transactions/sheet?triage=${month}')">Dar tags</button></section>`
 }
 
+/** Quantas o dono criou e o banco parece ter mandado também. */
+function repeated(transactions: Transaction[]) {
+  const found = transactions.filter(({ twin }) => twin)
+  const [first] = found
+  if (!first) return ''
+  // As duas do par podem estar no mesmo mês: contam como uma dúvida só.
+  const pairs = new Set(found.map(({ manual, transactionId, twin }) => (manual ? transactionId : twin?.transactionId)))
+  const title = pairs.size === 1 ? '1 parece repetida' : `${pairs.size} parecem repetidas`
+  return html`<section id="repeated" class="panel mt-4 flex items-center justify-between gap-4 py-3"><p><strong class="font-semibold">${title}</strong>, uma sua e uma do banco</p>
+<button type="button" class="button-quiet shrink-0" value="${first.transactionId}" data-on:click="@get('/transactions/sheet?id=' + encodeURIComponent(el.value))">Conferir</button></section>`
+}
+
 function summary(transactions: Transaction[], budgets: Budgets) {
   const savings = monthTotals(transactions.filter((transaction) => isSaved(budgets, transaction)))
   const savedIn = (currency: string) => savings.find((total) => total.currency === currency)?.out ?? 0
@@ -205,12 +217,14 @@ export function transactionResults(data: TransactionsData) {
   return html`<div id="transaction-results">
 ${chips(data)}
 ${period(data)}
-${bill ? '' : untagged(month, transactions)}
+${bill ? '' : html`${repeated(transactions)}${untagged(month, transactions)}`}
 ${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10 text-center text-muted">${transactions.length ? 'Nenhuma transação com esses filtros.' : nothing}</p>`}</div>`
 }
 
+const newTransactionButton = html`<button type="button" id="new-transaction" class="button" data-on:click="@get('/transactions/new')">Nova transação</button>`
+
 export const transactionsPage = (data: TransactionsData) => html`<main id="transactions" class="${mainClass}">
-${transactionsHeading('history')}
+${transactionsHeading('history', data.accounts.length ? newTransactionButton : '')}
 ${filters(data)}
 ${transactionResults(data)}
 </main>`

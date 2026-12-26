@@ -60,8 +60,12 @@ export function billDaysOf({ bills = [], detail, billDays }: Account): BillDays 
   return billDays
 }
 
-/** A fatura de uma transação do cartão: a que o banco disse ou, sem isso, a que sai do dia dela. */
-export function billMonthOf({ billMonth, day }: Transaction, days: BillDays | undefined) {
+/**
+ * A fatura de uma transação do cartão: a que o banco disse ou, sem isso, a que sai do dia dela. A criada à mão não
+ * está em nenhuma: a fatura é a do banco.
+ */
+export function billMonthOf({ billMonth, day, manual }: Transaction, days: BillDays | undefined) {
+  if (manual) return
   return billMonth ?? (days && billMonthOn(day, days))
 }
 

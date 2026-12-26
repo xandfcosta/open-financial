@@ -263,7 +263,9 @@ let page
 function expect(condition, message) {
   if (!condition) throw new Error(message)
 }
+const durations = []
 async function check(name, run) {
+  const startedAt = performance.now()
   try {
     await run()
     console.log('OK    ' + name)
@@ -271,6 +273,7 @@ async function check(name, run) {
     failures++
     console.log('FALHA ' + name + ': ' + error.message.trim().replace(/\s+/g, ' ').slice(0, 400))
   }
+  durations.push({ name, seconds: (performance.now() - startedAt) / 1000 })
 }
 async function openBrowser(directory = profile) {
   context = await chromium.launchPersistentContext(directory, {
@@ -314,14 +317,15 @@ async function sync() {
           const g = r.result.transaction('values').objectStore('values').get('sync.last')
           g.onsuccess = () => {
             r.result.close()
-            resolve(g.result?.attemptedAt > previous)
+            resolve(g.result?.attemptedAt > previous && !g.result.unfinished)
           }
         }
       }),
     before,
   )
   await page.locator('#sync:not([disabled])').waitFor()
-  await page.waitForTimeout(400)
+  // A tela só está pronta quando mostra o resultado, e não o que havia antes.
+  await page.locator('#sync-badge', { hasNotText: 'Sincronizando' }).waitFor()
 }
 
 async function exchange() {
@@ -1005,6 +1009,154 @@ try {
     await openSheet('Internet')
     await rename('Internet de casa')
   })
+  const checkingName = bank.accounts.find(({ id }) => id === 'checking').name
+  /** Preenche a ficha de criar ou de corrigir, guarda e espera ela se fechar. */
+  const saveManual = async ({ flow, account, tag, ...texts }) => {
+    if (flow) await page.locator('#manual-form label', { hasText: flow }).click()
+    if (account) await page.selectOption('#manual-form [name=accountId]', { label: account })
+    if (tag) await page.selectOption('#manual-form [name=tagId]', { label: tag })
+    for (const [name, text] of Object.entries(texts)) await page.fill(`#manual-form [name=${name}]`, text)
+    await page.click('#manual-form button')
+    await page.locator('#sheet').waitFor({ state: 'hidden' })
+  }
+  const createManual = async (values) => {
+    await page.goto(BASE + '/transactions?month=' + values.day.slice(0, 7))
+    await page.click('#new-transaction')
+    await visible('#sheet-title', 'Nova transação')
+    await saveManual(values)
+    await visible('.transaction', values.description)
+  }
+  const deleteManual = async (description) => {
+    await openSheet(description)
+    await page.click('#delete-transaction summary')
+    await page.click('text=Apagar de vez')
+    await rowOf(description).waitFor({ state: 'detached' })
+  }
+  await check('o dono cria, corrige e apaga uma transação, e o banco não a tira', async () => {
+    const day = daysAgo(1).slice(0, 10)
+    const otherDay = daysAgo(40).slice(0, 10)
+    const listOf = (date) => BASE + '/transactions?month=' + date.slice(0, 7)
+    const totals = async (date = day) => {
+      await page.goto(BASE + '/?month=' + date.slice(0, 7))
+      const cents = async (id) => Number((await page.innerText(id)).replace(/[^\d]/g, ''))
+      return { income: await cents('#income'), spent: await cents('#spent') }
+    }
+    const expectTotals = async (wanted, message, date) => {
+      const found = await totals(date)
+      expect(found.income === wanted.income && found.spent === wanted.spent, message + ': ' + JSON.stringify(found))
+    }
+    const before = await totals()
+    const otherBefore = await totals(otherDay)
+
+    await page.goto(listOf(day))
+    await page.click('#new-transaction')
+    await visible('#sheet-title', 'Nova transação')
+    expect(await page.isDisabled('#manual-form button'), 'deixaria criar vazia')
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'new-transaction.png') })
+    await saveManual({ tag: 'Lazer', account: 'Cartão Black', amount: '10.01', day, description: 'Feira livre' })
+    await visible('.transaction', 'Feira livre')
+    await visible('.transaction', 'à mão')
+    expect((await shownTag('Feira livre')) === 'Lazer', await shownTag('Feira livre'))
+    await expectTotals({ ...before, spent: before.spent + 1001 }, 'a criada não entrou na soma')
+
+    await page.goto(listOf(day))
+    await openSheet('Feira livre')
+    expect(await page.isDisabled('#manual-form button'), 'deixaria guardar sem mudança')
+    await saveManual({ amount: '12.34', account: checkingName })
+    await sync()
+    await expectTotals({ ...before, spent: before.spent + 1234 }, 'o banco desfez a correção do valor')
+    await page.goto(listOf(day))
+    await visible('.transaction:has-text("Feira livre")', checkingName)
+
+    await openSheet('Feira livre')
+    await saveManual({ day: otherDay })
+    await rowOf('Feira livre').waitFor({ state: 'detached' })
+    await expectTotals(before, 'o mês antigo continuou contando')
+    await expectTotals({ ...otherBefore, spent: otherBefore.spent + 1234 }, 'o mês novo não contou', otherDay)
+
+    await page.goto(listOf(otherDay))
+    await openSheet('Feira livre')
+    await saveManual({ flow: 'Entrou', day })
+    await expectTotals({ ...before, income: before.income + 1234 }, 'a entrada não somou no que entrou')
+
+    await page.goto(listOf(day))
+    await deleteManual('Feira livre')
+    await expectTotals(before, 'apagar não voltou ao que era')
+  })
+  await check('criar com o comando repetido grava uma vez só, e o que não serve é recusado', async () => {
+    const before = (await events()).length
+    const send = (extra) =>
+      page.evaluate(
+        async ([extra, day]) => {
+          const accountId = (await (await fetch('/export')).json()).events.find(
+            (e) => e.type === 'AccountImported',
+          ).accountId
+          const fields = {
+            commandId: 'comando-repetido',
+            accountId,
+            flow: 'out',
+            amount: '5',
+            day,
+            description: 'Bala',
+            ...extra,
+          }
+          return (await fetch('/transactions/manual', { method: 'POST', body: new URLSearchParams(fields) })).text()
+        },
+        [extra, daysAgo(1).slice(0, 10)],
+      )
+    for (const wrong of [
+      { amount: '0' },
+      { amount: '-5' },
+      { amount: 'x' },
+      { day: '2026-02-30' },
+      { description: ' ' },
+    ])
+      expect((await send(wrong)).includes('Preencha'), 'aceitou ' + JSON.stringify(wrong))
+    expect((await send({ accountId: 'outra' })).includes('Nada foi guardado'), 'aceitou uma conta que não existe')
+    expect((await events()).length === before, 'gravou o que recusou')
+    await send({})
+    await send({})
+    expect((await events()).length === before + 1, 'a repetição criou outra')
+    await page.goto(BASE + '/transactions?month=' + daysAgo(1).slice(0, 7))
+    await deleteManual('Bala')
+  })
+  await check('o app avisa que a do banco parece repetida, e o dono junta ou mantém as duas', async () => {
+    const day = daysAgo(1).slice(0, 10)
+    const list = BASE + '/transactions?month=' + day.slice(0, 7)
+    const icecream = { amount: '33.33', day, account: checkingName }
+    await createManual({ ...icecream, description: 'Sorvete' })
+    bank.transactions.push(transaction('t30', 'checking', 1, -33.33, 'DEBIT', 'PG SORVETERIA'))
+    await sync()
+    await page.goto(list)
+    await visible('#repeated', '1 parece repetida')
+    expect((await page.locator('.twin').count()) === 2, 'esperava o aviso nas duas')
+    await openSheet('Sorvete')
+    await visible('#twin', 'PG SORVETERIA')
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'twin.png') })
+    await page.click('text=Juntar as duas')
+    await page.locator('#repeated').waitFor({ state: 'detached' })
+    expect((await page.locator('.transaction', { hasText: 'Sorvete' }).count()) === 1, 'sobrou mais de uma')
+    await openSheet('Sorvete')
+    await visible('#bank-description', 'PG SORVETERIA')
+
+    await createManual({ ...icecream, description: 'Outro sorvete' })
+    expect((await page.locator('.twin').count()) === 0, 'a que já foi juntada não serve de par')
+    bank.transactions.push(transaction('t31', 'checking', 1, -33.33, 'DEBIT', 'PG SORVETERIA 2'))
+    await sync()
+    await page.goto(list)
+    await page.click('#repeated button')
+    await page.click('text=São diferentes')
+    await page.locator('#repeated').waitFor({ state: 'detached' })
+    await visible('.transaction', 'PG SORVETERIA 2')
+    await deleteManual('Outro sorvete')
+    bank.transactions = bank.transactions.filter(({ id }) => id !== 't30' && id !== 't31')
+    await sync()
+
+    // Fica uma, para o teste do outro aparelho.
+    await createManual({ amount: '7', day: daysAgo(40).slice(0, 10), description: 'Pão de queijo', tag: 'Alimentação' })
+  })
   await check('o mês sem transações diz o que fazer, e as setas trocam o mês', async () => {
     await page.goto(BASE + '/')
     await page.click('[aria-label="Mês anterior"]')
@@ -1113,7 +1265,7 @@ try {
       others === `open-financial,open-financial/LEIA-ME.md,open-financial/eventos,open-financial/eventos/${device}`,
       others,
     )
-    expect(/^[0-9a-f-]{36}-000000-0000\d\d\.json$/.test(sent.name), sent.name)
+    expect(/^[0-9a-f-]{36}-000000-\d{6}\.json$/.test(sent.name), sent.name)
     const ids = (list) => JSON.stringify(list.map((event) => event.id).sort())
     expect(ids(sent.content.events) === ids(await events()), 'faltou ou sobrou evento')
     expect(!/(id|segredo|chave|token)-inventad/.test(JSON.stringify(sent)), 'há segredo no arquivo')
@@ -1217,6 +1369,8 @@ try {
     expect((await shownTag('Salário')) === '<b>Viagem</b>', 'a tag criada não chegou')
     await page.goto(BASE + '/transactions?month=' + daysAgo(40).slice(0, 7))
     await visible('.transaction', 'Internet de casa')
+    await visible('.transaction', 'Pão de queijo')
+    await deleteManual('Pão de queijo')
     await page.goto(BASE + '/transactions/recurring')
     await visible('.recurring', 'Assinatura de streaming')
     await page.goto(BASE + '/transactions')
@@ -1226,6 +1380,9 @@ try {
     await exchange()
     await page.goto(BASE + '/transactions')
     expect((await shownTag('Supermercado')) === 'Alimentação', 'a troca não voltou')
+    await page.goto(BASE + '/transactions?month=' + daysAgo(40).slice(0, 7))
+    await visible('.transaction', 'Internet de casa')
+    expect((await rowOf('Pão de queijo').count()) === 0, 'a apagada no outro aparelho continua aqui')
     use(second)
   })
   // Reabre a conexão ao vivo, que é quando o app pergunta ao Drive, sem esperar os 30 segundos.
@@ -1722,11 +1879,20 @@ try {
     for (let i = 0; i < 100 && (await shown()) === stopped; i++) await page.waitForTimeout(100)
     expect((await shown()) !== stopped, 'a contagem não voltou')
     await cdp.detach()
-    // Mais que uma conexão inteira.
-    await page.waitForTimeout(32_000)
+    // Adianta só o relógio do app: a conexão, que dura 30 segundos, vence sem o teste esperar por ela.
+    const worker = context.serviceWorkers().at(-1)
+    const reopened = page.waitForRequest((request) => request.url().includes('/live'), { timeout: 5000 })
+    await worker.evaluate(() => {
+      self.realNow = Date.now
+      Date.now = () => self.realNow() + 31_000
+    })
+    await reopened
     const before = await shown()
-    await page.waitForTimeout(2500)
+    for (let i = 0; i < 50 && (await shown()) === before; i++) await page.waitForTimeout(100)
     expect((await shown()) !== before, 'a contagem parou depois da primeira conexão')
+    await worker.evaluate(() => {
+      Date.now = self.realNow
+    })
   })
   await check('resposta do Google que o app não pediu é recusada', async () => {
     google.answer = { state: 'forjado' }
@@ -2205,8 +2371,34 @@ try {
     expect(changed.includes(next.id) && changed.includes(next.commit), 'não achou a versão no service worker')
     await writeFile('dist-e2e/sw.js', changed)
     const { reads } = bank
+    // A mudança do dono segura a versão antiga por alguns segundos, à espera de ir ao Drive. A tela
+    // não pode ficar reconectando nesse tempo: a versão antiga nunca pararia.
+    let connections = 0
+    const countLive = (request) => {
+      if (request.url().includes('/live/')) connections++
+    }
+    const saved = await page.evaluate(
+      async (day) => {
+        const commandId = crypto.randomUUID()
+        const fields = {
+          commandId,
+          accountId: 'card',
+          flow: 'out',
+          amount: '5',
+          day,
+          description: 'Antes de atualizar',
+        }
+        return (await fetch('/transactions/manual', { method: 'POST', body: new URLSearchParams(fields) })).text()
+      },
+      daysAgo(1).slice(0, 10),
+    )
+    expect(!/Preencha|Nada foi guardado/.test(saved), 'não gravou a mudança do dono')
+    page.on('request', countLive)
     await page.click('#update-app')
+    await visible('#version-status', 'Atualizando')
     await visible('#app-version', 'commit-novo')
+    page.off('request', countLive)
+    expect(connections <= 3, 'a tela reconectou ' + connections + ' vezes durante a troca')
     await visible('#version-status', 'está na versão mais recente')
     // A versão nova pode ler o que a anterior não lia: sem um toque, e sem esperar os 15 minutos.
     for (let i = 0; i < 100 && bank.reads === reads; i++) await page.waitForTimeout(100)
@@ -2308,6 +2500,7 @@ try {
     )
     await page.goto(BASE + '/transactions')
     await visible('.transaction', 'Supermercado')
+    await createManual({ amount: '3', day: daysAgo(0).slice(0, 10), description: 'Água sem rede' })
     await page.goto(BASE + '/investments')
     await page.locator('#by-kind share-donut circle').first().waitFor()
     await page.goto(BASE + '/settings')
@@ -2323,5 +2516,9 @@ try {
   for (const [path, content] of Object.entries(built)) await writeFile(path, content)
   for (const directory of [profile, otherProfile]) await rm(directory, { recursive: true, force: true })
 }
+const total = durations.reduce((sum, { seconds }) => sum + seconds, 0)
+const slowest = durations.sort((a, b) => b.seconds - a.seconds).slice(0, 5)
+console.log(`${durations.length} testes em ${total.toFixed(0)} s. Os mais demorados:`)
+for (const { name, seconds } of slowest) console.log(`${seconds.toFixed(1).padStart(6)} s  ${name}`)
 console.log(failures ? failures + ' falharam' : 'tudo passou')
 process.exitCode = failures ? 1 : 0

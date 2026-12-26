@@ -16,6 +16,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   conta continua na lista e no histórico, e fica fora das somas.
 - **Mês de referência** (`referenceMonth`): o mês em que a transação conta, quando o dono escolhe outro que não o
   do dia dela. O dia não muda.
+- **À mão** (`manual`): a transação que o dono criou, numa conta ou num cartão do banco.
+- **Repetida** (`twin`): uma à mão e uma do banco que parecem a mesma compra. **Juntar** deixa só a do banco.
 - **Movimento próprio** (`ownMovement`): dinheiro que só mudou de lugar, entre contas do dono ou no
   pagamento da fatura. As duas transações dele são as **pontas**.
 - **Orçamento** (`budget`): um dos seis destinos do dinheiro do mês, com ID fixo. Em Metas e

@@ -24,6 +24,10 @@ export const isDay = (value: string) =>
   Number(value.slice(8)) >= 1 &&
   Number(value.slice(8)) <= daysIn(value.slice(0, 7))
 
+const DAY_MS = 86_400_000
+/** Quantos dias separam dois AAAA-MM-DD, em qualquer ordem. */
+export const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY_MS
+
 /** Soma meses a um AAAA-MM. */
 export function shiftMonth(month: string, delta: number) {
   const [year, number] = month.split('-').map(Number)

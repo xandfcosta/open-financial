@@ -30,11 +30,15 @@ export const listedIn = (transactions: Transaction[], month: string): Transactio
     return [{ ...transaction, excluded: true, movedTo: monthOf(transaction) }]
   })
 
+/** Como o nome digitado é guardado: sem espaços sobrando e até o limite. */
+export const cleanName = (typed: string) => typed.trim().replace(/\s+/g, ' ').slice(0, TRANSACTION_NAME_LIMIT)
+
 /** Vazio quando nada muda. Um nome em branco, ou igual ao do banco, volta ao que veio dele. */
 export function renameTransaction(transaction: Transaction | undefined, typed: string): Fact[] {
-  if (!transaction) return []
+  // O nome da criada à mão se corrige nela mesma: não há um do banco para guardar.
+  if (!transaction || transaction.manual) return []
   const { transactionId, accountId, description } = transaction
-  const clean = typed.trim().replace(/\s+/g, ' ').slice(0, TRANSACTION_NAME_LIMIT)
+  const clean = cleanName(typed)
   const name = clean && clean !== description ? clean : null
   if ((transaction.name ?? null) === name) return []
   return [{ type: 'TransactionRenamed', transactionId, accountId, name }]

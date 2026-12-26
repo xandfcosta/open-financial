@@ -17,9 +17,10 @@ export interface Ledger {
    * Grava o que o dono mudou. Um comando repetido não grava de novo. Falso quando não havia o que mudar.
    */
   perform(
-    command: { commandId: string; transactionId?: string; accountId?: string },
+    command: { commandId: string; transactionId?: string; otherTransactionId?: string; accountId?: string },
     decide: (current: {
       transaction?: Transaction
+      otherTransaction?: Transaction
       account?: Account
       tags: Tag[]
       bankNames: BankNames
@@ -39,7 +40,7 @@ export interface Ledger {
   recurring(): Promise<RecurringChoices>
   /** Com o nome de banco que veio do Pluggy, como as contas. */
   investments(): Promise<Investments>
-  /** Todas as que o banco ainda mostra, da mais nova para a mais antiga, com `ownMovement`. */
+  /** Todas as que o banco ainda mostra, da mais nova para a mais antiga, com `ownMovement` e `twin`. */
   transactions(): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>
   /** Quantos eventos há. O histórico só cresce, então o mesmo número é o mesmo estado. */

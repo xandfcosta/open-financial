@@ -37,6 +37,14 @@ export type Transaction = TransactionDetails & {
   ownMovement?: OwnMovement
   /** Na lista do mês do dia dela, o outro mês em que conta. Calculado em `listedIn`, nunca gravado. */
   movedTo?: string
+  /** O dono a criou. O banco nunca a altera nem remove. */
+  manual?: true
+  /** A do dono que esta, do banco, substituiu. */
+  mergedWith?: string
+  /** As do banco que o dono disse serem outra compra. */
+  notSameAs?: string[]
+  /** A que parece ser esta mesma: uma é do dono e a outra, do banco. Calculada na leitura, nunca gravada. */
+  twin?: Transaction
 }
 
 export function applyToAccount(current: Account | undefined, fact: Fact): Account | undefined {
@@ -60,6 +68,15 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
     const { transactionId, accountId, day, cents, currency, description, pending } = fact
     return { ...current, transactionId, accountId, day, cents, currency, description, pending, removed: false }
   }
+  if (fact.type === 'ManualTransactionRecorded') {
+    const { transactionId, accountId, day, cents, currency, description } = fact
+    const entry = { transactionId, accountId, day, cents, currency, description, pending: false }
+    return { ...current, ...entry, manual: true, removed: current?.removed ?? false }
+  }
+  if (fact.type === 'ManualTransactionDeleted' && current) return { ...current, removed: true }
+  if (fact.type === 'TransactionsMerged' && current) return { ...current, mergedWith: fact.manualId }
+  if (fact.type === 'TwinDismissed' && current)
+    return { ...current, notSameAs: [...new Set([...(current.notSameAs ?? []), fact.otherId])] }
   if (fact.type === 'TransactionRemoved' && current) return { ...current, removed: true }
   if (fact.type === 'TransactionBillRecorded' && current) return { ...current, billMonth: fact.month }
   if (fact.type === 'TransactionRenamed' && current) return { ...current, name: fact.name ?? undefined }

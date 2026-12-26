@@ -56,8 +56,8 @@ export function reconcile(current: AccountState, snapshot: AccountSnapshot): Fac
   // O banco só mostra um período. O que é do primeiro dia dele, ou de antes, saiu da
   // janela, e não da conta.
   if (snapshot.complete && oldestDay) {
-    for (const { transactionId, day, removed } of current.transactions) {
-      if (!removed && day > oldestDay && !seen.has(transactionId))
+    for (const { transactionId, day, removed, manual } of current.transactions) {
+      if (!removed && !manual && day > oldestDay && !seen.has(transactionId))
         facts.push({ type: 'TransactionRemoved', transactionId, accountId })
     }
   }

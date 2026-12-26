@@ -39,7 +39,8 @@ errada; não contorne a regra com `biome-ignore`.
 - O que o app faz sozinho com a tela aberta parte da conexão ao vivo (`/live`). Ela nunca tira o
   dono da tela, nem para renovar o acesso ao Google.
 - A conexão ao vivo dura 30 segundos e é reaberta: o navegador encerra o worker que demora, e uma
-  versão nova só assume quando a atual não tem resposta pendente.
+  versão nova só assume quando a atual não tem resposta pendente. Com uma esperando, a tela só
+  reconecta depois de `UPDATE_PAUSE_MS`: antes disso, a atual não para e a troca trava.
 - O Datastar repete requisição interrompida. Todo comando que grava traz o próprio
   ID ([0011](adr/0011-todo-comando-traz-o-proprio-id.md)).
 
@@ -66,6 +67,10 @@ errada; não contorne a regra com `biome-ignore`.
 **Edições do dono** ([0023](adr/0023-o-dono-edita-nome-e-mes-sem-tocar-no-que-veio-do-banco.md))
 - Na tela, o nome sai de `nameOf`. Reconhecimento usa `description`, que é o do banco.
 - As transações de um mês saem de `transactionsIn` ou `listedIn`, pelo mês de referência, e nunca do começo do dia.
+
+**Transações à mão** ([0024](adr/0024-o-dono-cria-transacoes-e-o-app-avisa-da-repetida.md))
+- Têm `manual`. O banco nunca as muda nem remove, e elas ficam fora do saldo, da fatura e das transferências.
+- A que parece repetida (`markTwins`) conta até o dono decidir. O app nunca junta sozinho.
 
 **Recorrentes** ([0022](adr/0022-o-app-sugere-o-gasto-recorrente-e-o-dono-decide.md))
 - Só é recorrente o que o dono confirma. O app sugere (`findRecurring`), e sugestão nunca entra em soma.

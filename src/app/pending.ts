@@ -76,6 +76,10 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
       if (change.type === 'TransactionRenamed') return change.name === null ? 'Nome do banco' : 'Nome novo'
       if (change.type === 'ReferenceMonthSet')
         return change.month === null ? 'Conta no mês do dia' : 'Conta em ' + monthLabel(change.month).toLowerCase()
+      if (change.type === 'ManualTransactionRecorded') return 'Criada ou corrigida por você'
+      if (change.type === 'ManualTransactionDeleted') return 'Apagada'
+      if (change.type === 'TransactionsMerged') return 'Juntada com a que você criou'
+      if (change.type === 'TwinDismissed') return 'Não é repetida'
       const tag = tags.find(({ tagId }) => tagId === change.tagId)
       return tag ? 'Tag: ' + tag.name : 'Sem tag'
     }

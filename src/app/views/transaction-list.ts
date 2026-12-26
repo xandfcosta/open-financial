@@ -58,14 +58,14 @@ export function transactionRow(
   transaction: Transaction,
   { accounts, tags, budgets, marks }: Omit<TransactionListData, 'transactions'>,
 ) {
-  const { transactionId, accountId, day, pending, excluded } = transaction
+  const { transactionId, accountId, day, pending, excluded, manual, twin } = transaction
   const account = accounts.find((known) => known.accountId === accountId)
   const { text, look } = transactionAmount(transaction, isSaved(budgets, transaction))
   return html`<div role="row" id="transaction-${transactionId}" class="transaction relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-line last:border-0 hover:bg-surface ${COLUMNS} ${excluded ? 'excluded py-2 pr-4 pl-8 text-sm text-muted' : 'px-4 py-3'}">
 <span role="cell" class="flex min-w-0 items-baseline gap-2"><button type="button" value="${transactionId}" class="transaction-name min-w-0 cursor-pointer truncate text-left after:absolute after:inset-0 ${excluded ? '' : 'font-medium'}" data-on:click="@get('/transactions/sheet?id=' + encodeURIComponent(el.value))">${nameOf(transaction)}</button><span class="hidden shrink-0 text-sm text-muted group-data-[by=amount]/list:inline">${shortDayLabel(day)}</span></span>
-<span class="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-sm text-muted lg:contents"><span role="cell" class="flex min-w-0 shrink-0 items-center gap-x-2 max-lg:max-w-3/5 lg:flex-wrap">${label(transaction, tags)}${changeMark(transactionId, marks?.get(transactionId))}</span>
+<span class="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-sm text-muted lg:contents"><span role="cell" class="flex min-w-0 shrink-0 items-center gap-x-2 max-lg:max-w-3/5 lg:flex-wrap">${label(transaction, tags)}${twin ? html`<span class="twin shrink-0 rounded-sm border border-ink px-1 font-medium text-ink">Parece repetida</span>` : ''}${changeMark(transactionId, marks?.get(transactionId))}</span>
 ${budgetCell(transaction, budgets)}
-<span role="cell" class="min-w-12 truncate max-lg:ml-auto max-lg:pl-2">${account?.name ?? 'Conta'}${pending ? ' · pendente' : ''}</span></span>
+<span role="cell" class="min-w-12 truncate max-lg:ml-auto max-lg:pl-2">${account?.name ?? 'Conta'}${pending ? ' · pendente' : ''}${manual ? ' · à mão' : ''}</span></span>
 <span role="cell" class="col-start-2 row-start-1 text-right tabular-nums lg:col-start-5 ${excluded ? 'line-through' : look}">${text}</span></div>`
 }
 
