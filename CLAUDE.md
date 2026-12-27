@@ -114,6 +114,8 @@ errada; não contorne a regra com `biome-ignore`.
   erro. `run` é para o toque do dono e para a sincronização.
 - Trocar de conta apaga o que se sabia do Drive (`finishLogin`) e só acontece sem troca em andamento:
   senão, o que está na conta antiga pareceria já entregue na nova.
+- Com o app aberto, o acesso se renova numa página escondida, uma tentativa por acesso
+  ([0025](adr/0025-o-acesso-ao-google-se-renova-numa-pagina-escondida.md)). Falhou, vale o aviso do badge.
 - Evento recebido pode ser anterior aos daqui: refaça a projeção, não aplique por cima.
 - O que falta enviar sai da comparação do histórico com o que se viu no Drive (`createPending`).
   Não guarde uma fila à parte: ela poderia discordar dos eventos.
