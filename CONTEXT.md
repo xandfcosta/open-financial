@@ -14,6 +14,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   certa, começa a sincronização.
 - **Contar no mês** (`MonthCountSet`): toda transação conta, até o dono dizer que não. A que não
   conta continua na lista e no histórico, e fica fora das somas.
+- **Nunca contar** (`IgnoredNameSet`): a escolha do dono para todas as transações de mesmo nome numa conta, inclusive as
+  próximas. O que ele escolhe numa transação vale mais.
 - **Mês de referência** (`referenceMonth`): o mês em que a transação conta, quando o dono escolhe outro que não o
   do dia dela. O dia não muda.
 - **À mão** (`manual`): a transação que o dono criou, numa conta ou num cartão do banco.

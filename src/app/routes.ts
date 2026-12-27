@@ -28,6 +28,7 @@ import {
   transactionsIn,
 } from '../domain/edits.ts'
 import type { Fact } from '../domain/events.ts'
+import { answerSuggestion, countSimilar, setIgnoredName, suggestIgnored } from '../domain/ignored-names.ts'
 import {
   filterInvestments,
   INVESTMENT_ORDERS,
@@ -355,6 +356,7 @@ export function createApp(deps: Deps) {
       filter: readFilter(c.req.query(), bill ? '' : month),
       order: isOrder(order) ? order : ORDERS[0],
       transactions: bill?.transactions ?? listedIn(all, month),
+      suggestions: suggestIgnored(all, context.accounts),
       ...context,
     }
   }
@@ -447,20 +449,21 @@ export function createApp(deps: Deps) {
   /** Ausente se a transação não existe. Com `month`, a folha segue pelas que estão sem tag. */
   async function renderSheet(transaction: Transaction | undefined, { month = '', isOpening = false } = {}) {
     if (!transaction) return
-    const [accounts, tags, budgets, inMonth, choices] = await Promise.all([
+    const [accounts, tags, budgets, transactions, choices] = await Promise.all([
       readAccounts(),
       ledger.tags(),
       ledger.budgets(),
-      month ? monthTransactions(month) : [],
+      ledger.transactions(),
       ledger.recurring(),
     ])
-    const triage = month ? { month, left: inMonth.filter(needsTag).length } : undefined
+    const triage = month ? { month, left: transactionsIn(transactions, month).filter(needsTag).length } : undefined
     return transactionSheet({
       transaction,
       accounts,
       tags,
       budgets,
       isRecurring: isConfirmed(choices, transaction),
+      similar: countSimilar(transactions, transaction),
       isOpening,
       triage,
     })
@@ -546,7 +549,7 @@ export function createApp(deps: Deps) {
   async function changeTransaction(
     c: Context,
     fields: Record<string, string | undefined>,
-    decide: (current: { transaction?: Transaction; tags: Tag[] }) => Fact[],
+    decide: (current: { transaction?: Transaction; accounts: Account[]; tags: Tag[] }) => Fact[],
   ) {
     const { commandId, transactionId, triage = '' } = fields
     if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)
@@ -570,6 +573,21 @@ export function createApp(deps: Deps) {
   app.post('/transactions/month-count', async (c) => {
     const fields = await readFields(c)
     return changeTransaction(c, fields, ({ transaction }) => setMonthCount(transaction, !fields.excluded))
+  })
+
+  app.post('/transactions/ignored-name', async (c) => {
+    const fields = await readFields(c)
+    return changeTransaction(c, fields, ({ transaction, accounts }) =>
+      setIgnoredName(accounts, transaction, Boolean(fields.ignored)),
+    )
+  })
+  app.post('/transactions/ignore-suggestion', async (c) => {
+    const { commandId, accountId, ignored } = await readFields(c)
+    if (!commandId || !accountId) return c.text('Pedido incompleto.', 400)
+    const [transactions, accounts] = await Promise.all([ledger.transactions(), ledger.accounts()])
+    const suggestion = suggestIgnored(transactions, accounts).find((each) => each.accountId === accountId)
+    await ledger.perform({ commandId }, () => (suggestion ? answerSuggestion(suggestion, Boolean(ignored)) : []))
+    return listChanged(c, ignored ? 'Não contam mais no mês.' : 'Certo, continuam contando.')
   })
 
   app.post('/transactions/budget', async (c) => {

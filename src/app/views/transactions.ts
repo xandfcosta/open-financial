@@ -2,6 +2,7 @@ import { html } from 'hono/html'
 import { BUDGET_CURRENCY, BUDGETS, type Budgets, budgetWith, isSaved } from '../../domain/budgets.ts'
 import type { CardBill } from '../../domain/card-bills.ts'
 import { daysIn, shiftMonth } from '../../domain/day.ts'
+import type { IgnoreSuggestion } from '../../domain/ignored-names.ts'
 import { monthTotals, needsTag } from '../../domain/month-count.ts'
 import type { Transaction } from '../../domain/projection.ts'
 import {
@@ -16,6 +17,7 @@ import {
 } from '../../domain/transaction-filter.ts'
 import { dayLabel, money, monthLabel } from '../format.ts'
 import { billState, billsAddress } from './bills.ts'
+import { commandInput, NEW_COMMAND } from './command.ts'
 import { addressWith, column, filterChips, filterForm, labeled, option, select, sortableColumn } from './filters.ts'
 import { lineIcon } from './icons.ts'
 import { mainClass } from './layout.ts'
@@ -31,7 +33,12 @@ export type TransactionsView = {
   order: Order
 }
 /** `transactions` são todas as do mês ou da fatura, ainda sem filtro. */
-export type TransactionsData = TransactionListData & TransactionsView & { today: string }
+export type TransactionsData = TransactionListData &
+  TransactionsView & {
+    today: string
+    /** De todos os meses: é uma pergunta por conta, e ela some depois de respondida. */
+    suggestions: IgnoreSuggestion[]
+  }
 
 const KIND_LABELS: Record<Kind, string> = {
   income: 'Entrou',
@@ -174,6 +181,18 @@ function repeated(transactions: Transaction[]) {
 <button type="button" class="button-quiet shrink-0" value="${first.transactionId}" data-on:click="@get('/transactions/sheet?id=' + encodeURIComponent(el.value))">Conferir</button></section>`
 }
 
+/** Pergunta uma vez por conta se o que o banco aplica e resgata sozinho conta no mês. */
+function automatic({ suggestions, accounts }: TransactionsData) {
+  return suggestions.map(({ accountId, descriptions, count }) => {
+    const name = accounts.find((account) => account.accountId === accountId)?.name ?? 'Esta conta'
+    const what = count === 1 ? '1 transação parece' : `${count} transações parecem`
+    return html`<form class="automatic panel mt-4 py-3" data-on:submit="${NEW_COMMAND}; @post('/transactions/ignore-suggestion', {contentType: 'form'})">${commandInput}<input type="hidden" name="accountId" value="${accountId}">
+<p><strong class="font-semibold">O banco aplica sozinho o dinheiro parado?</strong> ${what} aplicação ou resgate automático em ${name}. Contar esse vaivém aumenta o que entrou e o que saiu.</p>
+<ul class="mt-1 text-sm text-muted">${descriptions.map((description) => html`<li class="break-words">${description}</li>`)}</ul>
+<div class="mt-3 flex flex-wrap gap-2"><button class="button" name="ignored" value="1">Nunca contar</button><button class="button-quiet" name="ignored" value="">Continuar contando</button></div></form>`
+  })
+}
+
 function summary(transactions: Transaction[], budgets: Budgets) {
   const savings = monthTotals(transactions.filter((transaction) => isSaved(budgets, transaction)))
   const savedIn = (currency: string) => savings.find((total) => total.currency === currency)?.out ?? 0
@@ -217,7 +236,7 @@ export function transactionResults(data: TransactionsData) {
   return html`<div id="transaction-results">
 ${chips(data)}
 ${period(data)}
-${bill ? '' : html`${repeated(transactions)}${untagged(month, transactions)}`}
+${bill ? '' : html`${automatic(data)}${repeated(transactions)}${untagged(month, transactions)}`}
 ${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10 text-center text-muted">${transactions.length ? 'Nenhuma transação com esses filtros.' : nothing}</p>`}</div>`
 }
 

@@ -1,0 +1,85 @@
+import type { Fact } from './events.ts'
+import type { Account, Transaction } from './projection.ts'
+import { comparable, nameKey } from './text.ts'
+
+/** O que o dono disse de cada nome, numa conta: verdadeiro nunca conta no mês, falso conta, e ausente deixa o app sugerir. */
+export type IgnoredNames = Record<string, boolean>
+
+export function applyToIgnoredNames(current: IgnoredNames | undefined, fact: Fact): IgnoredNames | undefined {
+  if (fact.type !== 'IgnoredNameSet') return current
+  return { ...current, [nameKey(fact.description)]: fact.ignored }
+}
+
+/** A criada à mão fica fora da regra: o dono a fez para contar. */
+const choiceFor = (account: Account | undefined, { description, manual }: Transaction) =>
+  manual ? false : account?.ignoredNames?.[nameKey(description)]
+export const isIgnoredName = (account: Account | undefined, transaction: Transaction) =>
+  choiceFor(account, transaction) === true
+
+const accountOf = (accounts: Account[], transaction: Transaction) =>
+  accounts.find(({ accountId }) => accountId === transaction.accountId)
+
+/**
+ * Vale para todas as da conta com o nome desta. A própria sai junto, mesmo que o dono já a tivesse mandado contar: foi
+ * nela que ele pediu. Vazio quando a escolha já era essa ou a transação foi criada à mão.
+ */
+export function setIgnoredName(accounts: Account[], transaction: Transaction | undefined, ignored: boolean): Fact[] {
+  if (!transaction || transaction.manual) return []
+  const { transactionId, accountId, description, excluded } = transaction
+  const account = accountOf(accounts, transaction)
+  if (!account || choiceFor(account, transaction) === ignored) return []
+  const facts: Fact[] = [{ type: 'IgnoredNameSet', accountId, description, ignored }]
+  if (ignored && excluded === false) facts.push({ type: 'MonthCountSet', transactionId, accountId, counts: false })
+  return facts
+}
+
+/** Tira do mês o que o dono mandou nunca contar. A escolha feita numa transação vale mais que a do nome dela. */
+export function markIgnoredNames(transactions: Transaction[], accounts: Account[]): Transaction[] {
+  const byId = new Map(accounts.map((account) => [account.accountId, account]))
+  return transactions.map((transaction) =>
+    transaction.excluded === undefined && isIgnoredName(byId.get(transaction.accountId), transaction)
+      ? { ...transaction, excluded: true }
+      : transaction,
+  )
+}
+
+/** Quantas da conta têm o nome desta, com ela. */
+export const countSimilar = (transactions: Transaction[], { accountId, description }: Transaction) =>
+  transactions.filter(
+    (other) => other.accountId === accountId && !other.manual && nameKey(other.description) === nameKey(description),
+  ).length
+
+/**
+ * O banco aplica sozinho o dinheiro parado e o resgata quando há uma compra. Cada um chama isso de um jeito. O
+ * rendimento é renda de verdade e não entra.
+ */
+function isAutomaticText(description: string) {
+  const text = comparable(description)
+  if (/\b(rend(imentos?)?|remuneracao)\b/.test(text)) return false
+  return /\bconta remunerada\b|\b(aplicacao|aplic|resgate|resg)\b.*\baut(om(atic[ao])?)?\b|\b(rende|invest) facil\b/.test(
+    text,
+  )
+}
+
+/** O que parece aplicação automática numa conta e o dono ainda não disse se conta. */
+export type IgnoreSuggestion = { accountId: string; descriptions: string[]; count: number }
+/** Uma pergunta por conta, com todos os nomes dela. É só sugestão: enquanto o dono não responde, tudo conta. */
+export function suggestIgnored(transactions: Transaction[], accounts: Account[]): IgnoreSuggestion[] {
+  return accounts.flatMap((account) => {
+    const { accountId } = account
+    const found = transactions.filter(
+      (transaction) =>
+        transaction.accountId === accountId &&
+        !transaction.excluded &&
+        choiceFor(account, transaction) === undefined &&
+        isAutomaticText(transaction.description),
+    )
+    if (!found.length) return []
+    const names = new Map(found.map(({ description }) => [nameKey(description), description]))
+    return [{ accountId, descriptions: [...names.values()].sort(), count: found.length }]
+  })
+}
+
+/** Responde de uma vez por todos os nomes sugeridos na conta. */
+export const answerSuggestion = ({ accountId, descriptions }: IgnoreSuggestion, ignored: boolean): Fact[] =>
+  descriptions.map((description) => ({ type: 'IgnoredNameSet', accountId, description, ignored }))

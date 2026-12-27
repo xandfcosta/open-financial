@@ -12,6 +12,7 @@ const OWNER_TYPES = [
   'TransactionBudgetSet',
   'CardBillDaysSet',
   'RecurrenceSet',
+  'IgnoredNameSet',
   'TransactionRenamed',
   'CountedAmountSet',
   'TransactionNoteSet',
@@ -33,6 +34,7 @@ function subjectOf(event: OwnerChange) {
   if (event.type === 'CarryStartSet') return ''
   if (event.type === 'CardBillDaysSet' || event.type === 'AccountNamed') return event.accountId
   if (event.type === 'RecurrenceSet') return event.description
+  if (event.type === 'IgnoredNameSet') return event.accountId + ' ' + event.description
   return 'transactionId' in event ? event.transactionId : event.tagId
 }
 

@@ -3,6 +3,7 @@ import { applyToBudgets, type Budgets, NO_BUDGETS } from './budgets.ts'
 import { applyToBills, type BankBill, type BillDays } from './card-bills.ts'
 import { applyToBankNames, type BankNames } from './chosen-names.ts'
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
+import { applyToIgnoredNames, type IgnoredNames } from './ignored-names.ts'
 import { applyToInvestments, type Investments } from './investments.ts'
 import type { OwnMovement } from './own-movements.ts'
 import { applyToRecurring, type RecurringChoices } from './recurring.ts'
@@ -18,6 +19,8 @@ export type Account = AccountDetails & {
   bills?: BankBill[]
   /** O que o dono cadastrou. Só vale se o banco não disser. */
   billDays?: BillDays
+  /** Os nomes que o dono mandou nunca contar no mês, ou contar. Leia por `isIgnoredName`. */
+  ignoredNames?: IgnoredNames
 }
 export type Transaction = TransactionDetails & {
   removed: boolean
@@ -36,7 +39,7 @@ export type Transaction = TransactionDetails & {
   budgetId?: string
   /**
    * Fora das contas do mês. Gravado, é a escolha do dono: verdadeiro tira, falso manda contar, ausente é
-   * sem escolha. Na leitura, também é verdadeiro no que tem `ownMovement`.
+   * sem escolha. Na leitura, também é verdadeiro no que tem `ownMovement` ou um nome que nunca conta.
    */
   excluded?: boolean
   /** O app reconheceu dinheiro que só mudou de lugar. Calculado na leitura, nunca gravado. */
@@ -65,6 +68,8 @@ export function applyToAccount(current: Account | undefined, fact: Fact): Accoun
     return { ...current, detail: { ...fact.detail, day: fact.day } }
   if (fact.type === 'CardBillRecorded' && current) return { ...current, bills: applyToBills(current.bills, fact) }
   if (fact.type === 'AccountNamed' && current) return { ...current, chosenName: fact.name ?? undefined }
+  if (fact.type === 'IgnoredNameSet' && current)
+    return { ...current, ignoredNames: applyToIgnoredNames(current.ignoredNames, fact) }
   if (fact.type === 'CardBillDaysSet' && current)
     return { ...current, billDays: { closeDay: fact.closeDay, dueDay: fact.dueDay } }
   return current

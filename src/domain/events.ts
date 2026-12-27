@@ -56,6 +56,8 @@ export type Fact =
   | { type: 'CarryStartSet'; month: string }
   /** O dono disse se o gasto se repete todo mês. Vale para todos com este nome, comparado sem os números. */
   | { type: 'RecurrenceSet'; description: string; recurring: boolean }
+  /** O dono disse se as da conta com este nome, comparado sem os números, nunca contam no mês. */
+  | { type: 'IgnoredNameSet'; accountId: string; description: string; ignored: boolean }
   /** A transação que o dono criou, inteira. Outra com o mesmo ID é a correção dela. */
   | ({ type: 'ManualTransactionRecorded' } & Omit<TransactionDetails, 'pending'>)
   /** O dono apagou a que criou. É definitivo, mesmo se outro aparelho a corrigir depois. */
