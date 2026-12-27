@@ -10,6 +10,7 @@ import {
   setReferenceMonth,
   TRANSACTION_NAME_LIMIT,
   transactionsIn,
+  usualMonth,
 } from './edits.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import { needsTag } from './month-count.ts'
@@ -82,10 +83,10 @@ test('nome em branco ou igual ao do banco volta ao original, e repetir não grav
   assert.deepEqual(renameTransaction(undefined, 'Presente'), [])
 })
 
-test('escolher o mês do próprio dia desfaz a troca, e repetir não grava', () => {
+test('voltar ao mês de sempre desfaz a troca, e repetir não grava', () => {
   assert.deepEqual(setReferenceMonth(purchase, '2027-01'), [referred('2027-01')])
-  assert.deepEqual(setReferenceMonth(purchase, '2026-12'), [])
-  assert.deepEqual(setReferenceMonth(moved, '2026-12'), [referred(null)])
+  assert.deepEqual(setReferenceMonth(purchase, null), [])
+  assert.deepEqual(setReferenceMonth(moved, null), [referred(null)])
   assert.deepEqual(setReferenceMonth(moved, '2027-01'), [])
   assert.deepEqual(setReferenceMonth(undefined, '2027-01'), [])
 })
@@ -101,6 +102,14 @@ test('a transação movida conta só no mês de referência, ao centavo', () => 
       ['2027-01', 1000],
     ],
   )
+})
+
+test('a compra do cartão conta no mês da fatura, e a escolha do dono vale mais, até para o mês do dia', () => {
+  const billed = { ...purchase, closingMonth: '2027-01' }
+  assert.deepEqual([usualMonth(purchase), usualMonth(billed), monthOf(billed)], ['2026-12', '2027-01', '2027-01'])
+  assert.deepEqual(setReferenceMonth(billed, '2026-12'), [referred('2026-12')])
+  assert.equal(monthOf({ ...billed, referenceMonth: '2026-12' }), '2026-12')
+  assert.equal(monthOf({ ...billed, excluded: true }), '2026-12')
 })
 
 test('no mês do dia, a movida continua à vista, fora das somas', () => {

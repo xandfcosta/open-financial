@@ -23,8 +23,8 @@ teste.
   outra também volta a contar, a menos que combine com outra transação.
 - Aplicação e resgate, reconhecidos pelo texto, nunca formam par. A aplicação pode ser de Metas ou de
   Liberdade Financeira, e o resgate pode cumprir uma meta ou pagar uma conta: quem decide é o dono.
-- Compra no cartão conta no mês da compra. A parcela conta no dia em que o banco a lança: a primeira na
-  compra, e as outras quando a fatura vira.
+- Compra no cartão contava no mês da compra, e a parcela, no dia em que o banco a lança. Agora as duas contam no mês em
+  que a fatura fecha ([ADR 0029](0029-a-compra-do-cartao-conta-no-mes-em-que-a-fatura-fecha.md)).
 
 ## Consequências
 

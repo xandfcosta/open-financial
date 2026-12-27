@@ -1,4 +1,5 @@
 import { applyToBudgets, type Budgets, NO_BUDGETS } from '../domain/budgets.ts'
+import { markClosingMonths } from '../domain/card-bills.ts'
 import { applyToBankNames, type BankNames } from '../domain/chosen-names.ts'
 import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { Fact, LedgerEvent } from '../domain/events.ts'
@@ -156,7 +157,7 @@ export const ledger: Ledger = {
   async transactions() {
     const db = await database()
     const [found, accounts] = await Promise.all([db.getAllFromIndex('transactions', 'byDay'), db.getAll('accounts')])
-    const shown = found.filter(({ removed }) => !removed).reverse()
+    const shown = markClosingMonths(found.filter(({ removed }) => !removed).reverse(), accounts)
     // Depois das transferências: a outra ponta de uma que nunca conta ainda precisa achar o par.
     return markTwins(markIgnoredNames(markOwnMovements(shown, accounts), accounts))
   },

@@ -2505,6 +2505,29 @@ try {
       await page.click('.bill-days button')
       await visible('#toast', 'Dias da fatura salvos')
       await visible('#own-days', 'vence no dia 5')
+      // A compra conta no mês em que a fatura dela fecha, e o dono ainda pode escolher o do dia.
+      const listOf = (month) => page.goto(BASE + '/transactions?month=' + month)
+      const thisMonth = today.toISOString().slice(0, 7)
+      const nextMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1)).toISOString().slice(0, 7)
+      const market = page.locator('.transaction', { hasText: 'Supermercado' })
+      await listOf(thisMonth)
+      await visible('.transaction', 'Farmácia')
+      expect((await market.count()) === 0, 'a compra depois do fechamento contou neste mês')
+      await listOf(nextMonth)
+      await openSheet('Supermercado')
+      expect(
+        /, o da fatura$/.test(await page.innerText('#reference-month option:checked')),
+        'não disse que é o da fatura',
+      )
+      if (screenshots) await page.locator('#reference-month').scrollIntoViewIfNeeded()
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'bill-month.png') })
+      await page.selectOption('#reference-month select', thisMonth)
+      await market.waitFor({ state: 'detached' })
+      await listOf(thisMonth)
+      await openSheet('Supermercado')
+      await page.selectOption('#reference-month select', '')
+      await market.waitFor({ state: 'detached' })
+      await page.goto(BASE + '/bills?card=card')
       await page.click('#open-bill')
       await visible('#month', 'Fatura de')
       await visible('.transaction', 'Supermercado')
@@ -2850,7 +2873,7 @@ try {
       'a fonte não abriu sem rede',
     )
     await page.goto(BASE + '/transactions')
-    await visible('.transaction', 'Supermercado')
+    await visible('.transaction', 'Salário')
     await createManual({ amount: '3', day: daysAgo(0).slice(0, 10), description: 'Água sem rede' })
     await page.goto(BASE + '/investments')
     await page.locator('#by-kind share-donut circle').first().waitFor()

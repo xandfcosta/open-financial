@@ -1,7 +1,7 @@
 import { html } from 'hono/html'
 import { BUDGETS, type Budgets, budgetOf, isSaved } from '../../domain/budgets.ts'
 import { shiftMonth } from '../../domain/day.ts'
-import { NOTE_LIMIT, nameOf, TRANSACTION_NAME_LIMIT } from '../../domain/edits.ts'
+import { NOTE_LIMIT, nameOf, TRANSACTION_NAME_LIMIT, usualMonth } from '../../domain/edits.ts'
 import { isIgnoredName } from '../../domain/ignored-names.ts'
 import { countedCents } from '../../domain/month-count.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
@@ -95,19 +95,21 @@ ${excluded ? '' : amount}
 const MONTHS_AROUND = 6
 
 /** Troca o mês em que a transação conta. O dia dela não muda. */
-function monthForm({ transactionId, day, referenceMonth = '' }: Transaction) {
-  const ownMonth = day.slice(0, 7)
+function monthForm(transaction: Transaction) {
+  const { transactionId, closingMonth, referenceMonth } = transaction
+  const ownMonth = usualMonth(transaction)
+  const chosen = !referenceMonth || referenceMonth === ownMonth ? '' : referenceMonth
   const around = Array.from({ length: MONTHS_AROUND * 2 + 1 }, (_, index) =>
     shiftMonth(ownMonth, index - MONTHS_AROUND),
   )
-  const months = [...new Set([...around, referenceMonth || ownMonth])].sort()
+  const months = [...new Set([...around, chosen || ownMonth])].sort()
   return html`<form id="reference-month" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/reference-month', {contentType: 'form'})">${commandInput}
 <input type="hidden" name="transactionId" value="${transactionId}">
 <label class="block text-sm font-medium">Mês em que conta <select class="field min-h-11" name="month">${months.map(
     (month) =>
       month === ownMonth
-        ? option('', `${monthLabel(month)}, o do dia`, referenceMonth)
-        : option(month, monthLabel(month), referenceMonth),
+        ? option('', `${monthLabel(month)}, ${closingMonth ? 'o da fatura' : 'o do dia'}`, chosen)
+        : option(month, monthLabel(month), chosen),
   )}</select></label></form>`
 }
 
