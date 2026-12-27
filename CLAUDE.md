@@ -64,11 +64,13 @@ errada; não contorne a regra com `biome-ignore`.
   dos orçamentos (`surplusOf`). Não entra nos gastos por dia e por tag nem nas barras do mês a mês.
 
 **Fora do mês** ([0017](adr/0017-dinheiro-que-so-muda-de-lugar-e-reconhecido-na-leitura.md))
-- Transferência entre contas do dono e pagamento de fatura saem das somas, e nunca da lista.
+- Transferência entre contas do dono e pagamento de fatura saem das somas, e nunca do histórico.
 - O reconhecimento é calculado na leitura (`markOwnMovements`). A escolha do dono sempre vale mais.
 - Aplicação e resgate nunca saem sozinhos: quem diz o que são é o dono. Ele pode mandar nunca contar as de mesmo nome
   numa conta (`markIgnoredNames`), e o app só sugere ([0028](adr/0028-o-dono-manda-nunca-contar-as-de-mesmo-nome.md)).
 - A parcela conta no dia em que o banco a lança. Não recalcule o mês dela.
+- A lista esconde o que não conta no mês até o dono pedir (`showOutside`), e diz quantas escondeu. A fatura mostra tudo:
+  o total dela é o do banco.
 
 **Edições do dono** ([0023](adr/0023-o-dono-edita-nome-e-mes-sem-tocar-no-que-veio-do-banco.md))
 - Na tela, o nome sai de `nameOf`. Reconhecimento usa `description`, que é o do banco.

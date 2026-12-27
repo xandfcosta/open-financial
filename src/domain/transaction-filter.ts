@@ -22,6 +22,8 @@ export type TransactionFilter = {
   /** Em centavos, sem olhar se entrou ou saiu. Os dois limites entram. */
   min: number | undefined
   max: number | undefined
+  /** Mostra também o que não conta no mês. De início, fica escondido. */
+  showOutside: boolean
 }
 export const NO_FILTER: TransactionFilter = {
   text: '',
@@ -32,6 +34,7 @@ export const NO_FILTER: TransactionFilter = {
   day: '',
   min: undefined,
   max: undefined,
+  showOutside: false,
 }
 
 function kindOf(budgets: Budgets, transaction: Transaction): Kind {
@@ -44,7 +47,17 @@ function kindOf(budgets: Budgets, transaction: Transaction): Kind {
 export function filterTransactions(
   transactions: Transaction[],
   { tags, budgets }: { tags: Tag[]; budgets: Budgets },
-  { text, accountId, tagId, budgetId, kind, day, min = 0, max = Number.POSITIVE_INFINITY }: TransactionFilter,
+  {
+    text,
+    accountId,
+    tagId,
+    budgetId,
+    kind,
+    day,
+    min = 0,
+    max = Number.POSITIVE_INFINITY,
+    showOutside,
+  }: TransactionFilter,
 ) {
   const wanted = comparable(text)
   const tagNames = new Map(tags.map((tag) => [tag.tagId, tag.name]))
@@ -61,8 +74,11 @@ export function filterTransactions(
   const hasBudget = (transaction: Transaction) =>
     !budgetId || (transaction.cents < 0 && !transaction.excluded && budgetOf(budgets, transaction)?.id === budgetId)
   const hasAmount = ({ cents }: Transaction) => Math.abs(cents) >= min && Math.abs(cents) <= max
+  // Quem pede o tipo "fora do mês" quer ver justamente essas.
+  const isShown = (transaction: Transaction) => showOutside || kind === 'outside' || !transaction.excluded
   return transactions.filter(
     (transaction) =>
+      isShown(transaction) &&
       (!accountId || transaction.accountId === accountId) &&
       (!day || transaction.day === day) &&
       (!kind || kindOf(budgets, transaction) === kind) &&

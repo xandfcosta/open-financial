@@ -154,10 +154,10 @@ function readPlan(fields: Record<string, string | undefined>): MonthPlan | undef
 
 /**
  * O que não serve de filtro é ignorado, como se não tivesse sido escolhido. `month` é o mês da tela, vazio
- * quando ela mostra uma fatura, que passa de um mês para o outro.
+ * quando ela mostra uma fatura, que passa de um mês para o outro. Na fatura aparece tudo: o total dela é o do banco.
  */
 function readFilter(query: Record<string, string | undefined>, month: string): TransactionFilter {
-  const { q = '', account = '', tag = '', budget, kind, day = '', min, max } = query
+  const { q = '', account = '', tag = '', budget, kind, day = '', min, max, outside } = query
   const amount = (text: string | undefined) => {
     const cents = hundredths(text)
     return cents >= 0 ? cents : undefined
@@ -171,6 +171,7 @@ function readFilter(query: Record<string, string | undefined>, month: string): T
     day: isDay(day) && day.startsWith(month) ? day : '',
     min: amount(min),
     max: amount(max),
+    showOutside: !month || outside === 'show',
   }
 }
 

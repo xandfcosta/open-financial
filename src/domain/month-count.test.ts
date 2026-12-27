@@ -127,7 +127,11 @@ test('busca e filtros valem juntos, sem ligar para acento ou maiúscula', () => 
     purchase({ transactionId: 'd', description: 'Mercado', excluded: true }),
   ]
   const find = (filter: { text?: string; accountId?: string; tagId?: string }) =>
-    filterTransactions(transactions, { tags: allTags([]), budgets: NO_BUDGETS }, { ...NO_FILTER, ...filter })
+    filterTransactions(
+      transactions,
+      { tags: allTags([]), budgets: NO_BUDGETS },
+      { ...NO_FILTER, showOutside: true, ...filter },
+    )
       .map((transaction) => transaction.transactionId)
       .join('')
   assert.equal(find({}), 'abcd')
