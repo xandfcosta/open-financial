@@ -32,7 +32,9 @@ export type Transaction = TransactionDetails & {
   note?: string
   /** Quanto dela conta no mês, se não for o valor todo. Leia por `countedCents`. */
   partialCents?: number
-  /** O mês em que conta, se não for o do dia. Leia por `monthOf`. */
+  /** AAAA-MM em que fecha a fatura da compra no cartão. Calculado na leitura, nunca gravado. */
+  closingMonth?: string
+  /** O mês em que conta, se o dono escolheu um. Leia por `monthOf`. */
   referenceMonth?: string
   tagId?: string
   /** O orçamento que o dono escolheu só para ela. Sem ele, vale o da tag. */

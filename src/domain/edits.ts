@@ -9,9 +9,12 @@ export const nameOf = ({ name, description }: Transaction) => name ?? descriptio
 
 const dayMonth = ({ day }: Transaction) => day.slice(0, 7)
 
+/** O mês em que a transação conta se o dono não escolher outro: o da fatura, no cartão, ou o do dia. */
+export const usualMonth = (transaction: Transaction) => transaction.closingMonth ?? dayMonth(transaction)
+
 /** O mês (AAAA-MM) em que a transação conta. A que não conta em nenhum fica no do dia dela. */
 export const monthOf = (transaction: Transaction) =>
-  (!transaction.excluded && transaction.referenceMonth) || dayMonth(transaction)
+  transaction.excluded ? dayMonth(transaction) : (transaction.referenceMonth ?? usualMonth(transaction))
 
 /** Conta num mês que não é o do dia dela? */
 export const isMoved = (transaction: Transaction) => monthOf(transaction) !== dayMonth(transaction)
@@ -54,11 +57,10 @@ export function setNote(transaction: Transaction | undefined, typed: string): Fa
   return [{ type: 'TransactionNoteSet', transactionId, accountId, note }]
 }
 
-/** Põe a transação nas contas de outro mês ou, com `null`, a devolve ao do dia dela. Vazio quando nada muda. */
-export function setReferenceMonth(transaction: Transaction | undefined, asked: string | null): Fact[] {
+/** Põe a transação nas contas de outro mês ou, com `null`, a devolve ao de sempre. Vazio quando nada muda. */
+export function setReferenceMonth(transaction: Transaction | undefined, month: string | null): Fact[] {
   if (!transaction) return []
   const { transactionId, accountId } = transaction
-  const month = asked === dayMonth(transaction) ? null : asked
   if ((transaction.referenceMonth ?? null) === month) return []
   return [{ type: 'ReferenceMonthSet', transactionId, accountId, month }]
 }

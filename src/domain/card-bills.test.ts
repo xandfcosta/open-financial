@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type BankBill, billMonthOn, cardBills, currentBillCents, expectedDays, setBillDays } from './card-bills.ts'
+import {
+  type BankBill,
+  billMonthOn,
+  cardBills,
+  currentBillCents,
+  expectedDays,
+  markClosingMonths,
+  setBillDays,
+} from './card-bills.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import { type Account, project, type Transaction } from './projection.ts'
 import { reconcile } from './reconcile.ts'
@@ -43,6 +51,35 @@ test('a compra até a véspera do fechamento entra na fatura que fecha, e a do p
   // Fecha e vence no mesmo mês.
   assert.equal(billMonthOn('2026-12-02', { closeDay: 3, dueDay: 10 }), '2026-12')
   assert.equal(billMonthOn('2026-12-03', { closeDay: 3, dueDay: 10 }), '2027-01')
+})
+
+test('a compra conta no mês em que a fatura dela fecha: até a véspera, no mesmo; depois, no seguinte', () => {
+  const months = (account: Account, ...transactions: Transaction[]) =>
+    markClosingMonths(transactions, [account]).map(({ closingMonth }) => closingMonth)
+  const days = { closeDay: 28, dueDay: 5 }
+  const own = { ...card, billDays: days }
+  const around = [buy('1', '2026-11-27', 1), buy('2', '2026-11-28', 1), buy('3', '2026-12-31', 1)]
+  assert.deepEqual(months(own, ...around), ['2026-11', '2026-12', '2027-01'])
+  // Fecha e vence no mesmo mês.
+  const sameMonth = { ...card, billDays: { closeDay: 3, dueDay: 10 } }
+  assert.deepEqual(months(sameMonth, buy('1', '2026-12-02', 1), buy('2', '2026-12-03', 1)), ['2026-12', '2027-01'])
+
+  // O fechamento mudou de dia, e o banco disse em que fatura a compra ficou e quando ela fechou.
+  const fromBank = {
+    ...own,
+    bills: [bill('2026-10', 1, { closeDay: '2026-10-01' }), bill('2026-12', 1, { closeDay: '2026-11-28' })],
+  }
+  const told = (billMonth: string) => buy('1', '2026-11-27', 1, { billMonth })
+  assert.deepEqual(months(fromBank, told('2026-10'), told('2026-12'), told('2027-01')), [
+    '2026-10',
+    '2026-11',
+    '2026-12',
+  ])
+
+  // Sem os dias não se sabe quando fecha. A criada à mão não está em fatura, e conta não tem uma.
+  assert.deepEqual(months(card, told('2027-01'), buy('2', '2026-11-28', 1)), [undefined, undefined])
+  assert.deepEqual(months(own, buy('1', '2026-11-28', 1, { manual: true })), [undefined])
+  assert.deepEqual(months({ ...own, kind: 'bank' }, buy('1', '2026-11-28', 1)), [undefined])
 })
 
 test('o dia que não existe no mês vira o último, também em ano bissexto', () => {

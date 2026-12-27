@@ -68,7 +68,6 @@ errada; não contorne a regra com `biome-ignore`.
 - O reconhecimento é calculado na leitura (`markOwnMovements`). A escolha do dono sempre vale mais.
 - Aplicação e resgate nunca saem sozinhos: quem diz o que são é o dono. Ele pode mandar nunca contar as de mesmo nome
   numa conta (`markIgnoredNames`), e o app só sugere ([0028](adr/0028-o-dono-manda-nunca-contar-as-de-mesmo-nome.md)).
-- A parcela conta no dia em que o banco a lança. Não recalcule o mês dela.
 - A lista esconde o que não conta no mês até o dono pedir (`showOutside`), e diz quantas escondeu. A fatura mostra tudo:
   o total dela é o do banco.
 
@@ -90,7 +89,8 @@ errada; não contorne a regra com `biome-ignore`.
 **Faturas** ([0019](adr/0019-a-fatura-e-a-do-banco-e-o-dia-e-so-previsao.md))
 - O mês da fatura é o do vencimento. O que o banco diz vale mais que a conta feita pelo dia.
 - Sem o banco, a compra do dia do fechamento entra na fatura seguinte.
-- A fatura não muda o mês em que a compra conta no orçamento.
+- A compra e a parcela contam no mês em que a fatura delas **fecha** (`markClosingMonths`), e não no do dia nem no do
+  vencimento ([0029](adr/0029-a-compra-do-cartao-conta-no-mes-em-que-a-fatura-fecha.md)). A escolha do dono vale mais.
 
 **Investimentos** ([0020](adr/0020-o-investimento-soma-ao-saldo-e-vem-numa-lista-so.md))
 - Somam ao patrimônio pelo valor líquido. "Livre hoje", em Contas, não os inclui.

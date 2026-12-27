@@ -16,8 +16,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   conta continua no histórico, fica fora das somas, e a lista a esconde até o dono pedir.
 - **Nunca contar** (`IgnoredNameSet`): a escolha do dono para todas as transações de mesmo nome numa conta, inclusive as
   próximas. O que ele escolhe numa transação vale mais.
-- **Mês de referência** (`referenceMonth`): o mês em que a transação conta, quando o dono escolhe outro que não o
-  do dia dela. O dia não muda.
+- **Mês de referência** (`referenceMonth`): o mês em que a transação conta, quando o dono escolhe outro que não o de
+  sempre: o do fechamento da fatura, no cartão, ou o do dia dela. O dia não muda.
 - **À mão** (`manual`): a transação que o dono criou, numa conta ou num cartão do banco.
 - **Repetida** (`twin`): uma à mão e uma do banco que parecem a mesma compra. **Juntar** deixa só a do banco.
 - **Movimento próprio** (`ownMovement`): dinheiro que só mudou de lugar, entre contas do dono ou no
@@ -37,6 +37,7 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   cheque especial. Muda de banco para banco, e o que não vem não aparece.
 - **Fatura** (`bill`): o que se paga de um cartão de uma vez. O mês dela é o do **vencimento**. É **aberta** a que
   ainda recebe compras, **próxima** a que vem depois e **fechada** a que o banco já somou.
+- **Mês do fechamento** (`closingMonth`): o mês em que a fatura de uma compra fecha, e em que a compra conta.
 - **Aplicação** (`investment`): um dinheiro investido, como o banco a informa. Vale o **líquido**, o que se receberia
   hoje. **Investimentos** são todas elas. O que a conta aplica sozinha é saldo da conta, e não uma aplicação.
 - **Recorrente** (`recurring`): um gasto que se repete todo mês. O app só **sugere**, pelo nome; quem

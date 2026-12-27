@@ -69,6 +69,26 @@ export function billMonthOf({ billMonth, day, manual }: Transaction, days: BillD
   return billMonth ?? (days && billMonthOn(day, days))
 }
 
+/**
+ * O mês em que fecha a fatura de cada compra do cartão, que é o mês em que ela conta. O que o banco diz da fatura vale
+ * mais que os dias. A compra sem fatura conhecida fica sem ele, e conta no mês do dia dela.
+ */
+export function markClosingMonths(transactions: Transaction[], accounts: Account[]): Transaction[] {
+  const cards = new Map(accounts.filter(({ kind }) => kind === 'credit').map((card) => [card.accountId, card]))
+  return transactions.map((transaction) => {
+    const card = cards.get(transaction.accountId)
+    const closingMonth = card && closingMonthOf(card, transaction)
+    return closingMonth ? { ...transaction, closingMonth } : transaction
+  })
+}
+function closingMonthOf(card: Account, transaction: Transaction) {
+  const days = billDaysOf(card)
+  const month = billMonthOf(transaction, days)
+  if (!month) return
+  const closeDay = card.bills?.find((bill) => bill.month === month)?.closeDay
+  return (closeDay ?? (days && expectedDays(month, days).closeDay))?.slice(0, 7)
+}
+
 const laterOf = (a: string, b: string) => (a > b ? a : b)
 
 /** A fatura que ainda recebe compras. */
