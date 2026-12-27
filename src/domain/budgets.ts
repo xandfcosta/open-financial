@@ -1,6 +1,7 @@
 import { shiftMonth } from './day.ts'
 import { monthOf } from './edits.ts'
 import type { Fact } from './events.ts'
+import { countedCents } from './month-count.ts'
 import type { Transaction } from './projection.ts'
 
 /** `share` é a fatia inicial, e `tags`, as tags iniciais que caem nele. Em `isSaving` o dinheiro é guardado, e não gasto. */
@@ -189,7 +190,8 @@ export function monthBudget(budgets: Budgets, transactions: Transaction[], month
   let income = 0
   let foreign = 0
   for (const transaction of counted) {
-    const { cents, currency } = transaction
+    const { currency } = transaction
+    const cents = countedCents(transaction)
     const budget = budgetOf(budgets, transaction)
     if (currency !== BUDGET_CURRENCY) foreign++
     else if (cents >= 0) income += cents

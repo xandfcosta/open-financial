@@ -40,7 +40,7 @@ function kindOf(budgets: Budgets, transaction: Transaction): Kind {
   return isSaved(budgets, transaction) ? 'saved' : 'spent'
 }
 
-/** O texto procura no nome da transação, no que veio do banco e no da tag. */
+/** O texto procura no nome da transação, no que veio do banco, na anotação e no nome da tag. */
 export function filterTransactions(
   transactions: Transaction[],
   { tags, budgets }: { tags: Tag[]; budgets: Budgets },
@@ -51,9 +51,12 @@ export function filterTransactions(
   const hasTag = (transaction: Transaction) =>
     tagId === NO_TAG ? needsTag(transaction) : !tagId || transaction.tagId === tagId
   const hasText = (transaction: Transaction) =>
-    [transaction.name ?? '', transaction.description, tagNames.get(transaction.tagId ?? '') ?? ''].some((name) =>
-      comparable(name).includes(wanted),
-    )
+    [
+      transaction.name ?? '',
+      transaction.description,
+      transaction.note ?? '',
+      tagNames.get(transaction.tagId ?? '') ?? '',
+    ].some((name) => comparable(name).includes(wanted))
   // Só o que sai e conta no mês usa um orçamento: assim o total é o mesmo da tela de Orçamento.
   const hasBudget = (transaction: Transaction) =>
     !budgetId || (transaction.cents < 0 && !transaction.excluded && budgetOf(budgets, transaction)?.id === budgetId)

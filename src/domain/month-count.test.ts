@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { NO_BUDGETS } from './budgets.ts'
+import { monthBudget, NO_BUDGETS } from './budgets.ts'
+import { setNote } from './edits.ts'
 import { parseEventFile, writeEventFile } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
-import { monthTotals, needsTag, setMonthCount } from './month-count.ts'
+import { countedCents, monthTotals, needsTag, setCountedAmount, setMonthCount } from './month-count.ts'
 import { project, type Transaction } from './projection.ts'
 import { allTags } from './tags.ts'
 import { filterTransactions, NO_FILTER, NO_TAG } from './transaction-filter.ts'
@@ -48,6 +49,56 @@ test('a escolha e a cor da tag vão e voltam no arquivo do Drive', () => {
   const file = { device: 'phone', span: { after: 0, through: 2 }, events }
   const { name, content } = writeEventFile(file)
   assert.deepEqual(parseEventFile(name, content), file)
+})
+
+const partial = (cents: number | null): Fact => ({
+  type: 'CountedAmountSet',
+  transactionId: 't1',
+  accountId: 'a1',
+  cents,
+})
+test('o dono escolhe quanto da transação conta, com o sinal dela', () => {
+  assert.deepEqual(setCountedAmount(purchase(), 400), [partial(-400)])
+  assert.deepEqual(setCountedAmount(purchase({ cents: 1000 }), 400), [partial(400)])
+  assert.deepEqual(setCountedAmount(purchase({ partialCents: -400 }), 400), [])
+  assert.deepEqual(setCountedAmount(purchase({ partialCents: -400 }), null), [partial(null)])
+  assert.deepEqual(setCountedAmount(purchase({ partialCents: -400 }), 1000), [partial(null)])
+  for (const wrong of [0, -5, 1001, 1.5, Number.NaN]) assert.deepEqual(setCountedAmount(purchase(), wrong), [])
+  assert.deepEqual(setCountedAmount(undefined, 1), [])
+})
+
+test('só a parte escolhida entra nas somas, e o valor do banco não muda', () => {
+  const transactions = [purchase({ partialCents: -400 }), purchase({ cents: 5000, partialCents: 2000 })]
+  assert.deepEqual(monthTotals(transactions), [{ currency: 'BRL', in: 2000, out: 400 }])
+  const { income, spent, left } = monthBudget(NO_BUDGETS, transactions, '2026-12')
+  assert.deepEqual({ income, spent, left }, { income: 2000, spent: 400, left: 1600 })
+})
+
+test('a parte escolhida sobrevive ao banco, menos se não couber no valor novo', () => {
+  const after = (cents: number) =>
+    project(inOrder([imported, partial(-400), { ...imported, cents }])).transactions.get('t1') ?? purchase()
+  assert.equal(countedCents(after(-900)), -400)
+  assert.equal(countedCents(after(-300)), -300)
+  assert.equal(countedCents(after(900)), 900)
+})
+
+test('a descrição do dono é guardada sem espaços sobrando, e em branco se apaga', () => {
+  const noted = (note: string | null): Fact => ({
+    type: 'TransactionNoteSet',
+    transactionId: 't1',
+    accountId: 'a1',
+    note,
+  })
+  assert.deepEqual(setNote(purchase(), ' Metade em dinheiro '), [noted('Metade em dinheiro')])
+  assert.deepEqual(setNote(purchase({ note: 'a' }), 'a'), [])
+  assert.deepEqual(setNote(purchase({ note: 'a' }), ' '), [noted(null)])
+  assert.deepEqual(setNote(purchase(), ''), [])
+  const found = filterTransactions(
+    [purchase({ note: 'Metade em dinheiro' })],
+    { tags: [], budgets: NO_BUDGETS },
+    { ...NO_FILTER, text: 'dinheiro' },
+  )
+  assert.equal(found.length, 1)
 })
 
 test('as somas do mês ficam em centavos, por moeda, sem o que não conta', () => {

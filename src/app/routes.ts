@@ -17,7 +17,7 @@ import {
 import { billDaysOf, billMonthOf, cardBills, setBillDays } from '../domain/card-bills.ts'
 import { nameAccount, nameBank, withChosenNames } from '../domain/chosen-names.ts'
 import { dayOf, isDay, isMonth } from '../domain/day.ts'
-import { isMoved, listedIn, renameTransaction, setReferenceMonth, transactionsIn } from '../domain/edits.ts'
+import { isMoved, listedIn, renameTransaction, setNote, setReferenceMonth, transactionsIn } from '../domain/edits.ts'
 import type { Fact } from '../domain/events.ts'
 import {
   filterInvestments,
@@ -28,7 +28,7 @@ import {
 } from '../domain/investment-filter.ts'
 import { groupInvestments, INVESTMENT_KINDS } from '../domain/investments.ts'
 import { deleteManual, keepBoth, mergeManual, saveManual } from '../domain/manual.ts'
-import { needsTag, setMonthCount } from '../domain/month-count.ts'
+import { needsTag, setCountedAmount, setMonthCount } from '../domain/month-count.ts'
 import { latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
 import type { Account, Transaction } from '../domain/projection.ts'
@@ -591,6 +591,15 @@ export function createApp(deps: Deps) {
     return changeTransaction(c, fields, ({ transaction }) =>
       renameTransaction(transaction, fields.transactionName ?? ''),
     )
+  })
+  app.post('/transactions/details', async (c) => {
+    const fields = await readFields(c)
+    const { amount, note = '' } = fields
+    return changeTransaction(c, fields, ({ transaction }) => [
+      // A que está fora do mês não mostra o campo, e a escolha dela continua como estava.
+      ...(amount === undefined ? [] : setCountedAmount(transaction, amount.trim() ? hundredths(amount) : null)),
+      ...setNote(transaction, note),
+    ])
   })
   app.post('/transactions/reference-month', async (c) => {
     const fields = await readFields(c)

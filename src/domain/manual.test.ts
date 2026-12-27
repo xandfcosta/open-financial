@@ -108,13 +108,16 @@ test('juntar deixa só a do banco, com a tag, o nome e o mês do dono', () => {
   const chosen: Fact[] = [
     { type: 'TagSet', transactionId: 'm1', accountId: 'a1', tagId: 'food' },
     { type: 'ReferenceMonthSet', transactionId: 'm1', accountId: 'a1', month: '2027-01' },
+    { type: 'CountedAmountSet', transactionId: 'm1', accountId: 'a1', cents: -500 },
+    { type: 'TransactionNoteSet', transactionId: 'm1', accountId: 'a1', note: 'Dividida' },
   ]
   const before = [recorded(), ...chosen, imported()]
   const transactions = after(before)
   const facts = mergeManual(transactions.get('m1'), transactions.get('t1'))
   const joined = after([...before, ...facts])
   assert.equal(get(joined, 'm1').removed, true)
-  const { tagId, name, referenceMonth, description, removed } = get(joined, 't1')
+  const { tagId, name, referenceMonth, description, removed, partialCents, note } = get(joined, 't1')
+  assert.deepEqual([partialCents, note], [-500, 'Dividida'])
   assert.deepEqual(
     { tagId, name, referenceMonth, description, removed },
     { tagId: 'food', name: 'Feira', referenceMonth: '2027-01', description: 'PG *FEIRA', removed: false },

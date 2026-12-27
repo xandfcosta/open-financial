@@ -12,6 +12,8 @@ const OWNER_TYPES = [
   'CardBillDaysSet',
   'RecurrenceSet',
   'TransactionRenamed',
+  'CountedAmountSet',
+  'TransactionNoteSet',
   'ReferenceMonthSet',
   'ManualTransactionRecorded',
   'ManualTransactionDeleted',

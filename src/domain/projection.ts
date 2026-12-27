@@ -25,6 +25,10 @@ export type Transaction = TransactionDetails & {
   billMonth?: string
   /** O que o dono deu. O do banco continua em `description`. */
   name?: string
+  /** O que o dono anotou sobre ela. */
+  note?: string
+  /** Quanto dela conta no mês, se não for o valor todo. Leia por `countedCents`. */
+  partialCents?: number
   /** O mês em que conta, se não for o do dia. Leia por `monthOf`. */
   referenceMonth?: string
   tagId?: string
@@ -83,6 +87,8 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
   if (fact.type === 'TransactionRemoved' && current) return { ...current, removed: true }
   if (fact.type === 'TransactionBillRecorded' && current) return { ...current, billMonth: fact.month }
   if (fact.type === 'TransactionRenamed' && current) return { ...current, name: fact.name ?? undefined }
+  if (fact.type === 'CountedAmountSet' && current) return { ...current, partialCents: fact.cents ?? undefined }
+  if (fact.type === 'TransactionNoteSet' && current) return { ...current, note: fact.note ?? undefined }
   if (fact.type === 'ReferenceMonthSet' && current) return { ...current, referenceMonth: fact.month ?? undefined }
   if (fact.type === 'MonthCountSet' && current) return { ...current, excluded: !fact.counts }
   if (fact.type === 'TransactionBudgetSet' && current) return { ...current, budgetId: fact.budgetId ?? undefined }

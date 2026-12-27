@@ -2,6 +2,7 @@ import type { Fact } from './events.ts'
 import type { Transaction } from './projection.ts'
 
 export const TRANSACTION_NAME_LIMIT = 80
+export const NOTE_LIMIT = 300
 
 /** O nome que o dono deu ou, sem ele, o que veio do banco. */
 export const nameOf = ({ name, description }: Transaction) => name ?? description
@@ -42,6 +43,15 @@ export function renameTransaction(transaction: Transaction | undefined, typed: s
   const name = clean && clean !== description ? clean : null
   if ((transaction.name ?? null) === name) return []
   return [{ type: 'TransactionRenamed', transactionId, accountId, name }]
+}
+
+/** Vazio quando nada muda. Em branco, apaga a anotação. */
+export function setNote(transaction: Transaction | undefined, typed: string): Fact[] {
+  if (!transaction) return []
+  const { transactionId, accountId } = transaction
+  const note = typed.trim().slice(0, NOTE_LIMIT) || null
+  if ((transaction.note ?? null) === note) return []
+  return [{ type: 'TransactionNoteSet', transactionId, accountId, note }]
 }
 
 /** Põe a transação nas contas de outro mês ou, com `null`, a devolve ao do dia dela. Vazio quando nada muda. */

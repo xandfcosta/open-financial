@@ -76,6 +76,8 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
       if (change.type === 'MonthCountSet') return change.counts ? 'Conta no mês' : 'Não conta no mês'
       if (change.type === 'TransactionBudgetSet')
         return 'Orçamento: ' + (budgetWith(change.budgetId ?? undefined)?.name ?? 'o da tag')
+      if (change.type === 'CountedAmountSet') return change.cents === null ? 'Conta inteira' : 'Conta só uma parte'
+      if (change.type === 'TransactionNoteSet') return change.note === null ? 'Sem descrição' : 'Descrição'
       if (change.type === 'TransactionRenamed') return change.name === null ? 'Nome do banco' : 'Nome novo'
       if (change.type === 'ReferenceMonthSet')
         return change.month === null ? 'Conta no mês do dia' : 'Conta em ' + monthLabel(change.month).toLowerCase()

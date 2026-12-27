@@ -99,6 +99,16 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
     budgetId: (value) => value === null || isText(value),
   },
   MonthCountSet: { transactionId: isText, accountId: isText, counts: (value) => typeof value === 'boolean' },
+  CountedAmountSet: {
+    transactionId: isText,
+    accountId: isText,
+    cents: (value) => value === null || isCents(value),
+  },
+  TransactionNoteSet: {
+    transactionId: isText,
+    accountId: isText,
+    note: (value) => value === null || isText(value),
+  },
   TransactionRenamed: {
     transactionId: isText,
     accountId: isText,

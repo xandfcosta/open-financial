@@ -1019,6 +1019,43 @@ try {
     await openSheet('Internet')
     await rename('Internet de casa')
   })
+  await check('o dono diz quanto da transação conta no mês e anota por quê', async () => {
+    const month = daysAgo(1).slice(0, 7)
+    const spent = async () => {
+      await page.goto(BASE + '/transactions?month=' + month + '&q=farmacia')
+      return page.innerText('#list-summary')
+    }
+    const save = async (amount, note) => {
+      await openSheet('Farmácia Central')
+      await page.fill('#details-choice [name=amount]', amount)
+      await page.fill('#details-choice [name=note]', note)
+      await page.click('#details-choice button')
+    }
+    expect((await spent()).includes('48,00'), 'não partiu do valor todo')
+    await openSheet('Farmácia Central')
+    expect(await page.isDisabled('#details-choice button'), 'deixaria guardar sem mudança')
+    await page.fill('#details-choice [name=amount]', '48.01')
+    expect(await page.isDisabled('#details-choice button'), 'deixaria contar mais do que o valor')
+    await closeSheet()
+    await save('20.5', 'Recebi o resto em <b>dinheiro</b>')
+    const row = page.locator('.transaction', { has: page.locator('.bank-amount') })
+    await visible('.bank-amount', '48,00')
+    expect((await row.innerText()).includes('20,50'), 'a lista não mostrou o valor que conta')
+    if (screenshots) await page.locator('#details-choice').scrollIntoViewIfNeeded()
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'details.png') })
+    await closeSheet()
+    expect((await spent()).includes('20,50'), 'a soma não usou só a parte')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'counted-part.png') })
+    await sync()
+    await page.goto(BASE + '/transactions?month=' + month + '&q=dinheiro')
+    await openSheet('Farmácia Central')
+    expect((await page.inputValue('#details-choice [name=note]')).includes('<b>'), 'perdeu a descrição')
+    await closeSheet()
+    await save('', '')
+    await page.locator('.bank-amount').waitFor({ state: 'detached' })
+    await closeSheet()
+    expect((await spent()).includes('48,00'), 'em branco não voltou ao valor todo')
+  })
   const checkingName = bank.accounts.find(({ id }) => id === 'checking').name
   /** Preenche a ficha de criar ou de corrigir, guarda e espera ela se fechar. */
   const saveManual = async ({ flow, account, tag, ...texts }) => {

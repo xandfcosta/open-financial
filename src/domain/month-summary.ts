@@ -2,6 +2,7 @@ import { BUDGET_CURRENCY, type Budgets, isSaved, monthBudget } from './budgets.t
 import { shiftMonth } from './day.ts'
 import { monthOf } from './edits.ts'
 import type { Investment } from './investments.ts'
+import { countedCents } from './month-count.ts'
 import type { Account, Transaction } from './projection.ts'
 
 /** O que conta como gasto no mês, em real. O que se guarda fica fora, como em `monthBudget`. */
@@ -17,7 +18,7 @@ function spentBy<Key>(budgets: Budgets, transactions: Transaction[], keyOf: (tra
   for (const transaction of transactions) {
     if (!isSpent(budgets, transaction)) continue
     const key = keyOf(transaction)
-    spent.set(key, (spent.get(key) ?? 0) - transaction.cents)
+    spent.set(key, (spent.get(key) ?? 0) - countedCents(transaction))
   }
   return spent
 }

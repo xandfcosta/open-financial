@@ -66,6 +66,10 @@ export type Fact =
   | { type: 'TransactionRenamed'; transactionId: string; accountId: string; name: string | null }
   /** O mês (AAAA-MM) em que ela conta. Nulo volta ao do dia dela, que não muda. */
   | { type: 'ReferenceMonthSet'; transactionId: string; accountId: string; month: string | null }
+  /** Quanto dela conta no mês, com o sinal dela. Nulo volta a contar inteira. O valor do banco não muda. */
+  | { type: 'CountedAmountSet'; transactionId: string; accountId: string; cents: number | null }
+  /** O que o dono anotou sobre ela. Nulo apaga a anotação. */
+  | { type: 'TransactionNoteSet'; transactionId: string; accountId: string; note: string | null }
   /** `counts` falso deixa a transação fora das contas do mês. Ela continua no histórico. */
   | { type: 'MonthCountSet'; transactionId: string; accountId: string; counts: boolean }
 

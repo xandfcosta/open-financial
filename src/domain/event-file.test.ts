@@ -94,6 +94,13 @@ test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
     CardBillDaysSet: { type: 'CardBillDaysSet', accountId: 'a1', closeDay: 31, dueDay: 7 },
     TransactionImported: { type: 'TransactionImported', ...transaction, description: 'Pão "doce"', pending: false },
     TransactionRemoved: { type: 'TransactionRemoved', transactionId: 'a1:t1', accountId: 'a1' },
+    CountedAmountSet: { type: 'CountedAmountSet', transactionId: 'a1:t1', accountId: 'a1', cents: -121904 },
+    TransactionNoteSet: {
+      type: 'TransactionNoteSet',
+      transactionId: 'a1:t1',
+      accountId: 'a1',
+      note: 'Metade em dinheiro',
+    },
     TransactionRenamed: { type: 'TransactionRenamed', transactionId: 'a1:t1', accountId: 'a1', name: 'Presente' },
     ReferenceMonthSet: { type: 'ReferenceMonthSet', transactionId: 'a1:t1', accountId: 'a1', month: '2027-01' },
     ManualTransactionRecorded: {
