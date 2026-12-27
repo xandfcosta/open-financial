@@ -2,6 +2,7 @@ import { html } from 'hono/html'
 import { BUDGET_CURRENCY, BUDGETS, type Budgets, budgetWith, isSaved } from '../../domain/budgets.ts'
 import type { CardBill } from '../../domain/card-bills.ts'
 import { daysIn, shiftMonth } from '../../domain/day.ts'
+import type { IgnoreSuggestion } from '../../domain/ignored-names.ts'
 import { monthTotals, needsTag } from '../../domain/month-count.ts'
 import type { Transaction } from '../../domain/projection.ts'
 import {
@@ -16,6 +17,7 @@ import {
 } from '../../domain/transaction-filter.ts'
 import { dayLabel, money, monthLabel } from '../format.ts'
 import { billState, billsAddress } from './bills.ts'
+import { commandInput, NEW_COMMAND } from './command.ts'
 import { addressWith, column, filterChips, filterForm, labeled, option, select, sortableColumn } from './filters.ts'
 import { lineIcon } from './icons.ts'
 import { mainClass } from './layout.ts'
@@ -31,7 +33,12 @@ export type TransactionsView = {
   order: Order
 }
 /** `transactions` são todas as do mês ou da fatura, ainda sem filtro. */
-export type TransactionsData = TransactionListData & TransactionsView & { today: string }
+export type TransactionsData = TransactionListData &
+  TransactionsView & {
+    today: string
+    /** De todos os meses: é uma pergunta por conta, e ela some depois de respondida. */
+    suggestions: IgnoreSuggestion[]
+  }
 
 const KIND_LABELS: Record<Kind, string> = {
   income: 'Entrou',
@@ -49,7 +56,7 @@ const ORDER_LABELS: Record<Order, string> = {
 const amountField = (cents: number | undefined) => (cents === undefined ? '' : String(cents / 100))
 
 function address({ month, bill, filter, order }: TransactionsView) {
-  const { text, accountId, tagId, budgetId, kind, day, min, max } = filter
+  const { text, accountId, tagId, budgetId, kind, day, min, max, showOutside } = filter
   const fields = {
     month: bill ? '' : month,
     bill: bill?.month ?? '',
@@ -61,6 +68,7 @@ function address({ month, bill, filter, order }: TransactionsView) {
     day,
     min: amountField(min),
     max: amountField(max),
+    outside: showOutside && !bill ? 'show' : '',
     order: order === 'newest' ? '' : order,
   }
   return addressWith('/transactions', fields)
@@ -74,8 +82,12 @@ const neighbor = ({ month, bill, filter, order }: TransactionsView, delta: numbe
     order,
   })
 
+/** A caixa desmarcada não vai no formulário. Quem leva a escolha é o campo escondido, ligado só sem ela. */
+const hideOutsideField = (showOutside: boolean) =>
+  html`<label class="col-span-2 flex min-h-11 cursor-pointer items-center gap-3"><input type="hidden" name="outside" value="show" ${showOutside ? '' : 'disabled'}><input type="checkbox" id="hide-outside" class="size-5 shrink-0 accent-ink" ${showOutside ? '' : 'checked'} data-on:input="el.previousElementSibling.disabled = el.checked">Esconder as que não contam no mês</label>`
+
 function filters({ month, bill, filter, order, accounts, tags }: TransactionsData) {
-  const { text, accountId, tagId, budgetId, kind, day, min, max } = filter
+  const { text, accountId, tagId, budgetId, kind, day, min, max, showOutside } = filter
   const amount = (name: string, label: string, cents: number | undefined) =>
     labeled(
       label,
@@ -96,13 +108,14 @@ ${select('kind', 'Tipo', html`${option('', 'Todos', kind)}${Object.entries(KIND_
 ${amount('min', 'Valor de', min)}
 ${amount('max', 'Valor até', max)}
 ${labeled('Dia', html`<input type="date" name="day" value="${day}" ${bill ? '' : html`min="${month}-01" max="${month}-${daysIn(month)}"`} class="field">`)}
-${select('order', 'Ordem', html`${Object.entries(ORDER_LABELS).map(([value, label]) => option(value === 'newest' ? '' : value, label, order === 'newest' ? '' : order))}`)}`,
+${select('order', 'Ordem', html`${Object.entries(ORDER_LABELS).map(([value, label]) => option(value === 'newest' ? '' : value, label, order === 'newest' ? '' : order))}`)}
+${bill ? '' : hideOutsideField(showOutside)}`,
   })
 }
 
 function chips(data: TransactionsData) {
   const { bill, filter, accounts, tags } = data
-  const { text, accountId, tagId, budgetId, kind, day, min, max } = filter
+  const { text, accountId, tagId, budgetId, kind, day, min, max, showOutside } = filter
   const reais = (cents: number) => money(cents, BUDGET_CURRENCY)
   const tagName = tagId === NO_TAG ? 'Sem tag' : (tags.find((tag) => tag.tagId === tagId)?.name ?? 'Outra tag')
   const labels: Record<keyof TransactionFilter, string> = {
@@ -116,6 +129,7 @@ function chips(data: TransactionsData) {
     day: day && dayLabel(day),
     min: min === undefined ? '' : `A partir de ${reais(min)}`,
     max: max === undefined ? '' : `Até ${reais(max)}`,
+    showOutside: showOutside && !bill ? 'Com as que não contam' : '',
   }
   return filterChips(
     (Object.keys(labels) as (keyof TransactionFilter)[]).map((key) => ({
@@ -174,6 +188,18 @@ function repeated(transactions: Transaction[]) {
 <button type="button" class="button-quiet shrink-0" value="${first.transactionId}" data-on:click="@get('/transactions/sheet?id=' + encodeURIComponent(el.value))">Conferir</button></section>`
 }
 
+/** Pergunta uma vez por conta se o que o banco aplica e resgata sozinho conta no mês. */
+function automatic({ suggestions, accounts }: TransactionsData) {
+  return suggestions.map(({ accountId, descriptions, count }) => {
+    const name = accounts.find((account) => account.accountId === accountId)?.name ?? 'Esta conta'
+    const what = count === 1 ? '1 transação parece' : `${count} transações parecem`
+    return html`<form class="automatic panel mt-4 py-3" data-on:submit="${NEW_COMMAND}; @post('/transactions/ignore-suggestion', {contentType: 'form'})">${commandInput}<input type="hidden" name="accountId" value="${accountId}">
+<p><strong class="font-semibold">O banco aplica sozinho o dinheiro parado?</strong> ${what} aplicação ou resgate automático em ${name}. Contar esse vaivém aumenta o que entrou e o que saiu.</p>
+<ul class="mt-1 text-sm text-muted">${descriptions.map((description) => html`<li class="break-words">${description}</li>`)}</ul>
+<div class="mt-3 flex flex-wrap gap-2"><button class="button" name="ignored" value="1">Nunca contar</button><button class="button-quiet" name="ignored" value="">Continuar contando</button></div></form>`
+  })
+}
+
 function summary(transactions: Transaction[], budgets: Budgets) {
   const savings = monthTotals(transactions.filter((transaction) => isSaved(budgets, transaction)))
   const savedIn = (currency: string) => savings.find((total) => total.currency === currency)?.out ?? 0
@@ -205,6 +231,15 @@ ${arrow(-1, bill ? 'Fatura anterior' : 'Mês anterior', 'm14 6-6 6 6 6')}
 ${arrow(1, bill ? 'Próxima fatura' : 'Próximo mês', 'm10 6 6 6-6 6')}</div>${about ?? ''}`
 }
 
+/** Quantas a lista esconde por não contarem no mês, com o caminho para vê-las. */
+function hidden(data: TransactionsData, shown: number) {
+  const filter = { ...data.filter, showOutside: true }
+  const count = filterTransactions(data.transactions, data, filter).length - shown
+  if (!count) return ''
+  const text = count === 1 ? '1 que não conta está escondida' : `${count} que não contam estão escondidas`
+  return html`<p id="hidden-transactions" class="mt-3 px-4 text-sm text-muted">${text}. <a class="link" href="${address({ ...data, filter })}">Mostrar</a></p>`
+}
+
 /** O que muda com os filtros. */
 export function transactionResults(data: TransactionsData) {
   const { month, bill, filter, order, transactions, budgets } = data
@@ -217,8 +252,9 @@ export function transactionResults(data: TransactionsData) {
   return html`<div id="transaction-results">
 ${chips(data)}
 ${period(data)}
-${bill ? '' : html`${repeated(transactions)}${untagged(month, transactions)}`}
-${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10 text-center text-muted">${transactions.length ? 'Nenhuma transação com esses filtros.' : nothing}</p>`}</div>`
+${bill ? '' : html`${automatic(data)}${repeated(transactions)}${untagged(month, transactions)}`}
+${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10 text-center text-muted">${transactions.length ? 'Nenhuma transação com esses filtros.' : nothing}</p>`}
+${hidden(data, found.length)}</div>`
 }
 
 const newTransactionButton = html`<button type="button" id="new-transaction" class="button" data-on:click="@get('/transactions/new')">Nova transação</button>`

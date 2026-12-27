@@ -2,7 +2,7 @@ import { type Budgets, isSaved } from './budgets.ts'
 import { daysIn, shiftMonth } from './day.ts'
 import type { Fact } from './events.ts'
 import type { Transaction } from './projection.ts'
-import { comparable } from './text.ts'
+import { nameKey } from './text.ts'
 
 /** O que o dono disse de cada nome: verdadeiro é recorrente, falso não é, e ausente deixa o app sugerir. */
 export type RecurringChoices = Record<string, boolean>
@@ -26,11 +26,6 @@ const MIN_DAYS_APART = 24
 const MAX_DAYS_APART = 38
 const CHARGES_NEEDED = 3
 
-/** Sem os números: muitos bancos põem no nome a data ou um código, que mudam a cada mês. */
-function nameKey(description: string) {
-  const name = comparable(description)
-  return name.replace(/[^\p{L}]+/gu, ' ').trim() || name
-}
 const groupKey = ({ description, currency }: Transaction) => currency + ' ' + nameKey(description)
 
 export function applyToRecurring(current: RecurringChoices, fact: Fact): RecurringChoices {

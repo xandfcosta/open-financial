@@ -2,6 +2,7 @@ import { html } from 'hono/html'
 import { BUDGETS, type Budgets, budgetOf, isSaved } from '../../domain/budgets.ts'
 import { shiftMonth } from '../../domain/day.ts'
 import { NOTE_LIMIT, nameOf, TRANSACTION_NAME_LIMIT } from '../../domain/edits.ts'
+import { isIgnoredName } from '../../domain/ignored-names.ts'
 import { countedCents } from '../../domain/month-count.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import { canRecur } from '../../domain/recurring.ts'
@@ -59,6 +60,12 @@ const countForm = ({ transactionId, excluded }: Transaction) =>
 <input type="hidden" name="transactionId" value="${transactionId}">
 <label class="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" name="excluded" value="1" class="size-5 accent-ink" ${excluded ? 'checked' : ''}>Não contar no mês</label></form>`
 
+/** `similar` é quantas da conta têm o nome desta, com ela. */
+const ignoredNameForm = ({ transactionId }: Transaction, isIgnored: boolean, similar: number) =>
+  html`<form id="ignored-name" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/ignored-name', {contentType: 'form'})">${commandInput}
+<input type="hidden" name="transactionId" value="${transactionId}">
+<label class="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" name="ignored" value="1" class="size-5 shrink-0 accent-ink" ${isIgnored ? 'checked' : ''}><span>Nunca contar as parecidas<span class="block text-sm text-muted">${similar === 1 ? 'Esta' : `As ${similar}`} e as próximas com este nome, nesta conta. O que você escolher em uma só vale mais.</span></span></label></form>`
+
 const recurringForm = ({ transactionId }: Transaction, isRecurring: boolean) =>
   html`<form id="recurring-choice" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/recurring', {contentType: 'form'})">${commandInput}
 <input type="hidden" name="transactionId" value="${transactionId}">
@@ -114,6 +121,7 @@ export function transactionSheet({
   tags,
   budgets,
   isRecurring,
+  similar,
   isOpening,
   triage,
 }: {
@@ -122,17 +130,20 @@ export function transactionSheet({
   tags: Tag[]
   budgets: Budgets
   isRecurring: boolean
+  /** Quantas da conta têm o nome desta, com ela. */
+  similar: number
   isOpening: boolean
   triage?: Triage
 }) {
   const { transactionId, description, cents, day, excluded, name, manual } = transaction
   const accountWith = (id: string | undefined) => accounts.find(({ accountId }) => accountId === id)
+  const account = accountWith(transaction.accountId)
   const { text, look } = transactionAmount(transaction, isSaved(budgets, transaction))
   return sheet({
     key: transactionId,
     title: nameOf(transaction),
     isOpening,
-    content: html`<p class="text-muted"><strong class="font-semibold tabular-nums ${look}">${text}</strong>, ${accountOrigin(accountWith(transaction.accountId))}, ${dayLabel(day)}${manual ? ', criada por você' : ''}</p>
+    content: html`<p class="text-muted"><strong class="font-semibold tabular-nums ${look}">${text}</strong>, ${accountOrigin(account)}, ${dayLabel(day)}${manual ? ', criada por você' : ''}</p>
 ${name ? html`<p id="bank-description" class="text-sm break-words text-muted">No banco: ${description}</p>` : ''}
 ${triage ? '' : html`${twinPanel(transaction)}${manual ? manualForm({ transaction, accounts }) : nameForm(transaction)}`}
 ${movementReason(transaction, accountWith(transaction.ownMovement?.other?.accountId))}
@@ -141,6 +152,6 @@ ${excluded || triage || cents >= 0 ? '' : budgetForm(transaction, budgets)}
 ${excluded || triage ? '' : monthForm(transaction)}
 ${triage ? '' : detailsForm(transaction)}
 ${!triage && canRecur(budgets, transaction) ? recurringForm(transaction, isRecurring) : ''}
-${triage ? triageBar(triage, transactionId) : html`${countForm(transaction)}${manual ? deleteForm(transaction) : ''}`}`,
+${triage ? triageBar(triage, transactionId) : html`${countForm(transaction)}${manual ? deleteForm(transaction) : ignoredNameForm(transaction, isIgnoredName(account, transaction), similar)}`}`,
   })
 }

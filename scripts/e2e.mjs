@@ -671,7 +671,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 })
   })
   await check('"Não contar no mês" recua a transação, sai das somas e pode ser desfeito', async () => {
-    await page.goto(BASE + '/transactions')
+    await page.goto(BASE + '/transactions?outside=show')
     const before = await page.textContent('#list-summary')
     const toggle = async (isExcluded) => {
       await openSheet('Supermercado')
@@ -689,6 +689,47 @@ try {
     await toggle(false)
     await page.waitForFunction((text) => document.querySelector('#list-summary').textContent === text, before)
     expect((await shownTag('Supermercado')) === 'Alimentação', 'perdeu a tag')
+  })
+  await check('a lista esconde as que não contam, e o dono escolhe vê-las', async () => {
+    const market = page.locator('.transaction', { hasText: 'Supermercado' })
+    await page.goto(BASE + '/transactions')
+    const before = await page.innerText('#list-summary')
+    expect(!(await page.locator('#hidden-transactions').count()), 'já havia escondidas')
+    await openSheet('Supermercado')
+    await page.locator('#month-count input[type=checkbox]').setChecked(true)
+    await market.waitFor({ state: 'detached' })
+    await visible('#sheet-title', 'Supermercado')
+    await closeSheet()
+    await visible('#hidden-transactions', '1 que não conta está escondida')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'hidden.png'), fullPage: true })
+
+    await openFilters()
+    expect(await page.isChecked('#hide-outside'), 'a opção não veio marcada')
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'hide-outside.png') })
+    await page.uncheck('#hide-outside')
+    await closeFilters()
+    await market.waitFor()
+    await visible('#active-filters', 'Com as que não contam')
+    await page.reload()
+    await market.waitFor()
+    await openFilters()
+    expect(!(await page.isChecked('#hide-outside')), 'a escolha se perdeu ao recarregar')
+    await page.check('#hide-outside')
+    await closeFilters()
+    await market.waitFor({ state: 'detached' })
+    expect(!new URL(page.url()).search.includes('outside'), page.url())
+
+    // Pedir as de fora mostra essas, mesmo com a opção marcada.
+    await page.goto(BASE + '/transactions?kind=outside')
+    await market.waitFor()
+    await page.goto(BASE + '/transactions?q=supermercado')
+    await page.click('#hidden-transactions a')
+    await openSheet('Supermercado')
+    await page.locator('#month-count input[type=checkbox]').setChecked(false)
+    await page.locator('.transaction.excluded').waitFor({ state: 'detached' })
+    await page.goto(BASE + '/transactions')
+    expect((await page.innerText('#list-summary')) === before, 'não voltou ao que era')
   })
   await check('"Dar tags" passa pelas que estão sem tag, pula e fecha no fim', async () => {
     await page.goto(BASE + '/transactions')
@@ -858,7 +899,7 @@ try {
     )
     await sync()
     expect((await budgetText()) === before, 'a fatura mudou as somas do mês')
-    await page.goto(BASE + '/transactions')
+    await page.goto(BASE + '/transactions?outside=show')
     for (const name of ['Débito programado', 'Crédito recebido'])
       await rowOf(name).locator('.own-movement', { hasText: 'Pagamento de fatura' }).waitFor()
     await openSheet('Débito programado')
@@ -869,7 +910,7 @@ try {
     await page.locator('.own-movement').first().waitFor({ state: 'detached' })
     await closeSheet()
     expect((await budgetText()) !== before, 'as duas pontas deveriam contar')
-    await page.goto(BASE + '/transactions')
+    await page.goto(BASE + '/transactions?outside=show')
     await openSheet('Débito programado')
     await page.locator('#month-count input[type=checkbox]').setChecked(true)
     await visible('.own-movement', 'Pagamento de fatura')
@@ -1033,7 +1074,7 @@ try {
     await page.goto(BASE + '/?month=' + itsMonth)
     const before = await total()
 
-    await page.goto(BASE + '/transactions?month=' + itsMonth)
+    await page.goto(BASE + '/transactions?outside=show&month=' + itsMonth)
     await openSheet('Farmácia Central')
     if (screenshots) await page.waitForTimeout(300)
     if (screenshots) await page.screenshot({ path: join(screenshots, 'edit.png') })
@@ -1060,12 +1101,12 @@ try {
     await page.goto(BASE + '/transactions?month=' + nextOf(itsMonth))
     await visible('.transaction', 'Remédio da Ana')
     expect(!(await rowOf('Remédio da Ana').locator('.moved').count()), 'não contou no mês escolhido')
-    await page.goto(BASE + '/transactions?q=central&month=' + itsMonth)
+    await page.goto(BASE + '/transactions?outside=show&q=central&month=' + itsMonth)
     await visible('.transaction', 'Remédio da Ana')
 
     bank.transactions.find((t) => t.id === 'c2').description = 'Farmácia Central'
     await sync()
-    await page.goto(BASE + '/transactions?month=' + itsMonth)
+    await page.goto(BASE + '/transactions?outside=show&month=' + itsMonth)
     await openSheet('Remédio da Ana')
     await page.selectOption('#reference-month select', '')
     await page.locator('.moved').waitFor({ state: 'detached' })
@@ -1581,6 +1622,77 @@ try {
     await expectNames(checkingName, 'Cartão Black')
     use(second)
   })
+  await check(
+    'o que o banco aplica sozinho só sai do mês se o dono mandar, e a regra vale para as próximas',
+    async () => {
+      const automatic = (id, flow, name) => transaction(id, 'checking', 0, flow === 'DEBIT' ? -300 : 200, flow, name)
+      const excluded = (name) => page.locator('.transaction.excluded', { hasText: name })
+      const counting = (name) => page.locator('.transaction:not(.excluded)', { hasText: name })
+      const search = () => page.goto(BASE + '/transactions?outside=show&q=conta+remunerada')
+      use(first)
+      bank.transactions.push(
+        automatic('auto1', 'DEBIT', 'CONTA REMUNERADA - APLICAÇÃO 01'),
+        automatic('auto2', 'CREDIT', 'CONTA REMUNERADA - RESGATE 01'),
+        automatic('goal', 'DEBIT', 'Aplicação da meta'),
+      )
+      await sync()
+      await search()
+      await visible('.automatic', '2 transações parecem')
+      expect(!(await page.innerText('.automatic')).includes('Aplicação da meta'), 'sugeriu a aplicação do dono')
+      expect((await excluded('REMUNERADA').count()) === 0, 'tirou do mês sem o dono mandar')
+      expect((await page.innerText('#list-summary')).includes('300,00'), 'a aplicação não estava na soma')
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'automatic.png'), fullPage: true })
+      const before = (await events()).length
+      await page.click('.automatic >> text=Nunca contar')
+      await visible('#toast', 'Não contam mais no mês')
+      await page.locator('.automatic').waitFor({ state: 'detached' })
+      await excluded('APLICAÇÃO 01').waitFor()
+      await excluded('RESGATE 01').waitFor()
+      expect((await events()).length === before + 2, 'esperava uma escolha por nome')
+      expect(!(await page.innerText('#list-summary')).includes('300,00'), 'continuou na soma')
+
+      // Uma só pode contar, sem desfazer a regra das outras.
+      await openSheet('RESGATE 01')
+      expect(await page.isChecked('#ignored-name input[type=checkbox]'), 'a ficha não mostra a regra')
+      if (screenshots) await page.locator('#ignored-name').scrollIntoViewIfNeeded()
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'ignored-name.png') })
+      await page.uncheck('#month-count input[type=checkbox]')
+      await counting('RESGATE 01').waitFor()
+      await closeSheet()
+      bank.transactions.push(
+        automatic('auto3', 'DEBIT', 'CONTA REMUNERADA - APLICAÇÃO 02'),
+        automatic('auto4', 'CREDIT', 'CONTA REMUNERADA - RESGATE 02'),
+      )
+      await sync()
+      await search()
+      await excluded('APLICAÇÃO 02').waitFor()
+      await excluded('RESGATE 02').waitFor()
+      await counting('RESGATE 01').waitFor()
+
+      await exchange()
+      use(second)
+      await exchange()
+      await search()
+      await excluded('APLICAÇÃO 01').waitFor()
+      await excluded('RESGATE 02').waitFor()
+      await counting('RESGATE 01').waitFor()
+      // Desfeita aqui, a regra se desfaz lá, e o app não volta a perguntar.
+      await openSheet('APLICAÇÃO 02')
+      await visible('#ignored-name', 'As 2 e as próximas')
+      await page.uncheck('#ignored-name input[type=checkbox]')
+      await counting('APLICAÇÃO 01').waitFor()
+      await counting('APLICAÇÃO 02').waitFor()
+      await closeSheet()
+      await exchange()
+      use(first)
+      await exchange()
+      await search()
+      await counting('APLICAÇÃO 01').waitFor()
+      await excluded('RESGATE 02').waitFor()
+      expect((await page.locator('.automatic').count()) === 0, 'perguntou de novo')
+      use(second)
+    },
+  )
   // Reabre a conexão ao vivo, que é quando o app pergunta ao Drive, sem esperar os 30 segundos.
   const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await check('com os dois abertos, a escolha feita em um aparece no outro sem tocar em nada', async () => {

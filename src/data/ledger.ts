@@ -2,6 +2,7 @@ import { applyToBudgets, type Budgets, NO_BUDGETS } from '../domain/budgets.ts'
 import { applyToBankNames, type BankNames } from '../domain/chosen-names.ts'
 import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { Fact, LedgerEvent } from '../domain/events.ts'
+import { markIgnoredNames } from '../domain/ignored-names.ts'
 import { applyToInvestments, type Investments } from '../domain/investments.ts'
 import { markTwins } from '../domain/manual.ts'
 import { markOwnMovements } from '../domain/own-movements.ts'
@@ -155,7 +156,9 @@ export const ledger: Ledger = {
   async transactions() {
     const db = await database()
     const [found, accounts] = await Promise.all([db.getAllFromIndex('transactions', 'byDay'), db.getAll('accounts')])
-    return markTwins(markOwnMovements(found.filter(({ removed }) => !removed).reverse(), accounts))
+    const shown = found.filter(({ removed }) => !removed).reverse()
+    // Depois das transferências: a outra ponta de uma que nunca conta ainda precisa achar o par.
+    return markTwins(markIgnoredNames(markOwnMovements(shown, accounts), accounts))
   },
 
   events: async () => (await database()).getAll('events'),

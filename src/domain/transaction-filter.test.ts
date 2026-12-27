@@ -40,10 +40,17 @@ test('cada filtro novo sozinho', () => {
   assert.equal(ids(find({ budgetId: 'fixed' })), 'b')
   assert.equal(ids(find({ budgetId: 'fun' })), 'c')
   assert.equal(ids(find({ day: '2026-12-12' })), 'bc')
-  assert.equal(ids(find({ min: 10000 })), 'abde')
+  assert.equal(ids(find({ min: 10000 })), 'abd')
   assert.equal(ids(find({ max: 5001 })), 'cf')
-  assert.equal(ids(find({ min: 5001, max: 10000 })), 'bce')
+  assert.equal(ids(find({ min: 5001, max: 10000 })), 'bc')
   assert.equal(ids(find({ min: 2, max: 1 })), '')
+})
+
+test('o que não conta no mês só aparece quando o dono pede', () => {
+  assert.equal(ids(find({})), 'abcdf')
+  assert.equal(ids(find({ showOutside: true })), 'abcdef')
+  assert.equal(ids(find({ showOutside: true, min: 10000 })), 'abde')
+  assert.equal(ids(find({ showOutside: true, kind: 'spent' })), 'bcf')
 })
 
 test('os filtros valem juntos, e os tipos repartem o mês sem sobra', () => {
