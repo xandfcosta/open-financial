@@ -38,6 +38,37 @@ function possiblePairs(transactions: Transaction[], isCard: (transaction: Transa
     .sort(byCloseness)
 }
 
+/**
+ * Cada transação entra num par só. Ganha o par mais próximo, a menos que trocar o parceiro de um dê par a mais uma: o
+ * dinheiro que vai da conta A à C passando pela B tem quatro pontas iguais, e juntar A com C deixaria a B contando.
+ */
+function choosePairs(pairs: Pair[]): Pair[] {
+  const byOut = new Map<string, Pair[]>()
+  const chosen = new Map<string, Pair>()
+  const paired = new Set<string>()
+  for (const pair of pairs) {
+    const [out, received] = [pair.out.transactionId, pair.in.transactionId]
+    byOut.set(out, [...(byOut.get(out) ?? []), pair])
+    if (paired.has(out) || chosen.has(received)) continue
+    chosen.set(received, pair)
+    paired.add(out)
+  }
+  function place(out: string, tried: Set<string>): boolean {
+    for (const pair of byOut.get(out) ?? []) {
+      const received = pair.in.transactionId
+      if (tried.has(received)) continue
+      tried.add(received)
+      const current = chosen.get(received)
+      if (current && !place(current.out.transactionId, tried)) continue
+      chosen.set(received, pair)
+      return true
+    }
+    return false
+  }
+  for (const out of byOut.keys()) if (!paired.has(out)) place(out, new Set())
+  return [...chosen.values()]
+}
+
 const endOf = ({ accountId, day }: Transaction) => ({ accountId, day })
 
 const isPaymentText = (text: string) => /\b(pagamento|pagto|pgto)\b/i.test(text) && !/estorno|devolu/i.test(text)
@@ -58,8 +89,7 @@ export function markOwnMovements(transactions: Transaction[], accounts: Account[
     ({ excluded, description, manual }) => excluded !== false && !manual && !isInvestmentText(description),
   )
   const movements = new Map<string, OwnMovement>()
-  for (const { out, in: received } of possiblePairs(candidates, isCard)) {
-    if (movements.has(out.transactionId) || movements.has(received.transactionId)) continue
+  for (const { out, in: received } of choosePairs(possiblePairs(candidates, isCard))) {
     const kind = isCard(received) ? 'bill' : 'transfer'
     movements.set(out.transactionId, { kind, other: endOf(received) })
     movements.set(received.transactionId, { kind, other: endOf(out) })
