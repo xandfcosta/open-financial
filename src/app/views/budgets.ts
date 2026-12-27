@@ -58,8 +58,11 @@ export function monthResult({ month, today, budget, carry }: BudgetData) {
   const left = budget.left + carried
   const total = (id: string, label: string, value: number, look: string, note?: Fragment | '') =>
     html`<div><dt class="text-sm text-muted">${label}</dt><dd id="${id}" class="text-[0.9375rem] font-semibold break-words tabular-nums md:text-xl ${look}">${reais(value)}</dd>${note ?? ''}</div>`
+  const origin = carry?.isOpening ? ' no começo' : ''
   const carriedNote = (cents: number, name: string) =>
-    cents ? html`<dd id="carry" class="text-xs text-muted tabular-nums md:text-sm">${reais(cents)} de ${name}</dd>` : ''
+    cents
+      ? html`<dd id="carry" class="text-xs text-muted tabular-nums md:text-sm">${reais(cents)} de ${name}${origin}</dd>`
+      : ''
   return html`<dl class="panel mt-4 grid grid-cols-3 gap-x-2 gap-y-3 md:grid-cols-[repeat(3,auto)_1fr] md:gap-x-10">
 <div class="col-span-full md:order-last md:col-span-1 md:text-right"><dt class="text-sm text-muted">${resultLabel(left, month, today)}</dt><dd id="left" class="text-3xl font-semibold tabular-nums [font-stretch:115%] ${left < 0 ? 'text-bad' : 'text-good'}">${reais(Math.abs(left))}</dd></div>
 ${total('income', 'Entrou', budget.income + surplus, 'text-good', carriedNote(surplus, 'sobra'))}${total('spent', 'Gastou', budget.spent + shortfall, 'text-bad', carriedNote(shortfall, 'falta'))}${total('saved', 'Guardou', budget.saved, 'text-saved')}</dl>

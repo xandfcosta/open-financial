@@ -897,6 +897,9 @@ try {
       transaction('t20', 'checking', 1, -731.2, 'DEBIT', 'Débito programado'),
       transaction('c20', 'card', 0, 731.2, 'CREDIT', 'Crédito recebido'),
     )
+    const checking = bank.accounts.find(({ id }) => id === 'checking')
+    const { balance } = checking
+    checking.balance = balance - 731.2
     await sync()
     expect((await budgetText()) === before, 'a fatura mudou as somas do mês')
     await page.goto(BASE + '/transactions?outside=show')
@@ -917,6 +920,7 @@ try {
     await closeSheet()
     expect((await budgetText()) === before, 'desfazer a correção não voltou ao que era')
     bank.transactions = bank.transactions.filter(({ id }) => id !== 't20' && id !== 'c20')
+    checking.balance = balance
     await sync()
   })
   await check(
@@ -993,7 +997,7 @@ try {
     await visible('h1', 'Transações')
     expect((await page.innerText('#month')) === current, 'o menu guardou um mês que saiu da tela')
   })
-  await check('a sobra parte do zero no mês escolhido nos Ajustes', async () => {
+  await check('a sobra parte do saldo das contas no mês escolhido nos Ajustes', async () => {
     const choice = page.locator('#carry-start select')
     await page.goto(BASE + '/settings')
     const [current] = await choice.locator('option').evaluateAll((options) => options.map(({ value }) => value))
@@ -1010,7 +1014,8 @@ try {
       await page.locator('#left').waitFor()
     }
     await choose(current)
-    expect((await page.locator('#carry, #carry-waiting').count()) === 0, 'o mês inicial recebeu sobra')
+    if (today.getUTCDate() < 5) await page.locator('#carry-waiting').waitFor()
+    else await visible('#carry', 'no começo')
     await choose(first)
     await page.locator('#carry, #carry-waiting').first().waitFor()
   })

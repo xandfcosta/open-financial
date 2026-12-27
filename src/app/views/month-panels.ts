@@ -99,7 +99,7 @@ const resultLabel = (left: number) => (left < 0 ? 'Faltou' : 'Sobrou')
 function carryNote({ carry }: MonthSummary) {
   if (!carry?.cents) return ''
   const text = carry.cents < 0 ? `Menos ${reais(-carry.cents)} de falta` : `Mais ${reais(carry.cents)} de sobra`
-  return html`<p class="carry-note mt-2 text-sm text-muted tabular-nums">${text} do mês anterior.</p>`
+  return html`<p class="carry-note mt-2 text-sm text-muted tabular-nums">${text} ${carry.isOpening ? 'no começo' : 'do mês anterior'}.</p>`
 }
 
 /** Os valores do mês escolhido no gráfico, que também servem de legenda. */

@@ -29,4 +29,5 @@ test('antes de o mês anterior fechar, a tela diz quando a sobra entra', () => {
   assert.match(page, /id="left"[^>]*>R\$ 10,00/)
   assert.doesNotMatch(page + shown() + shown({ from: '2026-12', cents: 0 }), /id="carry"/)
   assert.doesNotMatch(shown(), /carry-waiting/)
+  assert.match(shown({ from: '2026-12', cents: -100, isOpening: true }), /R\$ 1,00 de falta no começo/)
 })
