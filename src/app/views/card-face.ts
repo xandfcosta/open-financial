@@ -37,8 +37,16 @@ const brandMark = (brand: string) =>
     ? html`<span class="card-mastercard"><span class="sr-only">Mastercard</span></span>`
     : html`<span class="text-lg leading-none font-extrabold italic">${brand.length > 4 ? capitalize(brand.toLowerCase()) : brand}</span>`
 
+/** O que escolhe a cor do cartão em `styles.css`. */
+const cardColor = ({ detail }: Account) =>
+  html`data-bank="${bankOf(detail?.connector)}" data-level="${detail?.level?.toLowerCase() ?? ''}"`
+
+/** O mesmo cartão, do tamanho de um ícone. O nome sempre aparece ao lado. */
+export const smallCard = (account: Account) => html`<span class="card-small" ${cardColor(account)}></span>`
+
 /** O cartão com os dados dentro, nas medidas de um de verdade. Sem a fatura aberta, mostra a dívida toda. */
-export function cardFace({ name, currency, balance, detail }: Account, openBill?: CardBill) {
+export function cardFace(account: Account, openBill?: CardBill) {
+  const { name, currency, balance, detail } = account
   // O saldo do cartão é negativo quando se deve. Aqui a dívida vai sem sinal.
   const debt = balance && -balance.cents
   const cents = openBill ? openBill.cents : debt
@@ -46,7 +54,7 @@ export function cardFace({ name, currency, balance, detail }: Account, openBill?
   const digits =
     detail?.lastDigits &&
     html`<span class="shrink-0 text-sm tracking-widest opacity-85"><span aria-hidden="true">••••</span><span class="sr-only">final</span> ${detail.lastDigits}</span>`
-  return html`<span class="card-face" data-bank="${bankOf(detail?.connector)}" data-level="${detail?.level?.toLowerCase() ?? ''}">
+  return html`<span class="card-face" ${cardColor(account)}>
 <span class="flex items-start justify-between"><span class="card-chip"></span>${detail?.brand ? brandMark(detail.brand) : ''}</span>
 <span class="mt-auto text-sm opacity-85">${openBill ? 'Fatura aberta' : 'Em aberto'}</span>
 <strong class="text-2xl font-semibold tabular-nums [font-stretch:120%]">${cents === undefined ? '—' : money(cents || 0, currency)}</strong>

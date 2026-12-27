@@ -432,6 +432,16 @@ try {
     await page.click('#overview a:has-text("Cartão Black")')
     await visible('.transaction', 'Supermercado')
     expect((await page.locator('.transaction', { hasText: 'Salário' }).count()) === 0, 'mostrou outra conta')
+    expect(await page.locator('.transaction .card-small').count(), 'a compra do cartão não mostra o cartão')
+    expect((await page.locator('.transaction .bank-logo').count()) === 0, 'o cartão mostra o logo de conta')
+    await page.goto(BASE + '/transactions?account=checking')
+    await visible('.transaction', 'Salário')
+    const [logo, drawing] = await page
+      .locator('.transaction .bank-logo')
+      .first()
+      .evaluate((mark) => [mark, mark.firstElementChild].map((each) => each.getBoundingClientRect().width))
+    expect(logo === 20 && drawing <= logo, `o logo saiu cortado: ${drawing} em ${logo}`)
+    await page.goto(BASE + '/transactions?account=card')
     const month = await page.locator('#month').textContent()
     let found = 0
     for (let i = 0; i < 2 && !found; i++) {

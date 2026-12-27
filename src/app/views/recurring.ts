@@ -4,6 +4,7 @@ import type { Account, Transaction } from '../../domain/projection.ts'
 import { type Recurring, type RecurringLists, type RecurringTotal, recurringTotals } from '../../domain/recurring.ts'
 import { money, monthLabel, movement } from '../format.ts'
 import type { Fragment } from '../stream.ts'
+import { accountOrigin } from './account-origin.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { mainClass } from './layout.ts'
 import { SEGMENTS } from './segment.ts'
@@ -38,7 +39,7 @@ function row(each: Recurring, accounts: Account[]) {
   const { accountId, cents, currency } = latest
   const account = accounts.find((known) => known.accountId === accountId)
   return html`<li class="recurring relative flex items-center gap-4 border-b border-line px-4 py-3 last:border-0 hover:bg-surface" data-status="${status}"><div class="min-w-0 flex-1">${sheetButton(latest)}
-<p class="truncate text-sm text-muted">Todo dia ${usualDay}, ${account?.name ?? 'Conta'}</p></div>
+<p class="truncate text-sm text-muted">Todo dia ${usualDay}, ${accountOrigin(account)}</p></div>
 <div class="shrink-0 text-right"><p class="text-bad tabular-nums">${movement(cents, currency)}</p><p class="text-sm text-muted">${statusText(each)}</p>${rise ? html`<p class="text-sm font-medium text-bad tabular-nums">Subiu ${money(rise, currency)}</p>` : ''}</div></li>`
 }
 
@@ -53,7 +54,7 @@ function suggestion({ latest, usualDay, count }: Recurring, accounts: Account[])
   const { transactionId, accountId, cents, currency } = latest
   const account = accounts.find((known) => known.accountId === accountId)
   return html`<li class="suggestion border-b border-line px-4 py-3 last:border-0"><div class="relative flex items-center gap-4"><div class="min-w-0 flex-1">${sheetButton(latest)}
-<p class="truncate text-sm text-muted">${count} meses seguidos, dia ${usualDay}, ${account?.name ?? 'Conta'}</p></div><p class="shrink-0 text-bad tabular-nums">${movement(cents, currency)}</p></div>
+<p class="truncate text-sm text-muted">${count} meses seguidos, dia ${usualDay}, ${accountOrigin(account)}</p></div><p class="shrink-0 text-bad tabular-nums">${movement(cents, currency)}</p></div>
 <form autocomplete="off" class="mt-2 flex gap-2" data-on:submit="${NEW_COMMAND}; @post('/transactions/recurring', {contentType: 'form'})">${commandInput}<input type="hidden" name="transactionId" value="${transactionId}"><input type="hidden" name="from" value="suggestions"><button name="recurring" value="1" class="button-quiet">É recorrente</button><button name="recurring" value="" class="button-quiet border-0">Não é</button></form></li>`
 }
 
