@@ -1,5 +1,5 @@
-import { applyToBankNames, type BankNames } from '../domain/bank-name.ts'
 import { applyToBudgets, type Budgets, NO_BUDGETS } from '../domain/budgets.ts'
+import { applyToBankNames, type BankNames } from '../domain/chosen-names.ts'
 import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { Fact, LedgerEvent } from '../domain/events.ts'
 import { applyToInvestments, type Investments } from '../domain/investments.ts'
@@ -90,7 +90,7 @@ export const ledger: Ledger = {
     return facts.length
   },
 
-  async perform({ commandId, transactionId, otherTransactionId, accountId }, decide) {
+  async perform({ commandId, transactionId, otherTransactionId }, decide) {
     // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
     const tx = await openForWriting()
     const values = tx.objectStore('values')
@@ -106,9 +106,18 @@ export const ledger: Ledger = {
     const changed = new Map(
       [transaction, otherTransaction].flatMap((each) => (each ? [[each.transactionId, each]] : [])),
     )
-    let account = accountId ? await tx.objectStore('accounts').get(accountId) : undefined
+    const accountStore = tx.objectStore('accounts')
+    const accounts = new Map((await accountStore.getAll()).map((each) => [each.accountId, each]))
 
-    const facts = decide({ transaction, otherTransaction, account, tags: allTags(tags), bankNames, budgets, recurring })
+    const facts = decide({
+      transaction,
+      otherTransaction,
+      accounts: [...accounts.values()],
+      tags: allTags(tags),
+      bankNames,
+      budgets,
+      recurring,
+    })
     if (!facts.length) return false
     await append(tx, facts)
     for (const fact of facts) {
@@ -119,10 +128,12 @@ export const ledger: Ledger = {
       if ('transactionId' in fact) {
         const next = applyToTransaction(changed.get(fact.transactionId), fact)
         if (next) changed.set(fact.transactionId, next)
+      } else if ('accountId' in fact) {
+        const next = applyToAccount(accounts.get(fact.accountId), fact)
+        if (next) accounts.set(fact.accountId, next)
       }
-      account = applyToAccount(account, fact)
     }
-    if (account) tx.objectStore('accounts').put(account)
+    for (const each of accounts.values()) accountStore.put(each)
     for (const each of changed.values()) transactions.put(each)
     values.put(tags, TAGS)
     values.put(bankNames, BANK_NAMES)

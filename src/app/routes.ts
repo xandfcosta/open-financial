@@ -1,6 +1,5 @@
 import { type Context, Hono } from 'hono'
 import { html } from 'hono/html'
-import { nameBank, withBankNames } from '../domain/bank-name.ts'
 import {
   BUDGETS,
   budgetOfTag,
@@ -16,6 +15,7 @@ import {
   withBudget,
 } from '../domain/budgets.ts'
 import { billDaysOf, billMonthOf, cardBills, setBillDays } from '../domain/card-bills.ts'
+import { nameAccount, nameBank, withChosenNames } from '../domain/chosen-names.ts'
 import { dayOf, isDay, isMonth } from '../domain/day.ts'
 import { isMoved, listedIn, renameTransaction, setReferenceMonth, transactionsIn } from '../domain/edits.ts'
 import type { Fact } from '../domain/events.ts'
@@ -63,6 +63,7 @@ import { findGroup, investmentResults, investmentSheet, investmentsPage } from '
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
 import { manualProblem, newTransactionSheet } from './views/manual.ts'
 import { HISTORY_MONTHS } from './views/month-panels.ts'
+import { accountNameField } from './views/names-form.ts'
 import { driveRenewal, overview, recentSection } from './views/overview.ts'
 import { recurringPage } from './views/recurring.ts'
 import { connectionSettings, erasedSheet, eraseProblem, eraseSheet, lookSettings, settings } from './views/settings.ts'
@@ -232,14 +233,13 @@ export function createApp(deps: Deps) {
 
   /** O que uma linha de transação mostra além da própria transação. */
   async function readRowContext() {
-    const [accounts, names, tags, budgets, changes] = await Promise.all([
-      ledger.accounts(),
-      ledger.bankNames(),
+    const [accounts, tags, budgets, changes] = await Promise.all([
+      readAccounts(),
       ledger.tags(),
       ledger.budgets(),
       pending.read(),
     ])
-    return { accounts: withBankNames(accounts, names), tags, budgets, marks: changes?.marks }
+    return { accounts, tags, budgets, marks: changes?.marks }
   }
   const latest = (transactions: Transaction[]) =>
     latestTransactions(transactions, { today: dayOf(now()), count: RECENT })
@@ -320,7 +320,7 @@ export function createApp(deps: Deps) {
       ledger.transactions(),
       ledger.recurring(),
       ledger.budgets(),
-      ledger.accounts(),
+      readAccounts(),
     ])
     return recurringPage({ ...findRecurring(transactions, { choices, budgets, today: dayOf(now()) }), accounts })
   }
@@ -344,7 +344,7 @@ export function createApp(deps: Deps) {
   }
   const readAccounts = async () => {
     const [accounts, names] = await Promise.all([ledger.accounts(), ledger.bankNames()])
-    return withBankNames(accounts, names)
+    return withChosenNames(accounts, names)
   }
   async function renderAccounts() {
     const [accounts, connected, billsOf] = await Promise.all([readAccounts(), hasBanks(secrets), readBills()])
@@ -403,7 +403,7 @@ export function createApp(deps: Deps) {
   async function renderSheet(transaction: Transaction | undefined, { month = '', isOpening = false } = {}) {
     if (!transaction) return
     const [accounts, tags, budgets, inMonth, choices] = await Promise.all([
-      ledger.accounts(),
+      readAccounts(),
       ledger.tags(),
       ledger.budgets(),
       month ? monthTransactions(month) : [],
@@ -542,16 +542,14 @@ export function createApp(deps: Deps) {
     // O ID sai do comando: repetido, ele nunca cria outra.
     const id = transactionId || 'manual-' + commandId
     const entry = { day, cents: flow === 'in' ? size : -size, description }
-    const saved = await ledger.perform(
-      { commandId, transactionId: id, accountId },
-      ({ transaction, account, tags }) => {
-        const facts = saveManual({ transaction, account }, id, entry)
-        // Só ao criar: depois, a tag se troca na folha.
-        const tag = transaction ? undefined : tags.find((each) => each.tagId === tagId)
-        if (!facts.length || !tag) return facts
-        return [...facts, { type: 'TagSet', transactionId: id, accountId, tagId: tag.tagId }]
-      },
-    )
+    const saved = await ledger.perform({ commandId, transactionId: id }, ({ transaction, accounts, tags }) => {
+      const account = accounts.find((each) => each.accountId === accountId)
+      const facts = saveManual({ transaction, account }, id, entry)
+      // Só ao criar: depois, a tag se troca na folha.
+      const tag = transaction ? undefined : tags.find((each) => each.tagId === tagId)
+      if (!facts.length || !tag) return facts
+      return [...facts, { type: 'TagSet', transactionId: id, accountId, tagId: tag.tagId }]
+    })
     if (!saved) return c.html(await manualProblem('Nada foi guardado. Feche e abra de novo para ver como está.'))
     return listChanged(c, transactionId ? 'Transação corrigida.' : 'Transação criada.')
   })
@@ -623,9 +621,12 @@ export function createApp(deps: Deps) {
   app.get('/accounts', async (c) => page(c, { title: 'Contas', section: 'accounts' }, renderAccounts))
   app.get('/accounts/sheet', async (c) => {
     const id = c.req.query('id')
-    const [accounts, billsOf] = await Promise.all([readAccounts(), readBills()])
+    const [accounts, names, billsOf] = await Promise.all([ledger.accounts(), ledger.bankNames(), readBills()])
     const account = accounts.find(({ accountId }) => accountId === id)
-    return account ? c.html(await accountSheet(account, billsOf(account))) : c.text('Conta não encontrada.', 404)
+    if (!account) return c.text('Conta não encontrada.', 404)
+    const { connectionId } = account
+    const bank = { itemId: connectionId, chosenName: names[connectionId], accounts: [account] }
+    return c.html(await accountSheet(account, billsOf(account), bank))
   })
   app.get('/bills', async (c) =>
     page(c, { title: 'Faturas', section: 'accounts' }, () => renderBills(c.req.query('card'))),
@@ -633,8 +634,11 @@ export function createApp(deps: Deps) {
   app.post('/bills/days', async (c) => {
     const { commandId, accountId, closeDay, dueDay } = await readFields(c)
     if (!commandId || !accountId) return c.text('Pedido incompleto.', 400)
-    await ledger.perform({ commandId, accountId }, ({ account }) =>
-      setBillDays(account, { closeDay: Number(closeDay), dueDay: Number(dueDay) }),
+    await ledger.perform({ commandId }, ({ accounts }) =>
+      setBillDays(
+        accounts.find((each) => each.accountId === accountId),
+        { closeDay: Number(closeDay), dueDay: Number(dueDay) },
+      ),
     )
     sendSoon(c)
     return c.html(html`${renderBills(accountId)}${toast('Dias da fatura salvos.')}`)
@@ -804,15 +808,22 @@ export function createApp(deps: Deps) {
     const connection = (await readBanks()).connections.find((each) => each.itemId === itemId)
     return connection ? c.html(await bankSheet(connection)) : c.text('Banco não encontrado.', 404)
   })
-  app.post('/banks/name', async (c) => {
-    const { commandId, itemId, bankName: typed = '' } = await readFields(c)
+  /** O nome do banco e os das contas e cartões que vieram no pedido, cada um no campo com o ID dela. */
+  app.post('/banks/names', async (c) => {
+    const { commandId, itemId, bankName: typed = '', ...typedNames } = await readFields(c)
     if (!commandId || !itemId) return c.text('Pedido incompleto.', 400)
-    const automatic = (await ledger.accounts()).find(({ connectionId }) => connectionId === itemId)?.institution
-    await ledger.perform({ commandId }, ({ bankNames }) =>
-      nameBank(bankNames, { connectionId: itemId, automatic, typed }),
-    )
-    sendSoon(c)
-    return c.html(html`${renderBanks()}${closedSheet()}${toast('Nome do banco guardado.')}`)
+    await ledger.perform({ commandId }, ({ accounts, bankNames }) => {
+      const ofBank = accounts.filter(({ connectionId }) => connectionId === itemId)
+      return [
+        ...nameBank(bankNames, { connectionId: itemId, automatic: ofBank[0]?.institution, typed }),
+        // A que não tem campo na folha não muda.
+        ...ofBank.flatMap((account) => {
+          const name = typedNames[accountNameField(account)]
+          return name === undefined ? [] : nameAccount(account, name)
+        }),
+      ]
+    })
+    return listChanged(c, 'Nomes guardados.')
   })
   app.post('/banks/remove', async (c) => {
     const { itemId } = await readFields(c)

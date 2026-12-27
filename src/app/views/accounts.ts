@@ -8,6 +8,7 @@ import { bankLogo } from './bank-logo.ts'
 import { billsAddress } from './bills.ts'
 import { cardFace } from './card-face.ts'
 import { mainClass } from './layout.ts'
+import { accountLabel, accountNamesForm, type NamedBank } from './names-form.ts'
 import { sheet } from './sheet.ts'
 
 /** As faturas do cartão, no dia de hoje. */
@@ -114,8 +115,9 @@ const cardLabel = (parts: (string | undefined)[]) =>
     .map((part) => capitalize(part.toLowerCase()))
     .join(' ')
 
-export function accountSheet(account: Account, cardBills: AccountBills) {
-  const { accountId, kind, institution, name, currency, balance, detail } = account
+/** `bank` é o dela, com o que o dono escolheu. `account` e as contas dele têm os nomes que vieram do banco. */
+export function accountSheet(account: Account, cardBills: AccountBills, bank: NamedBank) {
+  const { accountId, kind, currency, balance, detail } = account
   const amount = (cents: number | undefined) => cents !== undefined && money(cents, currency)
   const isCard = kind === 'credit'
   const bar = isCard ? limitBar(account, cardBills) : undefined
@@ -147,9 +149,9 @@ export function accountSheet(account: Account, cardBills: AccountBills) {
     html`<div class="flex items-baseline justify-between gap-4 border-b border-line py-3 last:border-0"><dt class="text-muted">${label}</dt><dd class="text-right font-medium tabular-nums">${value}</dd></div>`
   return sheet({
     key: 'account',
-    title: name,
+    title: accountLabel(account),
     isOpening: true,
-    content: html`<p class="flex items-center gap-3">${bankLogo(account)}<span class="min-w-0 truncate">${institution}</span></p>
+    content: html`${accountNamesForm(bank, account, bankLogo({ ...account, institution: bank.chosenName ?? account.institution }))}
 <p><span class="block text-sm text-muted">${isCard ? 'Em aberto' : 'Saldo'}${balance ? `, ${shortDayLabel(balance.day)}` : ''}</span><strong class="text-3xl font-semibold tabular-nums [font-stretch:120%] ${signLook(balance?.cents ?? 0)}">${total}</strong></p>
 ${rows.length ? html`<div id="account-detail">${bar ?? ''}<dl class="${bar ? 'mt-3' : ''}">${rows.map(row)}</dl></div>` : html`<p id="account-detail" class="text-muted">O banco não informou mais nada sobre ${isCard ? 'este cartão' : 'esta conta'}.</p>`}
 ${isCard ? html`<a class="button w-full" href="${billsAddress(accountId)}">Ver faturas</a>` : ''}

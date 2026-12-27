@@ -40,6 +40,8 @@ export type Fact =
   | ({ type: 'InvestmentsRecorded'; connectionId: string } & BankInvestments)
   /** O nome que o dono deu a uma conexão. Nulo volta ao que veio do banco. */
   | { type: 'BankNamed'; connectionId: string; name: string | null }
+  /** O nome que o dono deu a uma conta ou a um cartão. Nulo volta ao que veio do banco. */
+  | { type: 'AccountNamed'; accountId: string; name: string | null }
   | { type: 'TagCreated'; tagId: string; name: string }
   /** `tagId` nulo tira a tag. */
   | { type: 'TagSet'; transactionId: string; accountId: string; tagId: string | null }

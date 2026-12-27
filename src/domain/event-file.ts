@@ -88,6 +88,7 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
   CardBillDaysSet: { accountId: isText, closeDay: isMonthDay, dueDay: isMonthDay },
   InvestmentsRecorded: { connectionId: isText, institution: isText, day: isRealDay, investments: isInvestmentList },
   BankNamed: { connectionId: isText, name: (value) => value === null || isText(value) },
+  AccountNamed: { accountId: isText, name: (value) => value === null || isText(value) },
   TagCreated: { tagId: isText, name: isText },
   TagColorSet: { tagId: isText, color: isText },
   BudgetPlanSet: { month: isMonth, shares: isShares, base: isBase },

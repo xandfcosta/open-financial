@@ -66,6 +66,7 @@ errada; não contorne a regra com `biome-ignore`.
 
 **Edições do dono** ([0023](adr/0023-o-dono-edita-nome-e-mes-sem-tocar-no-que-veio-do-banco.md))
 - Na tela, o nome sai de `nameOf`. Reconhecimento usa `description`, que é o do banco.
+- O nome do banco, da conta e do cartão na tela sai de `withChosenNames`. `ledger.accounts()` traz o que veio do banco.
 - As transações de um mês saem de `transactionsIn` ou `listedIn`, pelo mês de referência, e nunca do começo do dia.
 
 **Transações à mão** ([0024](adr/0024-o-dono-cria-transacoes-e-o-app-avisa-da-repetida.md))
