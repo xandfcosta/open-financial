@@ -127,6 +127,10 @@ errada; não contorne a regra com `biome-ignore`.
 - O que falta enviar sai da comparação do histórico com o que se viu no Drive (`createPending`).
   Não guarde uma fila à parte: ela poderia discordar dos eventos.
 
+**Mês na tela**
+- O menu leva o mês que o dono está vendo (`src/client.ts`, no `sessionStorage` da aba). Toda tela com `#month` lê
+  `?month=`; sem ele, mostra o atual.
+
 **Visual** ([0013](adr/0013-o-visual-usa-tailwind.md), [0015](adr/0015-o-visual-tem-cores-com-sentido-e-uma-fonte-propria.md))
 - Cada cor do tema tem um sentido só: verde é bom, vermelho é ruim, amarelo é a sincronização
   pedindo atenção. A referência das telas novas é `docs/design/prototipo.html`.

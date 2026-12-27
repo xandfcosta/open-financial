@@ -930,6 +930,28 @@ try {
     await page.click('#adjust-budget')
     expect((await cents('#plan-income')) === income, 'o ajuste mostra outra base')
   })
+  await check('o menu leva o mês que está na tela, até por telas sem mês', async () => {
+    const menu = (name) => page.click(`nav a:has-text("${name}"):visible`)
+    const before = daysAgo(40).slice(0, 7)
+    await page.goto(BASE + '/budget?month=' + before)
+    const shown = await page.innerText('#month')
+    for (const [name, heading] of [
+      ['Transações', 'Transações'],
+      ['Contas', 'Contas'],
+      ['Início', 'Início'],
+      ['Orçamento', 'Orçamento'],
+    ]) {
+      await menu(name)
+      await visible('h1', heading)
+      if (name !== 'Contas') expect((await page.innerText('#month')) === shown, name + ' trocou de mês')
+    }
+    await page.goto(BASE + '/budget')
+    const current = await page.innerText('#month')
+    expect(current !== shown, 'sem mês no endereço, não voltou ao atual')
+    await menu('Transações')
+    await visible('h1', 'Transações')
+    expect((await page.innerText('#month')) === current, 'o menu guardou um mês que saiu da tela')
+  })
   await check('a sobra parte do zero no mês escolhido nos Ajustes', async () => {
     const choice = page.locator('#carry-start select')
     await page.goto(BASE + '/settings')
