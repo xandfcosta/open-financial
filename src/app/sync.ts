@@ -105,8 +105,12 @@ async function readBanks(
       if (!connection.healthy) warn('o banco não terminou a última atualização, então os dados podem estar incompletos')
       activity?.report(`Lendo ${institution}…`)
       for await (const snapshot of connection.accounts) {
-        await ledger.record(snapshot.account.accountId, (current) => reconcile(current, snapshot))
-        activity?.report(`${institution}: ${snapshot.account.name} em dia`)
+        let { name } = snapshot.account
+        await ledger.record(snapshot.account.accountId, (current) => {
+          name = current.account?.chosenName ?? name
+          return reconcile(current, snapshot)
+        })
+        activity?.report(`${institution}: ${name} em dia`)
       }
       const investments = await connection.investments()
       if (investments) await ledger.recordInvestments((known) => newInvestments(known, connectionId, investments))

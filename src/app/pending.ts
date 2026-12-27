@@ -57,10 +57,13 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
       return { id, clock, title: change.description, what: change.recurring ? 'Recorrente' : 'Não é recorrente' }
     if (change.type === 'BudgetPlanSet')
       return { id, clock, title: monthLabel(change.month), what: 'Divisão do orçamento' }
-    if (change.type === 'CardBillDaysSet') {
-      const card = (await ledger.accounts()).find(({ accountId }) => accountId === change.accountId)
-      const what = `Fatura: fecha dia ${change.closeDay}, vence dia ${change.dueDay}`
-      return { id, clock, title: card?.name ?? 'Cartão', what }
+    if (change.type === 'CardBillDaysSet' || change.type === 'AccountNamed') {
+      const account = (await ledger.accounts()).find(({ accountId }) => accountId === change.accountId)
+      const title = account?.chosenName ?? account?.name ?? 'Conta'
+      if (change.type === 'CardBillDaysSet')
+        return { id, clock, title, what: `Fatura: fecha dia ${change.closeDay}, vence dia ${change.dueDay}` }
+      const kind = account?.kind === 'credit' ? 'do cartão' : 'da conta'
+      return { id, clock, title, what: change.name === null ? `Nome ${kind}: o do banco` : `Nome ${kind}` }
     }
     const tags = await ledger.tags()
     if (change.type === 'TagBudgetSet') {

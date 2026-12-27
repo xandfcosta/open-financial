@@ -27,6 +27,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 - **Conexão** (`connection`): um banco que o dono ligou no Pluggy, com um Item ID. O nome vem do
   Pluggy, ou do código do banco quando ela passa pelo Meu Pluggy. O dono pode dar outro
   (`BankNamed`), que vale em todos os aparelhos.
+- **Nome fantasia** (`chosenName`): o que o dono deu a uma conta ou a um cartão (`AccountNamed`). O que veio do banco
+  continua guardado, e volta quando o campo fica em branco. Edita-se em Contas ou na ficha do banco, nos Ajustes.
 - **Detalhe da conta** (`detail`): o que o banco informa além do nome e do saldo, como limite, vencimento e
   cheque especial. Muda de banco para banco, e o que não vem não aparece.
 - **Fatura** (`bill`): o que se paga de um cartão de uma vez. O mês dela é o do **vencimento**. É **aberta** a que

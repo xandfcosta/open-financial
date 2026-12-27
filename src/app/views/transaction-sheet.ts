@@ -6,6 +6,7 @@ import type { Account, Transaction } from '../../domain/projection.ts'
 import { canRecur } from '../../domain/recurring.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { dayLabel, monthLabel } from '../format.ts'
+import { accountOrigin } from './account-origin.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { waiting } from './feedback.ts'
 import { option } from './filters.ts'
@@ -117,7 +118,7 @@ export function transactionSheet({
     key: transactionId,
     title: nameOf(transaction),
     isOpening,
-    content: html`<p class="text-muted"><strong class="font-semibold tabular-nums ${look}">${text}</strong>, ${accountWith(transaction.accountId)?.name ?? 'Conta'}, ${dayLabel(day)}${manual ? ', criada por você' : ''}</p>
+    content: html`<p class="text-muted"><strong class="font-semibold tabular-nums ${look}">${text}</strong>, ${accountOrigin(accountWith(transaction.accountId))}, ${dayLabel(day)}${manual ? ', criada por você' : ''}</p>
 ${name ? html`<p id="bank-description" class="text-sm break-words text-muted">No banco: ${description}</p>` : ''}
 ${triage ? '' : html`${twinPanel(transaction)}${manual ? manualForm({ transaction, accounts }) : nameForm(transaction)}`}
 ${movementReason(transaction, accountWith(transaction.ownMovement?.other?.accountId))}

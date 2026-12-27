@@ -1,4 +1,4 @@
-import type { BankNames } from './bank-name.ts'
+import type { BankNames } from './chosen-names.ts'
 import { isDay } from './day.ts'
 import type { Fact } from './events.ts'
 

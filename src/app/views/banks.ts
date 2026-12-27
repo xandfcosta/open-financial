@@ -1,18 +1,12 @@
 import { html } from 'hono/html'
-import { BANK_NAME_LIMIT } from '../../domain/bank-name.ts'
 import type { ConnectionReport } from '../../domain/ports.ts'
-import type { Account } from '../../domain/projection.ts'
 import { capitalize, dateLabel, instantLabel } from '../format.ts'
-import { commandInput, NEW_COMMAND } from './command.ts'
 import { waiting } from './feedback.ts'
+import { automaticName, bankNamesForm, type NamedBank } from './names-form.ts'
 import { chevron, infoRow, initials, problemText } from './rows.ts'
 import { sheet } from './sheet.ts'
 
-export type BankConnection = {
-  itemId: string
-  /** O que o dono escolheu. */
-  chosenName?: string
-  accounts: Account[]
+export type BankConnection = NamedBank & {
   report?: ConnectionReport
 }
 export type BanksData = {
@@ -25,7 +19,6 @@ export type BanksData = {
 
 const passportLink = html`<a id="pluggy-passport" class="button-quiet" href="https://passport.pluggy.ai/" target="_blank" rel="noopener noreferrer">Abrir o Pluggy Passport</a>`
 
-const automaticName = ({ accounts }: BankConnection) => accounts[0]?.institution ?? 'Banco novo'
 const bankName = (bank: BankConnection) => bank.chosenName ?? automaticName(bank)
 
 function contents({ accounts, report }: BankConnection) {
@@ -102,20 +95,14 @@ ${bankProblem()}
 <button class="button w-full" ${waiting('_checking_bank', 'Conferir e adicionar', 'Conferindo no Pluggy…', '_bank_ready')} disabled>Conferir e adicionar</button></form>`,
   })
 
-/** O botão só libera quando o nome muda. Em branco, volta o automático. */
-const nameForm = (bank: BankConnection) =>
-  html`<form id="bank-name" class="flex items-end gap-2" autocomplete="off" data-on:input="$_bank_renamed = el.bankName.value.trim() !== el.bankName.defaultValue" data-init="$_bank_renamed = false" data-indicator:_naming_bank data-on:submit="${NEW_COMMAND}; @post('/banks/name', {contentType: 'form'})">${commandInput}<input type="hidden" name="itemId" value="${bank.itemId}">
-<label class="min-w-0 flex-1 text-sm font-medium">Nome <input class="field" name="bankName" value="${bank.chosenName ?? ''}" placeholder="${automaticName(bank)}" maxlength="${BANK_NAME_LIMIT}"></label>
-<button class="button-quiet" ${waiting('_naming_bank', 'Guardar', 'Guardando…', '_bank_renamed')} disabled>Guardar</button></form>`
-
 export const bankSheet = (bank: BankConnection) => {
-  const { itemId, accounts, report } = bank
+  const { itemId, report } = bank
   return sheet({
     key: 'bank-' + itemId,
-    title: bankName(bank),
+    title: 'Banco',
     isOpening: true,
-    content: html`<p class="text-muted">${accounts.length ? accounts.map(({ name }) => name).join(', ') : contents(bank)}</p>
-${nameForm(bank)}
+    content: html`<p class="text-muted">${contents(bank)}</p>
+${bankNamesForm(bank)}
 ${report?.problem ? html`<p class="attention break-words">${capitalize(report.problem)}.</p>` : ''}
 <ul>${infoRow('bank-read', { label: 'Última leitura', value: lastRead(bank) })}
 ${report?.authorizedUntil ? infoRow('bank-authorization', { label: 'Autorização', hint: 'Renove no Pluggy Passport antes desta data', value: 'até ' + dateLabel(report.authorizedUntil) }) : ''}
