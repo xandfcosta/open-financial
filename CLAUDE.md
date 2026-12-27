@@ -58,6 +58,11 @@ errada; não contorne a regra com `biome-ignore`.
 - O Início e o Orçamento somam com o mesmo `monthBudget`: um número novo sai dele ou de `month-summary.ts`.
 - O ajuste ainda não salvo mora no `sessionStorage` da aba, por mês. Só o que foi salvo vira evento.
 
+**Sobra do mês** ([0026](adr/0026-a-sobra-do-mes-e-calculada-e-passa-adiante.md))
+- É calculada na leitura (`carryInto`) e nunca gravada. O dono escolhe o mês em que ela começa (`CarryStartSet`).
+- Soma em "Entrou" (a falta, em "Gastou") só no resultado do mês, com o valor dela embaixo. A sobra aumenta a base
+  dos orçamentos (`surplusOf`). Não entra nos gastos por dia e por tag nem nas barras do mês a mês.
+
 **Fora do mês** ([0017](adr/0017-dinheiro-que-so-muda-de-lugar-e-reconhecido-na-leitura.md))
 - Transferência entre contas do dono e pagamento de fatura saem das somas, e nunca da lista.
 - O reconhecimento é calculado na leitura (`markOwnMovements`). A escolha do dono sempre vale mais.
@@ -67,6 +72,8 @@ errada; não contorne a regra com `biome-ignore`.
 **Edições do dono** ([0023](adr/0023-o-dono-edita-nome-e-mes-sem-tocar-no-que-veio-do-banco.md))
 - Na tela, o nome sai de `nameOf`. Reconhecimento usa `description`, que é o do banco.
 - O nome do banco, da conta e do cartão na tela sai de `withChosenNames`. `ledger.accounts()` traz o que veio do banco.
+- Soma do mês usa `countedCents`, a parte que o dono mandou contar. Fatura, saldo e reconhecimento usam `cents`
+  ([0027](adr/0027-o-dono-diz-quanto-da-transacao-conta.md)).
 - As transações de um mês saem de `transactionsIn` ou `listedIn`, pelo mês de referência, e nunca do começo do dia.
 
 **Transações à mão** ([0024](adr/0024-o-dono-cria-transacoes-e-o-app-avisa-da-repetida.md))
@@ -119,6 +126,10 @@ errada; não contorne a regra com `biome-ignore`.
 - Evento recebido pode ser anterior aos daqui: refaça a projeção, não aplique por cima.
 - O que falta enviar sai da comparação do histórico com o que se viu no Drive (`createPending`).
   Não guarde uma fila à parte: ela poderia discordar dos eventos.
+
+**Mês na tela**
+- O menu leva o mês que o dono está vendo (`src/client.ts`, no `sessionStorage` da aba). Toda tela com `#month` lê
+  `?month=`; sem ele, mostra o atual.
 
 **Visual** ([0013](adr/0013-o-visual-usa-tailwind.md), [0015](adr/0015-o-visual-tem-cores-com-sentido-e-uma-fonte-propria.md))
 - Cada cor do tema tem um sentido só: verde é bom, vermelho é ruim, amarelo é a sincronização

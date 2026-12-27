@@ -1,6 +1,7 @@
 import { daysApart } from './day.ts'
-import { cleanName, renameTransaction, setReferenceMonth } from './edits.ts'
+import { cleanName, renameTransaction, setNote, setReferenceMonth } from './edits.ts'
 import type { Fact } from './events.ts'
+import { setCountedAmount } from './month-count.ts'
 import type { Account, Transaction } from './projection.ts'
 
 /** O que o dono informa numa transação criada à mão. */
@@ -50,7 +51,7 @@ const canBeTwins = (manual: Transaction, fromBank: Transaction) =>
 export function mergeManual(manual: Transaction | undefined, fromBank: Transaction | undefined): Fact[] {
   if (!manual || !fromBank || manual.removed || fromBank.removed || !canBeTwins(manual, fromBank)) return []
   const { transactionId, accountId } = fromBank
-  const { tagId, budgetId, excluded, referenceMonth } = manual
+  const { tagId, budgetId, excluded, referenceMonth, partialCents, note } = manual
   const facts: Fact[] = [
     ...deleteManual(manual),
     { type: 'TransactionsMerged', transactionId, accountId, manualId: manual.transactionId },
@@ -61,6 +62,8 @@ export function mergeManual(manual: Transaction | undefined, fromBank: Transacti
     facts.push({ type: 'MonthCountSet', transactionId, accountId, counts: !excluded })
   if (!fromBank.name) facts.push(...renameTransaction(fromBank, manual.description))
   if (referenceMonth && !fromBank.referenceMonth) facts.push(...setReferenceMonth(fromBank, referenceMonth))
+  if (partialCents && !fromBank.partialCents) facts.push(...setCountedAmount(fromBank, Math.abs(partialCents)))
+  if (note && !fromBank.note) facts.push(...setNote(fromBank, note))
   return facts
 }
 

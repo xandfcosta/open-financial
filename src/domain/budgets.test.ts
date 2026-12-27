@@ -151,6 +151,14 @@ test('o mês separa gasto, guardado e fora dos orçamentos', () => {
   )
 })
 
+test('a sobra do mês anterior aumenta a base, mas não o que entrou nem o valor fixo', () => {
+  const budgets = budgetsFrom(change(NO_BUDGETS, '2026-12', plan(5000, 5000)))
+  const { base, income, left, lines } = monthBudget(budgets, [purchase({ cents: 1000 })], '2026-12', 500)
+  assert.deepEqual([base, income, left, lines[0]?.limit], [1500, 1000, 1000, 750])
+  const fixed = budgetsFrom(change(NO_BUDGETS, '2026-12', plan(5000, 5000, 300_000)))
+  assert.equal(monthBudget(fixed, [purchase({ cents: 1000 })], '2026-12', 500).base, 300_000)
+})
+
 test('com valor fixo, o que entrou não muda os limites', () => {
   const budgets = budgetsFrom(change(NO_BUDGETS, '2026-12', plan(5000, 5000, 300_000)))
   const { base, income, lines } = monthBudget(budgets, [purchase({ cents: 1000 })], '2026-12')

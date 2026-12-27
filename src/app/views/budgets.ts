@@ -12,8 +12,9 @@ import {
   WHOLE,
 } from '../../domain/budgets.ts'
 import { daysIn, shiftMonth } from '../../domain/day.ts'
+import { type Carry, CLOSING_DAY, surplusOf } from '../../domain/month-summary.ts'
 import type { Tag } from '../../domain/tags.ts'
-import { money, monthLabel } from '../format.ts'
+import { money, monthLabel, monthName } from '../format.ts'
 import type { Fragment } from '../stream.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { lineIcon } from './icons.ts'
@@ -49,14 +50,20 @@ function resultLabel(left: number, month: string, today: string) {
   return left < 0 ? 'Faltaram' : 'Sobraram'
 }
 
-/** O resultado do mês em destaque, e de onde ele vem. */
-export function monthResult({ month, today, budget }: BudgetData) {
-  const { income, spent, saved, left } = budget
-  const total = (id: string, label: string, value: number, look: string) =>
-    html`<div><dt class="text-sm text-muted">${label}</dt><dd id="${id}" class="text-[0.9375rem] font-semibold break-words tabular-nums md:text-xl ${look}">${reais(value)}</dd></div>`
-  return html`<dl class="panel mt-4 grid grid-cols-3 gap-x-2 gap-y-3 md:grid-cols-[repeat(3,auto)_1fr] md:items-end md:gap-x-10">
+/** O resultado do mês em destaque, e de onde ele vem. A sobra soma no que entrou, e a falta, no que se gastou. */
+export function monthResult({ month, today, budget, carry }: BudgetData) {
+  const carried = carry?.cents ?? 0
+  const surplus = surplusOf(carry)
+  const shortfall = Math.max(0, -carried)
+  const left = budget.left + carried
+  const total = (id: string, label: string, value: number, look: string, note?: Fragment | '') =>
+    html`<div><dt class="text-sm text-muted">${label}</dt><dd id="${id}" class="text-[0.9375rem] font-semibold break-words tabular-nums md:text-xl ${look}">${reais(value)}</dd>${note ?? ''}</div>`
+  const carriedNote = (cents: number, name: string) =>
+    cents ? html`<dd id="carry" class="text-xs text-muted tabular-nums md:text-sm">${reais(cents)} de ${name}</dd>` : ''
+  return html`<dl class="panel mt-4 grid grid-cols-3 gap-x-2 gap-y-3 md:grid-cols-[repeat(3,auto)_1fr] md:gap-x-10">
 <div class="col-span-full md:order-last md:col-span-1 md:text-right"><dt class="text-sm text-muted">${resultLabel(left, month, today)}</dt><dd id="left" class="text-3xl font-semibold tabular-nums [font-stretch:115%] ${left < 0 ? 'text-bad' : 'text-good'}">${reais(Math.abs(left))}</dd></div>
-${total('income', 'Entrou', income, 'text-good')}${total('spent', 'Gastou', spent, 'text-bad')}${total('saved', 'Guardou', saved, 'text-saved')}</dl>`
+${total('income', 'Entrou', budget.income + surplus, 'text-good', carriedNote(surplus, 'sobra'))}${total('spent', 'Gastou', budget.spent + shortfall, 'text-bad', carriedNote(shortfall, 'falta'))}${total('saved', 'Guardou', budget.saved, 'text-saved')}</dl>
+${carry && carry.cents === undefined ? html`<p id="carry-waiting" class="mt-2 px-4 text-sm text-muted">A sobra do mês anterior entra no dia ${CLOSING_DAY}, quando os bancos já mandaram ${monthName(carry.from)} inteiro.</p>` : ''}`
 }
 
 type ChartSize = { width: number; height: number; look: string }
@@ -160,12 +167,18 @@ export function outsidePanels({ untagged, unassigned }: MonthBudget, month: stri
 }
 
 /** `today` é o dia em Brasília: diz se o mês ainda corre e quanto dele já passou. */
-export type BudgetData = { month: string; today: string; budget: MonthBudget }
+export type BudgetData = {
+  month: string
+  today: string
+  budget: MonthBudget
+  /** O que veio dos meses anteriores. A sobra já está na base de `budget`. */
+  carry?: Carry
+}
 
-function baseText({ month, today, budget }: BudgetData) {
+function baseText({ month, today, budget, carry }: BudgetData) {
   const { plan, base } = budget
   if (plan.base !== null) return `Divide um valor fixo: ${reais(base)}.`
-  if (base) return `Divide o que entrou no mês: ${reais(base)}.`
+  if (base) return `Divide o que entrou no mês${surplusOf(carry) ? ', com a sobra' : ''}: ${reais(base)}.`
   return `Nada entrou ${today.startsWith(month) ? 'neste mês ainda' : 'neste mês'}, então os limites estão em zero. Em "Ajustar" dá para usar um valor fixo.`
 }
 

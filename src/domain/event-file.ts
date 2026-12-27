@@ -99,6 +99,16 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
     budgetId: (value) => value === null || isText(value),
   },
   MonthCountSet: { transactionId: isText, accountId: isText, counts: (value) => typeof value === 'boolean' },
+  CountedAmountSet: {
+    transactionId: isText,
+    accountId: isText,
+    cents: (value) => value === null || isCents(value),
+  },
+  TransactionNoteSet: {
+    transactionId: isText,
+    accountId: isText,
+    note: (value) => value === null || isText(value),
+  },
   TransactionRenamed: {
     transactionId: isText,
     accountId: isText,
@@ -120,6 +130,7 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
   ManualTransactionDeleted: { transactionId: isText, accountId: isText },
   TransactionsMerged: { transactionId: isText, accountId: isText, manualId: isText },
   TwinDismissed: { transactionId: isText, accountId: isText, otherId: isText },
+  CarryStartSet: { month: isMonth },
   RecurrenceSet: { description: isText, recurring: (value) => typeof value === 'boolean' },
   TagSet: { transactionId: isText, accountId: isText, tagId: (value) => value === null || isText(value) },
 }

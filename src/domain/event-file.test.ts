@@ -94,6 +94,13 @@ test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
     CardBillDaysSet: { type: 'CardBillDaysSet', accountId: 'a1', closeDay: 31, dueDay: 7 },
     TransactionImported: { type: 'TransactionImported', ...transaction, description: 'Pão "doce"', pending: false },
     TransactionRemoved: { type: 'TransactionRemoved', transactionId: 'a1:t1', accountId: 'a1' },
+    CountedAmountSet: { type: 'CountedAmountSet', transactionId: 'a1:t1', accountId: 'a1', cents: -121904 },
+    TransactionNoteSet: {
+      type: 'TransactionNoteSet',
+      transactionId: 'a1:t1',
+      accountId: 'a1',
+      note: 'Metade em dinheiro',
+    },
     TransactionRenamed: { type: 'TransactionRenamed', transactionId: 'a1:t1', accountId: 'a1', name: 'Presente' },
     ReferenceMonthSet: { type: 'ReferenceMonthSet', transactionId: 'a1:t1', accountId: 'a1', month: '2027-01' },
     ManualTransactionRecorded: {
@@ -113,6 +120,7 @@ test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
       manualId: 'manual-1',
     },
     TwinDismissed: { type: 'TwinDismissed', transactionId: 'manual-1', accountId: 'a1', otherId: 'a1:t1' },
+    CarryStartSet: { type: 'CarryStartSet', month: '2026-08' },
     RecurrenceSet: { type: 'RecurrenceSet', description: 'Academia', recurring: false },
     AccountNamed: { type: 'AccountNamed', accountId: 'a1', name: 'Dia a dia' },
     TagCreated: { type: 'TagCreated', tagId: 'custom:viagem', name: 'Viagem' },

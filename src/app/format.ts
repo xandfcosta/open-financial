@@ -46,6 +46,9 @@ export function scaleMarks(largest: number) {
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 export const dayLabel = (day: string) => capitalize(dayFormatter.format(utcDay(day)))
 export const monthLabel = (month: string) => capitalize(monthFormatter.format(utcDay(month + '-01')))
+const monthNameFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', month: 'long' })
+/** "dezembro", sem o ano. */
+export const monthName = (month: string) => monthNameFormatter.format(utcDay(month + '-01'))
 const shortDayFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', day: 'numeric', month: 'short' })
 /** "24 dez". */
 export const shortDayLabel = (day: string) =>

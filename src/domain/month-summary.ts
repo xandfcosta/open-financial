@@ -2,6 +2,7 @@ import { BUDGET_CURRENCY, type Budgets, isSaved, monthBudget } from './budgets.t
 import { shiftMonth } from './day.ts'
 import { monthOf } from './edits.ts'
 import type { Investment } from './investments.ts'
+import { countedCents } from './month-count.ts'
 import type { Account, Transaction } from './projection.ts'
 
 /** O que conta como gasto no mês, em real. O que se guarda fica fora, como em `monthBudget`. */
@@ -17,7 +18,7 @@ function spentBy<Key>(budgets: Budgets, transactions: Transaction[], keyOf: (tra
   for (const transaction of transactions) {
     if (!isSpent(budgets, transaction)) continue
     const key = keyOf(transaction)
-    spent.set(key, (spent.get(key) ?? 0) - transaction.cents)
+    spent.set(key, (spent.get(key) ?? 0) - countedCents(transaction))
   }
   return spent
 }
@@ -33,12 +34,53 @@ export const spentByTag = (budgets: Budgets, transactions: Transaction[]): TagSp
     .map(([tagId, cents]) => ({ tagId, cents }))
     .sort((a, b) => Number(!a.tagId) - Number(!b.tagId) || b.cents - a.cents)
 
-export type MonthSummary = { month: string; income: number; spent: number; saved: number; left: number }
+/** Dia do mês seguinte em que o mês fecha: os bancos demoram a mandar os últimos dias. */
+export const CLOSING_DAY = 5
+const isClosed = (month: string, today: string) =>
+  today >= `${shiftMonth(month, 1)}-${String(CLOSING_DAY).padStart(2, '0')}`
+
+/** A sobra que um mês recebe do anterior, `from`. Negativa é a falta. Sem `cents`, `from` ainda não fechou. */
+export type Carry = { from: string; cents?: number }
+/** Quanto a sobra soma no mês. A falta não conta aqui: ela sai como gasto. */
+export const surplusOf = (carry: Carry | undefined) => Math.max(0, carry?.cents ?? 0)
+/**
+ * O que sobrou de todos os meses antes de `month`, desde o que o dono escolheu ou o primeiro com transações. É
+ * calculada a cada leitura: a transação que chega atrasada, ou que muda de tag, já corrige a sobra. Ausente quando não
+ * há mês anterior.
+ */
+export function carryInto(
+  { carryStart = '' }: Budgets,
+  transactions: Transaction[],
+  { month, today }: { month: string; today: string },
+) {
+  const before = transactions.filter((transaction) => {
+    const counted = monthOf(transaction)
+    return counted >= carryStart && counted < month
+  })
+  if (!before.length) return
+  const from = shiftMonth(month, -1)
+  const carry: Carry = { from }
+  if (!isClosed(from, today)) return carry
+  // O mesmo que somar o `left` de cada `monthBudget`: guardar e gastar saem do mês do mesmo jeito.
+  const counted = before.filter(({ excluded, currency }) => !excluded && currency === BUDGET_CURRENCY)
+  carry.cents = counted.reduce((sum, transaction) => sum + countedCents(transaction), 0)
+  return carry
+}
+
+/** `left` é só do próprio mês: a sobra dos anteriores vem à parte, em `carry`. */
+export type MonthSummary = {
+  month: string
+  income: number
+  spent: number
+  saved: number
+  left: number
+  carry?: Carry
+}
 /** Até `count` meses, terminando em `month`. Começa no primeiro que tem alguma transação. */
 export function monthHistory(
   budgets: Budgets,
   transactions: Transaction[],
-  { month, count }: { month: string; count: number },
+  { month, count, today }: { month: string; count: number; today: string },
 ): MonthSummary[] {
   const byMonth = new Map<string, Transaction[]>()
   for (const transaction of transactions) {
@@ -53,7 +95,14 @@ export function monthHistory(
     .filter((each) => each >= first)
     .map((each) => {
       const { income, spent, saved, left } = monthBudget(budgets, byMonth.get(each) ?? [], each)
-      return { month: each, income, spent, saved, left }
+      return {
+        month: each,
+        income,
+        spent,
+        saved,
+        left,
+        carry: carryInto(budgets, transactions, { month: each, today }),
+      }
     })
 }
 

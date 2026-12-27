@@ -6,6 +6,15 @@ const openedAt = Date.now()
 
 navigator.storage?.persist?.()
 
+// O menu leva o mês que o dono está vendo. A tela sem mês, como Contas, guarda o da anterior. Vale até fechar a aba.
+const address = new URLSearchParams(location.search)
+if (document.querySelector('#month') && !address.has('bill'))
+  sessionStorage.setItem('shown-month', address.get('month') ?? '')
+const shownMonth = sessionStorage.getItem('shown-month')
+if (shownMonth)
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('nav[aria-label=Principal] a'))
+    link.search = '?month=' + encodeURIComponent(shownMonth)
+
 function reloadUnlessTyping() {
   if (!document.querySelector('input:focus, textarea:focus')) location.reload()
 }

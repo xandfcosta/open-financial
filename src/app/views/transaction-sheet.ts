@@ -1,11 +1,12 @@
 import { html } from 'hono/html'
 import { BUDGETS, type Budgets, budgetOf, isSaved } from '../../domain/budgets.ts'
 import { shiftMonth } from '../../domain/day.ts'
-import { nameOf, TRANSACTION_NAME_LIMIT } from '../../domain/edits.ts'
+import { NOTE_LIMIT, nameOf, TRANSACTION_NAME_LIMIT } from '../../domain/edits.ts'
+import { countedCents } from '../../domain/month-count.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import { canRecur } from '../../domain/recurring.ts'
 import type { Tag } from '../../domain/tags.ts'
-import { dayLabel, monthLabel } from '../format.ts'
+import { dayLabel, money, monthLabel } from '../format.ts'
 import { accountOrigin } from './account-origin.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { waiting } from './feedback.ts'
@@ -71,6 +72,19 @@ const nameForm = (transaction: Transaction) =>
 <button class="button-quiet" ${waiting('_renaming', 'Guardar', 'Guardando…', '_renamed')} disabled>Guardar</button></div>
 ${transaction.name ? html`<button name="transactionName" value="" class="link mt-2 cursor-pointer text-sm">Voltar ao nome do banco</button>` : ''}</form>`
 
+/** Quanto conta e por quê, num formulário só: a descrição costuma explicar a diferença. */
+function detailsForm(transaction: Transaction) {
+  const { transactionId, cents, currency, excluded, note = '' } = transaction
+  const counted = countedCents(transaction)
+  const amount = html`<label class="block text-sm font-medium">Valor que conta no mês <input class="field min-h-11 tabular-nums" type="number" inputmode="decimal" name="amount" min="0.01" max="${Math.abs(cents) / 100}" step="0.01" placeholder="O valor todo" value="${counted === cents ? '' : String(Math.abs(counted) / 100)}"></label>
+<p class="text-sm text-muted">De ${money(Math.abs(cents), currency)}. Em branco, conta o valor todo.</p>`
+  return html`<form id="details-choice" class="space-y-2" autocomplete="off" data-init="$_details_changed = false" data-indicator:_saving_details data-on:input="$_details_changed = el.checkValidity() && [el.amount, el.note].some((field) => field && field.value.trim() !== field.defaultValue)" data-on:submit="${NEW_COMMAND}; @post('/transactions/details', {contentType: 'form'}); $_details_changed = false">${commandInput}
+<input type="hidden" name="transactionId" value="${transactionId}">
+${excluded ? '' : amount}
+<label class="block text-sm font-medium">Descrição <textarea class="field min-h-20 py-2" name="note" rows="2" maxlength="${NOTE_LIMIT}" placeholder="Ex.: recebi metade em dinheiro">${note}</textarea></label>
+<button class="button-quiet w-full" ${waiting('_saving_details', 'Guardar', 'Guardando…', '_details_changed')} disabled>Guardar</button></form>`
+}
+
 const MONTHS_AROUND = 6
 
 /** Troca o mês em que a transação conta. O dia dela não muda. */
@@ -125,6 +139,7 @@ ${movementReason(transaction, accountWith(transaction.ownMovement?.other?.accoun
 ${excluded ? '' : tagForm(transaction, tags, triage)}
 ${excluded || triage || cents >= 0 ? '' : budgetForm(transaction, budgets)}
 ${excluded || triage ? '' : monthForm(transaction)}
+${triage ? '' : detailsForm(transaction)}
 ${!triage && canRecur(budgets, transaction) ? recurringForm(transaction, isRecurring) : ''}
 ${triage ? triageBar(triage, transactionId) : html`${countForm(transaction)}${manual ? deleteForm(transaction) : ''}`}`,
   })

@@ -83,6 +83,18 @@ test('cada ponta entra num par só, com a mais próxima, em qualquer ordem', () 
   assert.deepEqual(kinds([...all].reverse()), { 1: 'transfer', 3: 'transfer' })
 })
 
+test('o dinheiro que passa por uma conta do meio sai todo das somas, em qualquer ordem', () => {
+  const through = [account('a'), account('b'), account('c')]
+  const ends = [move('1', 'a', -5000), move('2', 'c', 5000), move('3', 'b', 5000), move('4', 'b', -5000)]
+  for (const order of [ends, [...ends].reverse()]) {
+    const marked = markOwnMovements(order, through)
+    assert.deepEqual(monthTotals(marked), [])
+    const other = (id: string) =>
+      marked.find(({ transactionId }) => transactionId === id)?.ownMovement?.other?.accountId
+    assert.deepEqual(['1', '2', '3', '4'].map(other), ['b', 'b', 'a', 'c'])
+  }
+})
+
 test('quando o dono manda contar uma ponta, a outra também volta', () => {
   assert.deepEqual(kinds([move('1', 'a', -5000, { excluded: false }), move('2', 'b', 5000)]), {})
   assert.deepEqual(kinds([move('1', 'a', -5000, { excluded: true }), move('2', 'b', 5000)]), {

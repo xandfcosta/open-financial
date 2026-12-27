@@ -17,7 +17,8 @@ import { mainClass } from './layout.ts'
 import { problemText } from './rows.ts'
 import { SEGMENTS, segment } from './segment.ts'
 
-export type PlanData = { month: string; currentMonth: string; plan: MonthPlan; income: number }
+/** `surplus` é a sobra que o mês recebeu. Ela soma no que entrou. */
+export type PlanData = { month: string; currentMonth: string; plan: MonthPlan; income: number; surplus: number }
 
 const LOOKS: Record<BudgetId, { arc: string; range: string }> = {
   fixed: { arc: 'stroke-budget-fixed', range: 'text-budget-fixed' },
@@ -58,12 +59,12 @@ const PLAN_STATUS = [
   "$_plan_changed ? '✓ Tudo distribuído' : 'Nada mudou desde que você salvou'",
 ].join(' : ')
 
-const basePanel = ({ month, plan, income }: PlanData) =>
+const basePanel = ({ month, plan, income, surplus }: PlanData) =>
   html`<section class="panel mt-4 space-y-3"><h2 id="base-title">Base do orçamento</h2>
 <div class="flex flex-wrap items-center gap-x-5 gap-y-3"><div role="radiogroup" aria-labelledby="base-title" class="${SEGMENTS}">${segment('base', 'income', 'O que entrou no mês', plan.base === null)}${segment('base', 'fixed', 'Valor fixo', plan.base !== null)}</div>
-<strong id="plan-income" class="text-xl font-semibold text-good tabular-nums" data-show="$_base === 'income'">${reais(income)}</strong>
+<strong id="plan-income" class="text-xl font-semibold text-good tabular-nums" data-show="$_base === 'income'">${reais(income + surplus)}</strong>
 <label class="flex items-center gap-2" data-show="$_base === 'fixed'">R$ <input class="field mt-0 w-36 text-right tabular-nums" type="number" inputmode="decimal" name="amount" aria-label="Valor fixo por mês, em reais" data-bind:_amount data-attr:disabled="$_base !== 'fixed'" min="0" max="1000000000" step="0.01" value="${amountText(plan)}"></label></div>
-<p class="text-sm text-muted" data-text="$_base === 'fixed' ? 'Só serve para planejar. Não cria entrada nem muda o saldo.' : 'Tudo o que entrou em ${monthLabel(month).toLowerCase()}. Os limites mudam se entrar mais.'"></p></section>`
+<p class="text-sm text-muted" data-text="$_base === 'fixed' ? 'Só serve para planejar. Não cria entrada nem muda o saldo.' : 'Tudo o que entrou em ${monthLabel(month).toLowerCase()}${surplus ? `, com ${reais(surplus)} de sobra` : ''}. Os limites mudam se entrar mais.'"></p></section>`
 
 /** Enquanto a divisão não soma 100%, o anel mostra o que falta. Se passa, as fatias encolhem para caber. */
 function planDonut({ shares }: MonthPlan) {
@@ -113,14 +114,14 @@ const sharesPanel = (plan: MonthPlan) =>
 export const planProblem = (problem?: string) => problemText('plan-problem', problem)
 
 export function planPage(data: PlanData) {
-  const { month, currentMonth, plan, income } = data
+  const { month, currentMonth, plan, income, surplus } = data
   const name = monthLabel(month).toLowerCase()
   const reach =
     month < currentMonth ? `Vale só para ${name}.` : `Vale de ${name} em diante. Os meses anteriores ficam como estão.`
   return html`<main id="plan" class="${mainClass}">
 <p><a id="back-to-budget" class="link" href="/budget?month=${month}">Voltar ao orçamento</a></p>
 <div class="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Ajustar orçamento</h1>${monthNav('/budget/plan', month, currentMonth)}</div>
-<form id="plan-form" autocomplete="off" data-signals="${signals(data)}" data-computed:_plan_total="${ALL_SHARES.join(' + ')}" data-computed:_plan_left="${WHOLE} - $_plan_total" data-computed:_plan_base="$_base === 'fixed' ? Math.round($_amount * 100) : ${income}" data-computed:_plan_has_base="$_base !== 'fixed' || $_plan_base > 0" data-computed:_plan_changed="${changed(plan)}" data-computed:_plan_ready="$_plan_changed && $_plan_has_base && $_plan_left === 0" data-effect="${keepDraft(month)}; $_plan_base || ($_unit = 'percent')" data-indicator:_saving_plan data-on:submit="${NEW_COMMAND}; @post('/budget', {contentType: 'form'})">${commandInput}<input type="hidden" name="month" value="${month}">
+<form id="plan-form" autocomplete="off" data-signals="${signals(data)}" data-computed:_plan_total="${ALL_SHARES.join(' + ')}" data-computed:_plan_left="${WHOLE} - $_plan_total" data-computed:_plan_base="$_base === 'fixed' ? Math.round($_amount * 100) : ${income + surplus}" data-computed:_plan_has_base="$_base !== 'fixed' || $_plan_base > 0" data-computed:_plan_changed="${changed(plan)}" data-computed:_plan_ready="$_plan_changed && $_plan_has_base && $_plan_left === 0" data-effect="${keepDraft(month)}; $_plan_base || ($_unit = 'percent')" data-indicator:_saving_plan data-on:submit="${NEW_COMMAND}; @post('/budget', {contentType: 'form'})">${commandInput}<input type="hidden" name="month" value="${month}">
 ${basePanel(data)}
 <div class="mt-4 grid items-start gap-4 md:grid-cols-[1fr_1.35fr]">${divisionPanel(plan)}${sharesPanel(plan)}</div></form>
 <p class="mt-4 px-4 text-sm text-muted">${reach}</p>

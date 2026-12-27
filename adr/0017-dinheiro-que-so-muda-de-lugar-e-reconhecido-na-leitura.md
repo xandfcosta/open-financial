@@ -15,6 +15,8 @@ teste.
   mesmo valor e a mesma moeda e até 3 dias entre elas. Se a entrada é num cartão, é pagamento de fatura.
 - Cada transação entra num par só. Ganha o par mais próximo no tempo, e o empate sai dos IDs: todo
   aparelho forma os mesmos pares.
+- O par mais próximo cede quando trocar dá par a mais uma transação. O dinheiro que vai de uma conta a outra
+  passando por uma terceira tem quatro pontas iguais, e a passagem pelo meio não pode contar como gasto.
 - Entrada no cartão sem a outra ponta é pagamento quando o texto diz isso, como "Pagamento recebido".
 - O par é calculado na leitura, com todas as transações, e nunca vira evento.
 - A escolha do dono (`MonthCountSet`) vale mais. Se ele manda contar uma ponta, ela não forma par, e a

@@ -9,6 +9,7 @@ import {
   type MonthPlan,
   monthBudget,
   type Shares,
+  setCarryStart,
   setPlan,
   setTagBudget,
   setTransactionBudget,
@@ -16,8 +17,16 @@ import {
 } from '../domain/budgets.ts'
 import { billDaysOf, billMonthOf, cardBills, setBillDays } from '../domain/card-bills.ts'
 import { nameAccount, nameBank, withChosenNames } from '../domain/chosen-names.ts'
-import { dayOf, isDay, isMonth } from '../domain/day.ts'
-import { isMoved, listedIn, renameTransaction, setReferenceMonth, transactionsIn } from '../domain/edits.ts'
+import { dayOf, isDay, isMonth, shiftMonth } from '../domain/day.ts'
+import {
+  isMoved,
+  listedIn,
+  monthOf,
+  renameTransaction,
+  setNote,
+  setReferenceMonth,
+  transactionsIn,
+} from '../domain/edits.ts'
 import type { Fact } from '../domain/events.ts'
 import {
   filterInvestments,
@@ -28,8 +37,16 @@ import {
 } from '../domain/investment-filter.ts'
 import { groupInvestments, INVESTMENT_KINDS } from '../domain/investments.ts'
 import { deleteManual, keepBoth, mergeManual, saveManual } from '../domain/manual.ts'
-import { needsTag, setMonthCount } from '../domain/month-count.ts'
-import { latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from '../domain/month-summary.ts'
+import { needsTag, setCountedAmount, setMonthCount } from '../domain/month-count.ts'
+import {
+  carryInto,
+  latestTransactions,
+  monthHistory,
+  netWorth,
+  spentByDay,
+  spentByTag,
+  surplusOf,
+} from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
 import type { Account, Transaction } from '../domain/projection.ts'
 import { findRecurring, isConfirmed, setRecurring } from '../domain/recurring.ts'
@@ -76,7 +93,15 @@ import { HISTORY_MONTHS } from './views/month-panels.ts'
 import { accountNameField } from './views/names-form.ts'
 import { driveRenewal, overview, recentSection } from './views/overview.ts'
 import { recurringPage } from './views/recurring.ts'
-import { connectionSettings, erasedSheet, eraseProblem, eraseSheet, lookSettings, settings } from './views/settings.ts'
+import {
+  carrySettings,
+  connectionSettings,
+  erasedSheet,
+  eraseProblem,
+  eraseSheet,
+  lookSettings,
+  settings,
+} from './views/settings.ts'
 import { closedSheet } from './views/sheet.ts'
 import { LIVE_RETRY_MS, liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
 import { newTagSheet, tagProblem, tagsPage } from './views/tags.ts'
@@ -276,14 +301,17 @@ export function createApp(deps: Deps) {
     ])
     const { accounts, budgets } = context
     const inMonth = transactionsIn(transactions, month)
+    const today = dayOf(now())
+    const carry = carryInto(budgets, transactions, { month, today })
     return overview({
       month,
-      today: dayOf(now()),
-      budget: monthBudget(budgets, inMonth, month),
+      today,
+      budget: monthBudget(budgets, inMonth, month, surplusOf(carry)),
+      carry,
       hasTransactions: inMonth.length > 0,
       byDay: spentByDay(budgets, inMonth),
       byTag: spentByTag(budgets, inMonth),
-      history: monthHistory(budgets, transactions, { month, count: HISTORY_MONTHS }),
+      history: monthHistory(budgets, transactions, { month, count: HISTORY_MONTHS, today }),
       accounts,
       investments,
       worth: netWorth(
@@ -346,17 +374,18 @@ export function createApp(deps: Deps) {
     return isMonth(asked) && asked < currentMonth ? asked : currentMonth
   }
   async function readBudget(month: string) {
-    const [budgets, transactions] = await Promise.all([ledger.budgets(), monthTransactions(month)])
-    return monthBudget(budgets, transactions, month)
+    const [budgets, transactions] = await Promise.all([ledger.budgets(), ledger.transactions()])
+    const today = dayOf(now())
+    const carry = carryInto(budgets, transactions, { month, today })
+    const budget = monthBudget(budgets, transactionsIn(transactions, month), month, surplusOf(carry))
+    return { month, today, budget, carry }
   }
-  async function renderBudget(asked: string | undefined) {
-    const month = startedMonth(asked)
-    return budgetPage({ month, today: dayOf(now()), budget: await readBudget(month) })
-  }
+  const renderBudget = async (asked: string | undefined) => budgetPage(await readBudget(startedMonth(asked)))
   async function renderPlan(asked: string | undefined) {
     const month = startedMonth(asked)
-    const { plan, income } = await readBudget(month)
-    return planPage({ month, currentMonth: thisMonth(), plan, income })
+    const { budget, carry } = await readBudget(month)
+    const { plan, income } = budget
+    return planPage({ month, currentMonth: thisMonth(), plan, income, surplus: surplusOf(carry) })
   }
   const readAccounts = async () => {
     const [accounts, names] = await Promise.all([ledger.accounts(), ledger.bankNames()])
@@ -468,13 +497,22 @@ export function createApp(deps: Deps) {
     return { drive: driveData, banks }
   }
   const renderConnections = async () => connectionSettings(await readConnections())
+  /** Os meses em que a sobra pode começar, do primeiro com transações até o atual. */
+  async function readCarryStart() {
+    const [{ carryStart }, transactions] = await Promise.all([ledger.budgets(), ledger.transactions()])
+    const first = transactions.map(monthOf).sort()[0] ?? thisMonth()
+    const months: string[] = []
+    for (let month = thisMonth(); month >= first; month = shiftMonth(month, -1)) months.push(month)
+    return { months, chosen: carryStart ?? first }
+  }
   async function renderSettings() {
-    const [connections, look, persistent] = await Promise.all([
+    const [connections, carryStart, look, persistent] = await Promise.all([
       readConnections(),
+      readCarryStart(),
       preferences.look(),
       deps.isStoragePersistent(),
     ])
-    return settings({ connections, look, persistent, version: deps.version })
+    return settings({ connections, carryStart, look, persistent, version: deps.version })
   }
   /** Lê já o banco que acabou de entrar. Uma sincronização que começou antes dele não o conhece. */
   async function readNewBank(itemId: string) {
@@ -591,6 +629,15 @@ export function createApp(deps: Deps) {
     return changeTransaction(c, fields, ({ transaction }) =>
       renameTransaction(transaction, fields.transactionName ?? ''),
     )
+  })
+  app.post('/transactions/details', async (c) => {
+    const fields = await readFields(c)
+    const { amount, note = '' } = fields
+    return changeTransaction(c, fields, ({ transaction }) => [
+      // A que está fora do mês não mostra o campo, e a escolha dela continua como estava.
+      ...(amount === undefined ? [] : setCountedAmount(transaction, amount.trim() ? hundredths(amount) : null)),
+      ...setNote(transaction, note),
+    ])
   })
   app.post('/transactions/reference-month', async (c) => {
     const fields = await readFields(c)
@@ -856,6 +903,14 @@ export function createApp(deps: Deps) {
     return c.html(
       html`${renderBanks()}${closedSheet()}${toast('Banco removido. As transações que já vieram continuam aqui.')}`,
     )
+  })
+
+  app.post('/carry-start', async (c) => {
+    const { commandId, month } = await readFields(c)
+    if (!commandId || !isMonth(month)) return c.text('Pedido incompleto.', 400)
+    await ledger.perform({ commandId }, ({ budgets }) => setCarryStart(budgets, month, thisMonth()))
+    sendSoon(c)
+    return c.html(html`${carrySettings(await readCarryStart())}${toast('Começo da sobra salvo.')}`)
   })
 
   app.post('/look', async (c) => {

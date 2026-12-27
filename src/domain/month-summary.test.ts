@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type Budgets, monthBudget, NO_BUDGETS } from './budgets.ts'
-import { latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from './month-summary.ts'
+import { applyToBudgets, type Budgets, monthBudget, NO_BUDGETS } from './budgets.ts'
+import { transactionsIn } from './edits.ts'
+import { carryInto, latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from './month-summary.ts'
 import type { Account, Transaction } from './projection.ts'
 
 const move = (day: string, cents: number, more: Partial<Transaction> = {}): Transaction => ({
@@ -67,7 +68,8 @@ test('a tag que passa a guardar sai dos gastos', () => {
 
 test('o histórico começa no primeiro mês com transação e mantém o mês vazio do meio', () => {
   const transactions = [...december, move('2026-10-20', -100, { tagId: 'food' }), move('2027-01-05', -900)]
-  const months = monthHistory(NO_BUDGETS, transactions, { month: '2026-12', count: 12 })
+  const today = '2026-12-27'
+  const months = monthHistory(NO_BUDGETS, transactions, { month: '2026-12', count: 12, today })
   assert.deepEqual(
     months.map(({ month, spent }) => [month, spent]),
     [
@@ -76,9 +78,66 @@ test('o histórico começa no primeiro mês com transação e mantém o mês vaz
       ['2026-12', 70015],
     ],
   )
-  assert.deepEqual(months[2], { month: '2026-12', income: 500000, spent: 70015, saved: 90000, left: 339985 })
-  assert.equal(monthHistory(NO_BUDGETS, transactions, { month: '2026-12', count: 2 }).length, 2)
-  assert.deepEqual(monthHistory(NO_BUDGETS, [], { month: '2026-12', count: 12 }), [])
+  assert.equal(months[0].carry, undefined)
+  assert.deepEqual(months[2], {
+    month: '2026-12',
+    income: 500000,
+    spent: 70015,
+    saved: 90000,
+    left: 339985,
+    carry: { from: '2026-11', cents: -100 },
+  })
+  assert.equal(monthHistory(NO_BUDGETS, transactions, { month: '2026-12', count: 2, today }).length, 2)
+  assert.deepEqual(monthHistory(NO_BUDGETS, [], { month: '2026-12', count: 12, today }), [])
+})
+
+test('a sobra é a soma do que restou em cada mês anterior, desde o primeiro', () => {
+  const transactions = [
+    ...december,
+    move('2026-10-20', -100, { tagId: 'food' }),
+    move('2026-11-30', 700, { referenceMonth: '2026-12' }),
+    move('2027-01-05', -900),
+  ]
+  const leftOf = (month: string) => monthBudget(NO_BUDGETS, transactionsIn(transactions, month), month).left
+  const all = ['2026-10', '2026-11', '2026-12'].map(leftOf)
+  assert.deepEqual(carryInto(NO_BUDGETS, transactions, { month: '2027-01', today: '2027-01-20' }), {
+    from: '2026-12',
+    cents: sum(all),
+  })
+  assert.equal(carryInto(NO_BUDGETS, transactions, { month: '2026-11', today: '2027-01-20' })?.cents, -100)
+  assert.equal(carryInto(NO_BUDGETS, transactions, { month: '2026-10', today: '2027-01-20' }), undefined)
+  assert.equal(carryInto(NO_BUDGETS, [], { month: '2027-01', today: '2027-01-20' }), undefined)
+})
+
+test('a sobra só entra no dia 5 do mês seguinte, e a falta também passa adiante', () => {
+  const transactions = [move('2026-11-10', -5000), move('2026-12-10', 2000)]
+  const into = (month: string, today: string) => carryInto(NO_BUDGETS, transactions, { month, today })
+  assert.deepEqual(into('2027-01', '2027-01-04'), { from: '2026-12' })
+  assert.deepEqual(into('2027-01', '2027-01-05'), { from: '2026-12', cents: -3000 })
+  // Enquanto dezembro não fecha, o que já fechou continua valendo nele.
+  assert.deepEqual(into('2026-12', '2027-01-04'), { from: '2026-11', cents: -5000 })
+  // Meses sem abrir o app se acertam sozinhos, mesmo os vazios.
+  assert.deepEqual(into('2027-04', '2027-04-05'), { from: '2027-03', cents: -3000 })
+})
+
+test('a sobra parte do zero no mês que o dono escolheu', () => {
+  const transactions = [move('2026-07-10', -5000), move('2026-08-10', 2000), move('2026-09-10', -500)]
+  const budgets = applyToBudgets(NO_BUDGETS, { type: 'CarryStartSet', month: '2026-08' })
+  const into = (month: string) => carryInto(budgets, transactions, { month, today: '2026-12-27' })
+  assert.equal(into('2026-07'), undefined)
+  assert.equal(into('2026-08'), undefined)
+  assert.equal(into('2026-09')?.cents, 2000)
+  assert.equal(into('2026-10')?.cents, 1500)
+})
+
+test('a transação que chega depois do fechamento corrige a sobra, em qualquer ordem', () => {
+  const late = move('2026-11-29', -300)
+  const known = [move('2026-11-10', 1000)]
+  const cents = (transactions: Transaction[]) =>
+    carryInto(NO_BUDGETS, transactions, { month: '2026-12', today: '2026-12-27' })?.cents
+  assert.equal(cents(known), 1000)
+  assert.equal(cents([...known, late]), 700)
+  assert.equal(cents([late, ...known]), 700)
 })
 
 test('o patrimônio desconta os cartões e não mistura moedas', () => {

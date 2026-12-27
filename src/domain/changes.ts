@@ -7,11 +7,14 @@ const OWNER_TYPES = [
   'BankNamed',
   'AccountNamed',
   'BudgetPlanSet',
+  'CarryStartSet',
   'TagBudgetSet',
   'TransactionBudgetSet',
   'CardBillDaysSet',
   'RecurrenceSet',
   'TransactionRenamed',
+  'CountedAmountSet',
+  'TransactionNoteSet',
   'ReferenceMonthSet',
   'ManualTransactionRecorded',
   'ManualTransactionDeleted',
@@ -26,6 +29,8 @@ const isOwnerChange = (event: LedgerEvent): event is OwnerChange => OWNER_TYPES.
 function subjectOf(event: OwnerChange) {
   if (event.type === 'BankNamed') return event.connectionId
   if (event.type === 'BudgetPlanSet') return event.month
+  // É uma escolha só: a última substitui as outras.
+  if (event.type === 'CarryStartSet') return ''
   if (event.type === 'CardBillDaysSet' || event.type === 'AccountNamed') return event.accountId
   if (event.type === 'RecurrenceSet') return event.description
   return 'transactionId' in event ? event.transactionId : event.tagId

@@ -1,6 +1,7 @@
 import { html } from 'hono/html'
 import { type Budgets, budgetOf, isSaved } from '../../domain/budgets.ts'
 import { nameOf } from '../../domain/edits.ts'
+import { countedCents } from '../../domain/month-count.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { dayLabel, money, monthLabel, movement, shortDayLabel } from '../format.ts'
@@ -41,7 +42,7 @@ function label({ tagId, cents, excluded, ownMovement, movedTo }: Transaction, ta
 }
 
 /** As colunas da tabela, iguais no título e em toda linha. Sem largura para elas, a linha se dobra em duas. */
-export const COLUMNS = 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_8.5rem] lg:gap-x-4'
+export const COLUMNS = 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_11.5rem] lg:gap-x-4'
 
 /** Na linha dobrada, só aparece o orçamento que o dono escolheu para esta transação: o da tag já se sabe. */
 function budgetCell(transaction: Transaction, budgets: Budgets) {
@@ -53,21 +54,27 @@ function budgetCell(transaction: Transaction, budgets: Budgets) {
 
 /**
  * Um toque em qualquer parte abre a folha da transação. A que não conta no mês fica menor, recuada e riscada.
+ * A que conta só em parte mostra antes o valor do banco, riscado: a parte que conta fica alinhada com os outros valores.
  * O dia só aparece quando a lista está pela ordem do valor, sem as faixas de dia.
  */
 export function transactionRow(
   transaction: Transaction,
   { accounts, tags, budgets, marks }: Omit<TransactionListData, 'transactions'>,
 ) {
-  const { transactionId, accountId, day, pending, excluded, manual, twin } = transaction
+  const { transactionId, accountId, day, cents, currency, pending, excluded, manual, twin } = transaction
   const account = accounts.find((known) => known.accountId === accountId)
-  const { text, look } = transactionAmount(transaction, isSaved(budgets, transaction))
+  const shownCents = excluded ? cents : countedCents(transaction)
+  const { text, look } = transactionAmount({ ...transaction, cents: shownCents }, isSaved(budgets, transaction))
+  const bankAmount =
+    shownCents === cents
+      ? ''
+      : html`<span class="sr-only">De </span><s class="bank-amount text-xs text-muted">${money(Math.abs(cents), currency)}</s><span class="sr-only"> conta</span> `
   return html`<div role="row" id="transaction-${transactionId}" class="transaction relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-line last:border-0 hover:bg-surface ${COLUMNS} ${excluded ? 'excluded py-2 pr-4 pl-8 text-sm text-muted' : 'px-4 py-3'}">
 <span role="cell" class="flex min-w-0 items-baseline gap-2"><button type="button" value="${transactionId}" class="transaction-name min-w-0 cursor-pointer truncate text-left after:absolute after:inset-0 ${excluded ? '' : 'font-medium'}" data-on:click="@get('/transactions/sheet?id=' + encodeURIComponent(el.value))">${nameOf(transaction)}</button><span class="hidden shrink-0 text-sm text-muted group-data-[by=amount]/list:inline">${shortDayLabel(day)}</span></span>
 <span class="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-sm text-muted lg:contents"><span role="cell" class="flex min-w-0 shrink-0 items-center gap-x-2 max-lg:max-w-3/5 lg:flex-wrap">${label(transaction, tags)}${twin ? html`<span class="twin shrink-0 rounded-sm border border-ink px-1 font-medium text-ink">Parece repetida</span>` : ''}${changeMark(transactionId, marks?.get(transactionId))}</span>
 ${budgetCell(transaction, budgets)}
 <span role="cell" class="min-w-18 truncate max-lg:ml-auto max-lg:pl-2">${accountOrigin(account)}${pending ? ' · pendente' : ''}${manual ? ' · à mão' : ''}</span></span>
-<span role="cell" class="col-start-2 row-start-1 text-right tabular-nums lg:col-start-5 ${excluded ? 'line-through' : look}">${text}</span></div>`
+<span role="cell" class="col-start-2 row-start-1 whitespace-nowrap text-right tabular-nums lg:col-start-5 ${excluded ? 'line-through' : look}">${bankAmount}${text}</span></div>`
 }
 
 /** Um painel só, com uma faixa a cada dia novo ou, pela ordem do valor, sem faixas. */

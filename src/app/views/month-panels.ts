@@ -95,12 +95,20 @@ function bars({ income, spent, saved }: MonthSummary, scale: number) {
 const swatch = (look: string) => html`<span class="size-3 shrink-0 rounded-[3px] ${look}" aria-hidden="true"></span>`
 const resultLabel = (left: number) => (left < 0 ? 'Faltou' : 'Sobrou')
 
+/** À parte das barras: a mesma sobra passa por todos os meses seguintes. */
+function carryNote({ carry }: MonthSummary) {
+  if (!carry?.cents) return ''
+  const text = carry.cents < 0 ? `Menos ${reais(-carry.cents)} de falta` : `Mais ${reais(carry.cents)} de sobra`
+  return html`<p class="carry-note mt-2 text-sm text-muted tabular-nums">${text} do mês anterior.</p>`
+}
+
 /** Os valores do mês escolhido no gráfico, que também servem de legenda. */
-function monthDetails({ month, income, spent, saved, left }: MonthSummary, isShown: boolean) {
+function monthDetails(summary: MonthSummary, isShown: boolean) {
+  const { month, income, spent, saved, left } = summary
   const value = (label: string, cents: number, look: string, mark: ReturnType<typeof swatch> | '' = '') =>
     html`<div><dt class="flex items-center gap-1.5 text-sm text-muted">${mark}${label}</dt><dd class="font-semibold tabular-nums ${look}">${reais(cents)}</dd></div>`
   return html`<div class="month-details" data-attr:hidden="$_shown_month !== '${month}'" ${isShown ? '' : 'hidden'}><h3 class="font-medium">${monthLabel(month)}</h3>
-<dl class="mt-1 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">${value('Entrou', income, 'text-good', swatch('bg-good'))}${value('Gastou', spent, 'text-bad', swatch('bg-bad'))}${value('Guardou', saved, 'text-saved', swatch('bg-saved'))}${value(resultLabel(left), Math.abs(left), left < 0 ? 'text-bad' : 'text-good')}</dl></div>`
+<dl class="mt-1 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">${value('Entrou', income, 'text-good', swatch('bg-good'))}${value('Gastou', spent, 'text-bad', swatch('bg-bad'))}${value('Guardou', saved, 'text-saved', swatch('bg-saved'))}${value(resultLabel(left) + ' no mês', Math.abs(left), left < 0 ? 'text-bad' : 'text-good')}</dl>${carryNote(summary)}</div>`
 }
 
 /** Cada mês é um botão: os valores aparecem ao tocar, ao passar o mouse e ao chegar pelo teclado. */
