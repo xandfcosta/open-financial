@@ -23,7 +23,9 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 - **Orçamento** (`budget`): um dos seis destinos do dinheiro do mês, com ID fixo. Em Metas e
   Liberdade Financeira o dinheiro é **guardado**: não conta como gasto e nunca aparece negativo.
 - **Divisão** (`plan`): a fatia de cada orçamento num mês e a **base** que elas dividem, que é o que
-  entrou no mês ou um valor fixo. As fatias somam sempre 100%.
+  entrou no mês, com a sobra do anterior, ou um valor fixo. As fatias somam sempre 100%.
+- **Sobra** (`carry`): o que restou de todos os meses anteriores e entra no mês. Negativa, é a
+  **falta**. Um mês **fecha** no dia 5 do seguinte, e só então a sobra dele passa adiante.
 - **Conexão** (`connection`): um banco que o dono ligou no Pluggy, com um Item ID. O nome vem do
   Pluggy, ou do código do banco quando ela passa pelo Meu Pluggy. O dono pode dar outro
   (`BankNamed`), que vale em todos os aparelhos.

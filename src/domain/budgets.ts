@@ -20,15 +20,21 @@ export const BUDGETS: readonly Budget[] = INITIAL
 /** 100%. As fatias são centésimos de por cento, inteiros, para a soma ser exata. */
 export const WHOLE = 10_000
 export type Shares = Record<BudgetId, number>
-/** Como um mês é dividido. `base` nula divide o que entrou no mês; senão, é um valor fixo em centavos. */
+/** Como um mês é dividido. `base` nula divide o que entrou no mês, com a sobra do anterior; senão, é um valor fixo em centavos. */
 export type MonthPlan = { shares: Shares; base: number | null }
 export const DEFAULT_PLAN: MonthPlan = {
   shares: Object.fromEntries(INITIAL.map(({ id, share }) => [id, share])) as Shares,
   base: null,
 }
 
-/** O que os eventos dizem dos orçamentos. `tagBudgets` traz, de cada tag, o orçamento a partir de cada mês. */
-export type Budgets = { plans: Record<string, MonthPlan>; tagBudgets: Record<string, Record<string, string>> }
+/** O que os eventos dizem dos orçamentos. */
+export type Budgets = {
+  plans: Record<string, MonthPlan>
+  /** De cada tag, o orçamento a partir de cada mês. */
+  tagBudgets: Record<string, Record<string, string>>
+  /** Ausente, a sobra conta desde o primeiro mês do histórico. */
+  carryStart?: string
+}
 export const NO_BUDGETS: Budgets = { plans: {}, tagBudgets: {} }
 
 export const budgetWith = (id: string | undefined) => BUDGETS.find((budget) => budget.id === id)
@@ -52,6 +58,7 @@ export function applyToBudgets(current: Budgets, fact: Fact): Budgets {
     const { month, shares, base } = fact
     return { ...current, plans: { ...current.plans, [month]: { shares, base } } }
   }
+  if (fact.type === 'CarryStartSet') return { ...current, carryStart: fact.month }
   if (fact.type === 'TagBudgetSet') {
     const { tagId, month, budgetId } = fact
     const months = { ...current.tagBudgets[tagId], [month]: budgetId }
@@ -59,6 +66,10 @@ export function applyToBudgets(current: Budgets, fact: Fact): Budgets {
   }
   return current
 }
+
+/** Vazio quando nada muda ou o mês ainda não começou. */
+export const setCarryStart = (budgets: Budgets, month: string, currentMonth: string): Fact[] =>
+  month > currentMonth || budgets.carryStart === month ? [] : [{ type: 'CarryStartSet', month }]
 
 const latestUntil = (months: string[], month: string) =>
   months
@@ -181,8 +192,11 @@ export type MonthBudget = {
   foreign: number
 }
 
-/** O mês dividido, em centavos de real. `transactions` são todas as do mês. */
-export function monthBudget(budgets: Budgets, transactions: Transaction[], month: string): MonthBudget {
+/**
+ * O mês dividido, em centavos de real. `transactions` são todas as do mês. `surplus` é a sobra que ele recebeu: aumenta
+ * a base, e não o que entrou.
+ */
+export function monthBudget(budgets: Budgets, transactions: Transaction[], month: string, surplus = 0): MonthBudget {
   const counted = transactions.filter(({ excluded }) => !excluded)
   const used = new Map<BudgetId, Amount>()
   const untagged = { count: 0, cents: 0 }
@@ -204,7 +218,7 @@ export function monthBudget(budgets: Budgets, transactions: Transaction[], month
     }
   }
   const plan = planOf(budgets, month)
-  const base = plan.base ?? income
+  const base = plan.base ?? income + surplus
   const limits = limitsOf(base, plan.shares)
   const lines = BUDGETS.map((budget) => ({
     ...budget,

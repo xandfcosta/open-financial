@@ -55,6 +55,7 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
       return { id, clock, title: change.name ?? 'Nome automático', what: 'Nome do banco' }
     if (change.type === 'RecurrenceSet')
       return { id, clock, title: change.description, what: change.recurring ? 'Recorrente' : 'Não é recorrente' }
+    if (change.type === 'CarryStartSet') return { id, clock, title: monthLabel(change.month), what: 'Começo da sobra' }
     if (change.type === 'BudgetPlanSet')
       return { id, clock, title: monthLabel(change.month), what: 'Divisão do orçamento' }
     if (change.type === 'CardBillDaysSet' || change.type === 'AccountNamed') {

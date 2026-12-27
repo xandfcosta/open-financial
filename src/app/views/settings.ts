@@ -1,18 +1,23 @@
 import { html } from 'hono/html'
 import { LOOKS, type Look } from '../../domain/ports.ts'
 import type { AppVersion } from '../deps.ts'
+import { monthLabel } from '../format.ts'
 import { type BanksData, bankSettings } from './banks.ts'
+import { commandInput, NEW_COMMAND } from './command.ts'
 import { type DriveData, driveSettings } from './drive.ts'
 import { waiting } from './feedback.ts'
+import { option } from './filters.ts'
 import { mainClass } from './layout.ts'
 import { chevron, problemText } from './rows.ts'
 import { closedSheet, sheet } from './sheet.ts'
 import { versionSettings } from './version.ts'
 
+export type CarryStartData = { months: string[]; chosen: string }
 /** `drive` é ausente quando o app foi gerado sem ele. */
 export type ConnectionsData = { drive?: DriveData; banks: BanksData }
 export type SettingsData = {
   connections: ConnectionsData
+  carryStart: CarryStartData
   look: Look
   persistent: boolean
   version: AppVersion
@@ -21,6 +26,12 @@ export type SettingsData = {
 /** A parte dos Ajustes que se atualiza sozinha. */
 export const connectionSettings = ({ drive, banks }: ConnectionsData) =>
   html`<div id="connections" class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">${drive ? driveSettings(drive) : ''}${bankSettings(banks)}</div>`
+
+export const carrySettings = ({ months, chosen }: CarryStartData) =>
+  html`<form id="carry-start" autocomplete="off" class="panel mt-4" data-on:change="${NEW_COMMAND}; @post('/carry-start', {contentType: 'form'})">${commandInput}
+<h2>Sobra do mês</h2>
+<p class="text-sm text-muted">O que sobra num mês passa para o seguinte. Antes do mês escolhido, nada é somado.</p>
+<label class="mt-3 block text-sm font-medium sm:max-w-xs">Começar em <select class="field min-h-11" name="month">${months.map((month) => option(month, monthLabel(month), chosen))}</select></label></form>`
 
 const LOOK_LABELS: Record<Look, string> = { system: 'Igual ao sistema', light: 'Clara', dark: 'Escura' }
 
@@ -52,11 +63,12 @@ ${eraseProblem()}
 <button type="button" id="confirm-erase" class="button w-full bg-bad" data-on:click="@post('/erase')" data-indicator:_erasing ${waiting('_erasing', 'Apagar tudo deste aparelho', 'Apagando…')}>Apagar tudo deste aparelho</button>`,
   })
 
-export const settings = ({ connections, look, persistent, version }: SettingsData) => {
+export const settings = ({ connections, carryStart, look, persistent, version }: SettingsData) => {
   const row = 'flex min-h-14 w-full cursor-pointer items-center gap-4 py-2 text-left hover:underline'
   return html`<main id="settings" class="${mainClass}">
 <h1>Ajustes</h1>
 ${connectionSettings(connections)}
+${carrySettings(carryStart)}
 ${lookSettings(look)}
 <section class="panel mt-4"><h2>Este aparelho</h2>
 <ul class="divide-y divide-line"><li><a id="export" class="${row}" href="/export"><span class="min-w-0 flex-1">Exportar tudo<span class="block text-sm text-muted">Um arquivo com o histórico completo, sem as chaves</span></span>${chevron}</a></li>

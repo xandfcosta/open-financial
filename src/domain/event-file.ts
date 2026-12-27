@@ -130,6 +130,7 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
   ManualTransactionDeleted: { transactionId: isText, accountId: isText },
   TransactionsMerged: { transactionId: isText, accountId: isText, manualId: isText },
   TwinDismissed: { transactionId: isText, accountId: isText, otherId: isText },
+  CarryStartSet: { month: isMonth },
   RecurrenceSet: { description: isText, recurring: (value) => typeof value === 'boolean' },
   TagSet: { transactionId: isText, accountId: isText, tagId: (value) => value === null || isText(value) },
 }

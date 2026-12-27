@@ -890,6 +890,7 @@ try {
             month: ['income', 'spent', 'saved', 'left'].map((id) => document.getElementById(id).textContent).join(' '),
             states: [...document.querySelectorAll('.budget')].map((e) => e.id + e.dataset.state).join(),
             spent: cents(document.getElementById('spent').textContent),
+            shortfall: cents(document.getElementById('carry')?.textContent.match(/(.*) de falta/)?.[1] ?? '0'),
             byDay: sum('#spent-by-day a', (e) => e.getAttribute('aria-label').split(': ')[1]),
             byTag: sum('.spent-tag', (e) => e.lastElementChild.textContent),
           }
@@ -899,7 +900,9 @@ try {
       await page.goto(BASE + '/')
       const home = await read()
       expect(home.month === budget.month && home.states === budget.states, JSON.stringify([home, budget]))
-      expect(home.byDay === home.spent && home.byTag === home.spent && home.spent > 0, JSON.stringify(home))
+      // A falta do mês anterior soma no que se gastou, mas não é gasto de nenhum dia nem de nenhuma tag.
+      const spentInMonth = home.spent - home.shortfall
+      expect(home.byDay === spentInMonth && home.byTag === spentInMonth && spentInMonth > 0, JSON.stringify(home))
       if (screenshots) await page.screenshot({ path: join(screenshots, 'home.png'), fullPage: true })
       await page.locator('.spent-tag', { hasText: 'Alimentação' }).click()
       await visible('.transaction', 'Supermercado')
@@ -912,6 +915,42 @@ try {
       expect((await page.locator('[role=table] h3').count()) === 1, 'mostrou mais de um dia')
     },
   )
+  await check('a sobra do mês anterior entra no resultado e na base dos orçamentos', async () => {
+    const cents = async (id) => Number((await page.innerText(id)).replace(/[^\d]/g, ''))
+    for (const path of ['/', '/budget']) {
+      await page.goto(BASE + path)
+      // Até o dia 4, o mês anterior ainda não fechou.
+      if (today.getUTCDate() < 5) await visible('#carry-waiting', 'entra no dia 5')
+      else await visible('#carry', ' de ')
+      const own = (await cents('#income')) - (await cents('#spent')) - (await cents('#saved'))
+      expect((await cents('#left')) === Math.abs(own), 'o resultado não bate com o que entrou e saiu')
+    }
+    const income = await cents('#income')
+    expect((await cents('#budget-base')) === income, 'os orçamentos não dividem o que entrou com a sobra')
+    await page.click('#adjust-budget')
+    expect((await cents('#plan-income')) === income, 'o ajuste mostra outra base')
+  })
+  await check('a sobra parte do zero no mês escolhido nos Ajustes', async () => {
+    const choice = page.locator('#carry-start select')
+    await page.goto(BASE + '/settings')
+    const [current] = await choice.locator('option').evaluateAll((options) => options.map(({ value }) => value))
+    const first = await choice.inputValue()
+    expect(first < current, 'não começou no primeiro mês do histórico')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'carry-start.png'), fullPage: true })
+    const choose = async (month) => {
+      await page.goto(BASE + '/settings')
+      await choice.selectOption(month)
+      await visible('#toast', 'Começo da sobra salvo.')
+      await page.reload()
+      expect((await choice.inputValue()) === month, 'não guardou o mês')
+      await page.goto(BASE + '/')
+      await page.locator('#left').waitFor()
+    }
+    await choose(current)
+    expect((await page.locator('#carry, #carry-waiting').count()) === 0, 'o mês inicial recebeu sobra')
+    await choose(first)
+    await page.locator('#carry, #carry-waiting').first().waitFor()
+  })
   await check('o mês a mês mostra os valores pelo teclado e guarda a escolha depois de sincronizar', async () => {
     await page.goto(BASE + '/')
     const name = await page.locator('.month-details:visible h3').textContent()
@@ -1086,11 +1125,19 @@ try {
     const totals = async (date = day) => {
       await page.goto(BASE + '/?month=' + date.slice(0, 7))
       const cents = async (id) => Number((await page.innerText(id)).replace(/[^\d]/g, ''))
-      return { income: await cents('#income'), spent: await cents('#spent') }
+      const note = (await page.locator('#carry').count()) ? await page.innerText('#carry') : ''
+      const carry = note && (await cents('#carry')) * (note.includes('falta') ? -1 : 1)
+      // Só do próprio mês: a sobra e a falta do anterior são conferidas à parte.
+      return {
+        income: (await cents('#income')) - Math.max(0, carry),
+        spent: (await cents('#spent')) - Math.max(0, -carry),
+        carry,
+      }
     }
     const expectTotals = async (wanted, message, date) => {
       const found = await totals(date)
       expect(found.income === wanted.income && found.spent === wanted.spent, message + ': ' + JSON.stringify(found))
+      return found
     }
     const before = await totals()
     const otherBefore = await totals(otherDay)
@@ -1119,7 +1166,8 @@ try {
     await openSheet('Feira livre')
     await saveManual({ day: otherDay })
     await rowOf('Feira livre').waitFor({ state: 'detached' })
-    await expectTotals(before, 'o mês antigo continuou contando')
+    const moved = await expectTotals(before, 'o mês antigo continuou contando')
+    if (before.carry) expect(moved.carry === before.carry - 1234, 'o gasto de um mês anterior não mudou a sobra')
     await expectTotals({ ...otherBefore, spent: otherBefore.spent + 1234 }, 'o mês novo não contou', otherDay)
 
     await page.goto(listOf(otherDay))

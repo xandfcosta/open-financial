@@ -52,6 +52,8 @@ export type Fact =
   | { type: 'TagBudgetSet'; tagId: string; budgetId: string; month: string }
   /** Só desta transação. Nulo volta ao orçamento da tag. */
   | { type: 'TransactionBudgetSet'; transactionId: string; accountId: string; budgetId: string | null }
+  /** O mês (AAAA-MM) em que a sobra começa a ser contada, do zero. */
+  | { type: 'CarryStartSet'; month: string }
   /** O dono disse se o gasto se repete todo mês. Vale para todos com este nome, comparado sem os números. */
   | { type: 'RecurrenceSet'; description: string; recurring: boolean }
   /** A transação que o dono criou, inteira. Outra com o mesmo ID é a correção dela. */

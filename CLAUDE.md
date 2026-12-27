@@ -58,6 +58,11 @@ errada; não contorne a regra com `biome-ignore`.
 - O Início e o Orçamento somam com o mesmo `monthBudget`: um número novo sai dele ou de `month-summary.ts`.
 - O ajuste ainda não salvo mora no `sessionStorage` da aba, por mês. Só o que foi salvo vira evento.
 
+**Sobra do mês** ([0026](adr/0026-a-sobra-do-mes-e-calculada-e-passa-adiante.md))
+- É calculada na leitura (`carryInto`) e nunca gravada. O dono escolhe o mês em que ela começa (`CarryStartSet`).
+- Soma em "Entrou" (a falta, em "Gastou") só no resultado do mês, com o valor dela embaixo. A sobra aumenta a base
+  dos orçamentos (`surplusOf`). Não entra nos gastos por dia e por tag nem nas barras do mês a mês.
+
 **Fora do mês** ([0017](adr/0017-dinheiro-que-so-muda-de-lugar-e-reconhecido-na-leitura.md))
 - Transferência entre contas do dono e pagamento de fatura saem das somas, e nunca da lista.
 - O reconhecimento é calculado na leitura (`markOwnMovements`). A escolha do dono sempre vale mais.

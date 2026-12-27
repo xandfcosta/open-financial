@@ -120,7 +120,7 @@ export function project(events: Iterable<LedgerEvent>) {
       tags = applyToTags(tags, event)
     } else if (event.type === 'BankNamed') {
       bankNames = applyToBankNames(bankNames, event)
-    } else if (event.type === 'BudgetPlanSet' || event.type === 'TagBudgetSet') {
+    } else if (event.type === 'BudgetPlanSet' || event.type === 'TagBudgetSet' || event.type === 'CarryStartSet') {
       budgets = applyToBudgets(budgets, event)
     } else if (event.type === 'RecurrenceSet') {
       recurring = applyToRecurring(recurring, event)

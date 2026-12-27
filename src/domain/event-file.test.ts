@@ -120,6 +120,7 @@ test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
       manualId: 'manual-1',
     },
     TwinDismissed: { type: 'TwinDismissed', transactionId: 'manual-1', accountId: 'a1', otherId: 'a1:t1' },
+    CarryStartSet: { type: 'CarryStartSet', month: '2026-08' },
     RecurrenceSet: { type: 'RecurrenceSet', description: 'Academia', recurring: false },
     AccountNamed: { type: 'AccountNamed', accountId: 'a1', name: 'Dia a dia' },
     TagCreated: { type: 'TagCreated', tagId: 'custom:viagem', name: 'Viagem' },
