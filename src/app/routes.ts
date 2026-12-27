@@ -38,7 +38,16 @@ import { isKind, isOrder, ORDERS, type TransactionFilter } from '../domain/trans
 import { createActivity } from './activity.ts'
 import { forgetCredential, hasBanks, isComplete, readCredential, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
-import { disconnectDrive, driveStatus, finishLogin, readToken, shouldRenewAlone, startLogin } from './drive.ts'
+import {
+  disconnectDrive,
+  driveStatus,
+  finishLogin,
+  isHiddenRenewalDue,
+  readToken,
+  shouldRenewAlone,
+  startHiddenRenewal,
+  startLogin,
+} from './drive.ts'
 import { createExchange } from './exchange.ts'
 import { capitalize } from './format.ts'
 import { createPending } from './pending.ts'
@@ -59,6 +68,7 @@ import {
   toSendRow,
 } from './views/drive.ts'
 import { toast } from './views/feedback.ts'
+import { hiddenRenewal } from './views/hidden-renewal.ts'
 import { findGroup, investmentResults, investmentSheet, investmentsPage } from './views/investments.ts'
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
 import { manualProblem, newTransactionSheet } from './views/manual.ts'
@@ -156,9 +166,15 @@ export function createApp(deps: Deps) {
     status?: 200 | 404
     /** Falso na página que só passa pela tela: ela não deve começar nenhum trabalho. */
     isLive?: boolean
+    /** Só a volta do Google abre dentro de outra página, que é sempre do próprio app. */
+    isFramed?: boolean
   }
   type Render = (c: Context) => Fragment | Promise<Fragment>
-  async function page(c: Context, { title, section, status = 200, isLive = true }: PageOptions, render: Render) {
+  async function page(
+    c: Context,
+    { title, section, status = 200, isLive = true, isFramed = false }: PageOptions,
+    render: Render,
+  ) {
     // Lida antes do conteúdo: se algo mudar no meio, a conexão ao vivo atualiza a tela.
     const revision = await readRevision()
     const content = await render(c)
@@ -166,7 +182,7 @@ export function createApp(deps: Deps) {
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
     c.header(
       'Content-Security-Policy',
-      `default-src 'self'; script-src 'self' 'nonce-${nonce}'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+      `default-src 'self'; script-src 'self' 'nonce-${nonce}'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'self' ${drive?.loginOrigin ?? ''}; frame-ancestors ${isFramed ? "'self'" : "'none'"}`,
     )
     c.header('Cache-Control', 'no-store')
     c.header('Referrer-Policy', 'no-referrer')
@@ -733,6 +749,7 @@ export function createApp(deps: Deps) {
       let shownRevision = signals.revision
       let shownChanges = signals.changes
       let shownBadge = ''
+      let hasAskedRenewal = false
       if (exchange && deps.isOnline() && canGoOn()) keepAlive(exchange.check())
 
       while (isWatched() && canGoOn()) {
@@ -741,9 +758,15 @@ export function createApp(deps: Deps) {
         const [revision, status] = await Promise.all([readRevision(), readSyncStatus(screen + search)])
         const isDue = status?.isOnline && !status.isRunning && status.now >= status.nextAt
         if (isDue && isWatched() && status.now - openedAt >= LET_OVERVIEW_START_MS) {
-          // Não renova o acesso ao Google: isso tiraria o dono da tela no meio do uso.
+          // Não vai ao Google renovar o acesso: isso tiraria o dono da tela no meio do uso.
           keepAlive(sync.run())
           status.isRunning = true
+        }
+        // Só depois de o Início ter a vez dele: ao abrir, é ele que vai ao Google.
+        const canRenew = !hasAskedRenewal && deps.isOnline() && now() - openedAt >= LET_OVERVIEW_START_MS
+        if (canRenew && isWatched() && (await isHiddenRenewalDue(deps))) {
+          hasAskedRenewal = true
+          await show(hiddenRenewal(now()))
         }
         const changesKey = status?.drive?.changes?.key ?? ''
         if (!status?.isRunning && revision !== shownRevision) {
@@ -877,10 +900,19 @@ export function createApp(deps: Deps) {
       )
     })
     // Endereço autorizado no Google Cloud: mudar aqui exige mudar lá.
-    app.get('/drive', (c) => page(c, { title: 'Google Drive', section: 'settings', isLive: false }, driveCallback))
+    app.get('/drive', (c) =>
+      page(c, { title: 'Google Drive', section: 'settings', isLive: false, isFramed: true }, driveCallback),
+    )
+    app.get('/drive/renew', async (c) => {
+      c.header('Cache-Control', 'no-store')
+      const url = await startHiddenRenewal(driveDeps)
+      return url ? c.redirect(url) : c.body(null, 204)
+    })
     app.post('/drive/token', async (c) => {
       const answer = await c.req.text()
-      const { returnTo, problem } = await exchange.whenIdle(() => finishLogin(driveDeps, answer))
+      const { returnTo, problem, isHidden } = await exchange.whenIdle(() => finishLogin(driveDeps, answer))
+      // A tela não abre de novo, então é daqui que a troca recomeça.
+      if (isHidden && !problem) c.executionCtx.waitUntil(exchange.check())
       if (!returnTo) return problem ? c.text(problem, 400) : c.text('/settings')
       // A sincronização parou para renovar o acesso: o Início a recomeça, mesmo se o Google recusou.
       // As outras telas trocam com o Drive assim que abrem.

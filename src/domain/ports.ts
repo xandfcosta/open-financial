@@ -89,6 +89,8 @@ export type DriveAccount = { email: string; name?: string }
 export interface Drive {
   /** Há internet até o Google? Não usa o acesso do dono. */
   isReachable(): Promise<boolean>
+  /** De onde vem a tela de login: o único site que o app aceita dentro de uma página dele. */
+  loginOrigin: string
   /** Endereço da tela de login. `silent` pede para renovar sem mostrar nada, e `choose`, para escolher a conta. */
   loginUrl(request: { state: string; silent: boolean; choose?: boolean; account?: string }): string
   readLogin(answer: string): DriveLogin

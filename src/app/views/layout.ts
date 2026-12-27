@@ -3,6 +3,7 @@ import type { Look } from '../../domain/ports.ts'
 import type { Fragment } from '../stream.ts'
 import { SYNC_EVERY_MS } from '../sync.ts'
 import { toastPlace } from './feedback.ts'
+import { renewalPlace } from './hidden-renewal.ts'
 import { lineIcon } from './icons.ts'
 import { sheetPlace } from './sheet.ts'
 
@@ -97,6 +98,7 @@ ${badge}
 ${content}
 ${sheetPlace}
 ${toastPlace}
+${renewalPlace}
 </body></html>`
 
 export const mainClass = 'mx-auto w-full max-w-5xl px-4 pb-28 pt-5 md:px-8 md:py-8'

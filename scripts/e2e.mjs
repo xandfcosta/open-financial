@@ -1824,6 +1824,48 @@ try {
     expect(!(await page.textContent('#sync-badge')).includes('Drive parado'), 'o aviso ficou depois de renovar')
     expect(google.logins === 1 && google.lastLogin.has('login_hint'), 'pediu a conta de novo')
   })
+  // Com a folga do app, este acesso entra nos últimos 5 minutos 3 segundos depois.
+  const connectBriefly = async (nextAnswer) => {
+    google.answer = { expires_in: '363' }
+    await page.goto(BASE + '/drive/connect')
+    await visible('#drive-settings', 'Conectado')
+    google.answer = nextAnswer
+    google.logins = 0
+    await page.goto(BASE + '/transactions')
+    await page.evaluate(() => (window.sameDocument = true))
+    await page.fill('[type=search]', 'digitando')
+  }
+  const askedGoogle = async () => {
+    for (let i = 0; i < 100 && !google.logins; i++) await page.waitForTimeout(100)
+    // Tempo para a conexão ao vivo pedir de novo, se fosse pedir.
+    await page.waitForTimeout(2500)
+    expect(google.logins === 1, google.logins + ' idas ao Google')
+    expect(google.lastLogin.get('prompt') === 'none' && google.lastLogin.has('login_hint'), 'mostraria uma tela')
+    expect(await page.evaluate(() => window.sameDocument), 'saiu da tela')
+    expect((await page.inputValue('[type=search]')) === 'digitando', 'perdeu o que o dono digitava')
+  }
+  await check('perto de vencer, o acesso se renova sem sair da tela', async () => {
+    await connectBriefly({ expires_in: '3599' })
+    await askedGoogle()
+    const policy = (path) => page.evaluate(async (at) => (await fetch(at)).headers.get('content-security-policy'), path)
+    expect((await policy('/drive')).includes("frame-ancestors 'self'"), 'a volta do Google não abriria na página')
+    expect(
+      (await policy('/settings')).includes("frame-ancestors 'none'"),
+      'outra página poderia abrir o app dentro dela',
+    )
+  })
+  await check('se o navegador barra a renovação escondida, o app não insiste nem mostra erro', async () => {
+    await connectBriefly({ error: 'login_required' })
+    await askedGoogle()
+    await page.goto(BASE + '/settings')
+    await visible('#drive-settings', 'Conectado')
+    await page.waitForTimeout(3500)
+    expect(google.logins === 1, 'insistiu na tela seguinte')
+    expect((await page.locator('#drive-problem').count()) === 0, 'mostrou erro')
+    google.answer = {}
+    await page.goto(BASE + '/drive/connect')
+    await visible('#drive-settings', 'Conectado')
+  })
   await check('cada mudança mostra se está na fila, sendo enviada ou se chegou, e a folha se esvazia', async () => {
     await page.goto(BASE + '/transactions')
     await openBadge()

@@ -6,8 +6,11 @@ const ACCESS = 'drive.access'
 const ACCOUNT = 'drive.account'
 // Folga para o acesso não vencer no meio de um envio.
 const MARGIN_MS = 60_000
+/** Quanto antes de o acesso vencer o app tenta renová-lo sem sair da tela. */
+const RENEW_BEFORE_MS = 5 * 60_000
 
-type Access = { token: string; expiresAt: number }
+/** `renewalAsked`: a página escondida já tentou renovar este acesso. Cada um só tem uma tentativa. */
+type Access = { token: string; expiresAt: number; renewalAsked?: boolean }
 type DriveDeps = { drive: Drive; secrets: Secrets; now: () => number }
 /** O que receber e enviar eventos precisam. */
 export type ExchangeDeps = DriveDeps & { driveReports: DriveReports; ledger: Ledger }
@@ -31,24 +34,27 @@ export async function driveStatus({ secrets, now }: Omit<DriveDeps, 'drive'>): P
   return { connected: true, expired: (JSON.parse(access) as Access).expiresAt <= now(), account }
 }
 
+const readAccess = async (secrets: Secrets) => JSON.parse((await secrets.read(ACCESS)) ?? 'null') as Access | null
+const saveAccess = (secrets: Secrets, access: Access) => secrets.save(ACCESS, JSON.stringify(access))
+
 /** O acesso, se ainda estiver no prazo. */
 export async function readToken({ secrets, now }: Omit<DriveDeps, 'drive'>) {
-  const access = JSON.parse((await secrets.read(ACCESS)) ?? 'null') as Access | null
+  const access = await readAccess(secrets)
   return access && access.expiresAt > now() ? access.token : undefined
 }
 
 /** Trata como vencido o acesso que o Google recusou, para o app oferecer a renovação. Um mais novo continua valendo. */
 export async function expireAccess(secrets: Secrets, token: string) {
-  const access = JSON.parse((await secrets.read(ACCESS)) ?? 'null') as Access | null
-  if (access?.token === token) await secrets.save(ACCESS, JSON.stringify({ token: '', expiresAt: 0 } satisfies Access))
+  const access = await readAccess(secrets)
+  if (access?.token === token) await saveAccess(secrets, { token: '', expiresAt: 0 })
 }
 
 /**
  * `silent` não mostra tela do Google, e `choose` pede a escolha da conta. `returnTo` é a tela que
  * pediu a renovação; sem ela, a volta é aos Ajustes.
  */
-type LoginRequest = { silent: boolean; choose?: boolean; returnTo?: string }
-type PendingLogin = { state: string; returnTo?: string }
+type LoginRequest = { silent: boolean; choose?: boolean; returnTo?: string; isHidden?: boolean }
+type PendingLogin = { state: string; returnTo?: string; isHidden?: boolean }
 
 /** Vale sair do app para renovar o acesso sem ninguém pedir? Uma recusa encerra as tentativas. */
 export async function shouldRenewAlone({ drive, driveReports, ...deps }: ExchangeDeps) {
@@ -58,13 +64,35 @@ export async function shouldRenewAlone({ drive, driveReports, ...deps }: Exchang
   return drive.isReachable()
 }
 
+/** Está na hora de renovar pela página escondida? Depois de uma ida ao Google sem sucesso, só com um toque. */
+export async function isHiddenRenewalDue({
+  driveReports,
+  secrets,
+  now,
+}: Pick<ExchangeDeps, 'driveReports' | 'secrets' | 'now'>) {
+  const access = await readAccess(secrets)
+  if (!access || access.renewalAsked || access.expiresAt - now() > RENEW_BEFORE_MS) return false
+  return !(await driveReports.last())?.renewalTried
+}
+
+/** O endereço para a página escondida, ou nada se não for a hora, se outra aba já pediu ou se falta internet. */
+export async function startHiddenRenewal(deps: Omit<ExchangeDeps, 'ledger'>) {
+  const { drive, secrets } = deps
+  if (!(await isHiddenRenewalDue(deps)) || !(await drive.isReachable())) return
+  const access = await readAccess(secrets)
+  if (!access) return
+  // Anotado antes de pedir: o navegador que barra a página escondida não dá resposta nenhuma.
+  await saveAccess(secrets, { ...access, renewalAsked: true })
+  return startLogin(deps, { silent: true, isHidden: true })
+}
+
 /** Devolve o endereço do login. Só a renovação indica a conta: conectar de novo permite trocá-la. */
 export async function startLogin(
   { drive, driveReports, secrets }: Omit<ExchangeDeps, 'ledger'>,
-  { silent, choose, returnTo }: LoginRequest,
+  { silent, choose, returnTo, isHidden }: LoginRequest,
 ) {
   const state = crypto.randomUUID()
-  await secrets.save(STATE, JSON.stringify({ state, returnTo } satisfies PendingLogin))
+  await secrets.save(STATE, JSON.stringify({ state, returnTo, isHidden } satisfies PendingLogin))
   // Anotado antes de sair: se o Google não responder, voltar ao app não recomeça tudo.
   if (silent && returnTo) await driveReports.save({ ...(await driveReports.last()), renewalTried: true })
   const isRenewal = silent || Boolean(returnTo)
@@ -83,19 +111,20 @@ export async function startLogin(
 export async function finishLogin(
   { drive, driveReports, secrets, now }: Omit<ExchangeDeps, 'ledger'>,
   answer: string,
-): Promise<{ returnTo?: string; problem?: string }> {
+): Promise<{ returnTo?: string; problem?: string; isHidden?: boolean }> {
   const login = drive.readLogin(answer)
   const pending = JSON.parse((await secrets.read(STATE)) ?? 'null') as PendingLogin | null
-  await secrets.forget(STATE)
-  // Sem esta conferência, outro site poderia ligar o app à conta de outra pessoa.
+  // Sem esta conferência, outro site poderia ligar o app à conta de outra pessoa. O pedido continua
+  // valendo: a resposta estranha pode ser a da página escondida, com outra ida ao Google em andamento.
   if (!pending || login.state !== pending.state)
     return { problem: 'Esta resposta do Google não corresponde a um pedido deste app.' }
-  const { returnTo } = pending
-  if ('refusal' in login) return { returnTo, problem: login.refusal }
-  await secrets.save(
-    ACCESS,
-    JSON.stringify({ token: login.token, expiresAt: now() + login.lifetimeMs - MARGIN_MS } satisfies Access),
-  )
+  await secrets.forget(STATE)
+  const { returnTo, isHidden } = pending
+  if ('refusal' in login) return { returnTo, isHidden, problem: login.refusal }
+  const lifetimeMs = login.lifetimeMs - MARGIN_MS
+  // Um acesso que já nasce perto do fim faria a página escondida pedir outro sem parar.
+  const renewalAsked = lifetimeMs <= RENEW_BEFORE_MS || undefined
+  await saveAccess(secrets, { token: login.token, expiresAt: now() + lifetimeMs, renewalAsked })
   // Sem a conta a conexão vale do mesmo jeito; só a renovação pode pedir a escolha da conta.
   const [account, previous] = await Promise.all([
     drive.account(login.token).catch(() => undefined),
@@ -111,7 +140,7 @@ export async function finishLogin(
     pause: undefined,
     delivered: report && deliveredSpans(report),
   })
-  return { returnTo }
+  return { returnTo, isHidden }
 }
 
 /** Só neste aparelho: revogar no Google derrubaria também os outros. */

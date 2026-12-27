@@ -115,6 +115,8 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
         () => false,
       ),
 
+    loginOrigin: new URL(loginUrl).origin,
+
     loginUrl({ state, silent, choose, account }) {
       const query = new URLSearchParams({
         client_id: clientId,

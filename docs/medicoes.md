@@ -40,6 +40,8 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Arquivo gravado num aparelho e lido em outro | passou, no Drive de verdade |
 | Renovar o acesso com `prompt=none`, com várias contas abertas | recusado: `interaction_required` |
 | O mesmo, indicando a conta em `login_hint` | renovou sem tela |
+| O mesmo, numa página escondida dentro do app, no Chrome do computador | renovou em 0,6 s, sem sair da tela |
+| Trocar o código ou renovar sem o Client Secret, com PKCE | recusado: `client_secret is missing` |
 | Android, pelo Tailscale: instalar, Drive, renovação e offline | passou, em teste manual |
 | Tela bloqueada durante um `@get` | o Datastar recomeça do zero, salvo com `openWhenHidden: true` |
 | Armazenamento persistente | não concedido neste ambiente |
@@ -60,6 +62,7 @@ Os eventos são inventados e repetitivos, então dados reais devem comprimir men
   datas e presença do `providerId`.
 - Paginação com muitas transações contra a API de verdade.
 - Renovação do acesso ao Drive depois de dias sem uso.
+- Renovação na página escondida no Android e no Firefox.
 - iPhone.
 - Android com a tela bloqueada por muito tempo.
 - Firefox.
