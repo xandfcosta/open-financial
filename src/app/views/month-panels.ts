@@ -1,11 +1,14 @@
 import { html } from 'hono/html'
 import { BUDGET_CURRENCY, type BudgetLine } from '../../domain/budgets.ts'
 import { daysIn } from '../../domain/day.ts'
-import type { MonthSummary, TagSpent } from '../../domain/month-summary.ts'
+import type { MonthSummary, TagTotal } from '../../domain/month-summary.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { NO_TAG } from '../../domain/transaction-filter.ts'
 import { compactReais, dayLabel, monthLabel, movement, scaleMarks, shortMonthLabel } from '../format.ts'
+import type { Fragment } from '../stream.ts'
 import { budgetSummary, reais } from './budgets.ts'
+import { lineIcon } from './icons.ts'
+import { picker } from './picker.ts'
 import { SEGMENTS, segment } from './segment.ts'
 import { tagBarColor, tagDot } from './tags.ts'
 
@@ -52,19 +55,65 @@ export function spendingCalendar({
 <ol class="mt-1 grid grid-cols-7 gap-1">${days}</ol>${fromOthers ? html`<p id="spent-from-others" class="mt-3 text-sm text-muted tabular-nums">Mais ${reais(fromOthers)} de dias de outros meses, que contam neste.</p>` : ''}</section>`
 }
 
-export function tagPanel({ month, tags, spent }: { month: string; tags: Tag[]; spent: TagSpent[] }) {
-  const largest = Math.max(...spent.map(({ cents }) => cents))
-  const rows = spent.map(({ tagId, cents }) => {
+export type TagPanelData = {
+  month: string
+  tags: Tag[]
+  spent: TagTotal[]
+  income: TagTotal[]
+  /** Quantos gastos do mês ainda não têm tag. */
+  untagged: number
+}
+
+/** Os dois lados do cartão. `note` explica o total, que o dono vê ao tocar no "i". */
+const TAG_SIDES = {
+  spent: {
+    label: 'Despesas',
+    total: 'text-bad',
+    row: 'spent-tag',
+    empty: 'Nenhuma despesa neste mês.',
+    note: 'Tudo o que saiu e conta no mês, menos o que você guardou em Metas e Liberdade Financeira. A falta do mês anterior, as transferências entre suas contas e os pagamentos de fatura ficam fora.',
+  },
+  income: {
+    label: 'Receitas',
+    total: 'text-good',
+    row: 'income-tag',
+    empty: 'Nenhuma receita neste mês.',
+    note: 'Tudo o que entrou e conta no mês. A sobra do mês anterior e as transferências entre suas contas ficam fora.',
+  },
+}
+type TagSide = keyof typeof TAG_SIDES
+
+function tagTotals(side: TagSide, { month, tags, [side]: totals }: TagPanelData) {
+  const { label, total, row, empty, note } = TAG_SIDES[side]
+  const largest = Math.max(...totals.map(({ cents }) => cents))
+  const rows = totals.map(({ tagId, cents }) => {
     const tag = tags.find((known) => known.tagId === tagId)
     const name = tag?.name ?? (tagId ? 'Outra tag' : 'Sem tag')
     const dot = tag
       ? tagDot(tag)
       : html`<span class="size-3 shrink-0 rounded-full border border-dashed border-edge"></span>`
-    return html`<li><a class="spent-tag grid min-h-10 grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] items-center gap-3 hover:underline" href="/transactions?month=${month}&tag=${encodeURIComponent(tagId ?? NO_TAG)}"><span class="flex min-w-0 items-center gap-2">${dot}<span class="truncate">${name}</span></span>
+    return html`<li><a class="${row} grid min-h-10 grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] items-center gap-3 hover:underline" href="/transactions?month=${month}&kind=${side}&tag=${encodeURIComponent(tagId ?? NO_TAG)}"><span class="flex min-w-0 items-center gap-2">${dot}<span class="truncate">${name}</span></span>
 <svg viewBox="0 0 100 4" preserveAspectRatio="none" class="h-2 w-full overflow-hidden rounded-full bg-surface" aria-hidden="true"><rect width="${(cents / largest) * 100}" height="4" class="${tag ? tagBarColor(tag) : 'fill-edge'}"/></svg><span class="min-w-22 text-right tabular-nums">${reais(cents)}</span></a></li>`
   })
-  return html`<section id="spent-by-tag" class="panel"><div class="flex items-baseline justify-between gap-4"><h2>Gastos por tag</h2><a class="link text-sm" href="/tags">Ver tags</a></div>
-${rows.length ? html`<ul class="mt-2">${rows}</ul>` : html`<p class="mt-3 text-muted">Nenhum gasto neste mês.</p>`}</section>`
+  const sum = totals.reduce((all, { cents }) => all + cents, 0)
+  const noteId = `tag-${side}-note`
+  return html`<p class="mt-2 flex items-center gap-1"><span class="text-sm text-muted">${label}</span><button type="button" class="grid size-11 cursor-pointer place-items-center rounded-full text-muted hover:text-ink" popovertarget="${noteId}" aria-label="O que entra em ${label.toLowerCase()}">${lineIcon('M12 11v5M12 8h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18')}</button><strong id="tag-${side}-total" class="ml-auto font-semibold tabular-nums ${total}">${reais(sum)}</strong></p>
+${picker({ id: noteId, title: label, content: html`<p class="text-sm">${note}</p>` })}
+${rows.length ? html`<ul>${rows}</ul>` : html`<p class="mt-1 text-muted">${empty}</p>`}`
+}
+
+const untaggedNote = (month: string, count: number) =>
+  count
+    ? html`<p id="untagged" class="mt-2 flex items-center justify-between gap-4 border-t border-line pt-2 text-sm text-muted"><span><strong class="font-semibold tabular-nums">${count}</strong> ${count === 1 ? 'gasto sem tag' : 'gastos sem tag'}</span><button type="button" id="triage" class="link min-h-11 cursor-pointer" data-on:click="@get('/transactions/sheet?triage=${month}')">Dar tags</button></p>`
+    : ''
+
+/** Despesas ou receitas, uma de cada vez. O aviso do que falta marcar só existe aqui. */
+export function tagPanel(data: TagPanelData) {
+  const side = (name: TagSide, more: Fragment | '' = '') =>
+    html`<div id="tag-${name}" data-attr:hidden="$_tag_side !== '${name}'" ${name === 'spent' ? '' : 'hidden'}>${tagTotals(name, data)}${more}</div>`
+  return html`<section id="by-tag" class="panel" data-signals__ifmissing="{_tag_side: 'spent'}"><div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><h2>Por tag</h2>
+<div role="radiogroup" aria-label="O que mostrar" class="${SEGMENTS}">${segment('tag_side', 'spent', TAG_SIDES.spent.label, true)}${segment('tag_side', 'income', TAG_SIDES.income.label, false)}</div></div>
+${side('spent', untaggedNote(data.month, data.untagged))}${side('income')}</section>`
 }
 
 export const budgetPanel = (month: string, lines: BudgetLine[]) =>

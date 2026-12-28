@@ -1,10 +1,10 @@
 import { html } from 'hono/html'
-import type { MonthSummary, NetWorth, TagSpent } from '../../domain/month-summary.ts'
+import type { MonthSummary, NetWorth } from '../../domain/month-summary.ts'
 import type { Account } from '../../domain/projection.ts'
 import { money, monthLabel } from '../format.ts'
-import { type BudgetData, foreignNote, monthNav, monthResult, outsidePanels, type ShownMonth } from './budgets.ts'
+import { type BudgetData, foreignNote, monthNav, monthResult, type ShownMonth, unassignedPanel } from './budgets.ts'
 import { mainClass } from './layout.ts'
-import { budgetPanel, historyPanel, spendingCalendar, tagPanel } from './month-panels.ts'
+import { budgetPanel, historyPanel, spendingCalendar, type TagPanelData, tagPanel } from './month-panels.ts'
 import { type TransactionListData, transactionTable } from './transaction-list.ts'
 
 export type OverviewData = BudgetData &
@@ -14,7 +14,7 @@ export type OverviewData = BudgetData &
     /** Falso no mês em que o banco não mostrou nenhuma transação. */
     hasTransactions: boolean
     byDay: Map<string, number>
-    byTag: TagSpent[]
+    byTag: Pick<TagPanelData, 'spent' | 'income' | 'untagged'>
     history: MonthSummary[]
     recent: TransactionListData
     hasBanks: boolean
@@ -60,8 +60,8 @@ ${transactionTable(recent)}</section>`
 function monthSections(data: OverviewData) {
   const { month, today, budget, recent, byDay, byTag } = data
   return html`${monthResult(data)}
-${outsidePanels(budget, month)}
-<div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">${spendingCalendar({ month, today, spent: byDay })}${tagPanel({ month, tags: recent.tags, spent: byTag })}</div>
+${unassignedPanel(budget)}
+<div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">${spendingCalendar({ month, today, spent: byDay })}${tagPanel({ month, tags: recent.tags, ...byTag })}</div>
 ${budgetPanel(month, budget.lines)}
 ${foreignNote(budget.foreign)}`
 }

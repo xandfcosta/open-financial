@@ -13,27 +13,33 @@ const isSpent = (budgets: Budgets, transaction: Transaction) =>
   transaction.currency === BUDGET_CURRENCY &&
   !isSaved(budgets, transaction)
 
-/** Quanto se gastou em cada valor de `keyOf`, em centavos positivos. */
-function spentBy<Key>(budgets: Budgets, transactions: Transaction[], keyOf: (transaction: Transaction) => Key) {
-  const spent = new Map<Key, number>()
+/** O que conta como entrada no mês, em real. */
+const isIncome = ({ cents, excluded, currency }: Transaction) => cents > 0 && !excluded && currency === BUDGET_CURRENCY
+
+/** Quanto conta em cada valor de `keyOf`, em centavos positivos. */
+function sumBy<Key>(transactions: Transaction[], keyOf: (transaction: Transaction) => Key) {
+  const sums = new Map<Key, number>()
   for (const transaction of transactions) {
-    if (!isSpent(budgets, transaction)) continue
     const key = keyOf(transaction)
-    spent.set(key, (spent.get(key) ?? 0) - countedCents(transaction))
+    sums.set(key, (sums.get(key) ?? 0) + Math.abs(countedCents(transaction)))
   }
-  return spent
+  return sums
 }
+const spentIn = (budgets: Budgets, transactions: Transaction[]) =>
+  transactions.filter((transaction) => isSpent(budgets, transaction))
 
 /** Os gastos de cada dia. O dia sem gasto não aparece, e o de outro mês, sim, se a transação conta neste. */
 export const spentByDay = (budgets: Budgets, transactions: Transaction[]) =>
-  spentBy(budgets, transactions, ({ day }) => day)
+  sumBy(spentIn(budgets, transactions), ({ day }) => day)
 
-export type TagSpent = { tagId: string | undefined; cents: number }
-/** Os gastos de cada tag, do maior para o menor. O que está sem tag vem por último. */
-export const spentByTag = (budgets: Budgets, transactions: Transaction[]): TagSpent[] =>
-  [...spentBy(budgets, transactions, ({ tagId }) => tagId || undefined)]
+export type TagTotal = { tagId: string | undefined; cents: number }
+/** Do maior para o menor. O que está sem tag vem por último. */
+const totalByTag = (transactions: Transaction[]): TagTotal[] =>
+  [...sumBy(transactions, ({ tagId }) => tagId || undefined)]
     .map(([tagId, cents]) => ({ tagId, cents }))
     .sort((a, b) => Number(!a.tagId) - Number(!b.tagId) || b.cents - a.cents)
+export const spentByTag = (budgets: Budgets, transactions: Transaction[]) => totalByTag(spentIn(budgets, transactions))
+export const incomeByTag = (transactions: Transaction[]) => totalByTag(transactions.filter(isIncome))
 
 /** Dia do mês seguinte em que o mês fecha: os bancos demoram a mandar os últimos dias. */
 export const CLOSING_DAY = 5

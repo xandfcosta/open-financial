@@ -70,6 +70,7 @@ errada; não contorne a regra com `biome-ignore`.
   dos orçamentos (`surplusOf`). Não entra nos gastos por dia e por tag nem nas barras do mês a mês.
 
 **Início**
+- O aviso de gasto sem tag só existe no cartão "Por tag", em Despesas.
 - O Patrimônio tem três linhas. O detalhe das contas, dos cartões e dos investimentos fica nas telas próprias.
 
 **Fora do mês** ([0017](adr/0017-dinheiro-que-so-muda-de-lugar-e-reconhecido-na-leitura.md))

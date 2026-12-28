@@ -867,7 +867,11 @@ try {
     expect(JSON.stringify(await readBudget()) === JSON.stringify(before), 'não voltou ao que era')
   })
   await check('"Dar tags" passa pelas que estão sem tag, pula e fecha no fim', async () => {
-    await page.goto(BASE + '/transactions')
+    for (const screen of ['/transactions', '/budget']) {
+      await page.goto(BASE + screen)
+      expect(!(await page.innerText('main')).includes('Dar tags'), 'o aviso apareceu em ' + screen)
+    }
+    await page.goto(BASE + '/')
     const missing = Number.parseInt(await page.innerText('#untagged strong'), 10)
     expect(missing > 1, 'precisa de mais de uma sem tag: ' + missing)
     await page.click('#triage')
@@ -886,6 +890,7 @@ try {
     await page.locator('#sheet').waitFor({ state: 'hidden' })
     await page.locator('#untagged').waitFor({ state: 'detached' })
     expect(new Set(tagged).size === missing, tagged.join(' | '))
+    await page.goto(BASE + '/transactions')
     for (const description of tagged) await chooseTag(description, 'Sem tag')
   })
   const budgetText = async (month = '') => {
@@ -914,7 +919,6 @@ try {
     const past = await budgetText(lastMonth)
     expect(past.includes('Limite, 30%') && past.includes('Meta, 25%'), past)
     expect((await budgetText()).includes('Limite, 30%'), 'o mês não começou com a divisão padrão')
-    await visible('#budget-untagged', 'Sem tag')
     if (screenshots) await page.screenshot({ path: join(screenshots, 'budget.png'), fullPage: true })
     await openPlan()
     expect(await page.isDisabled('#restore-plan'), 'restauraria o que já é o padrão')
@@ -1077,6 +1081,9 @@ try {
             shortfall: cents(document.getElementById('carry')?.textContent.match(/(.*) de falta/)?.[1] ?? '0'),
             byDay: sum('#spent-by-day a', (e) => e.getAttribute('aria-label').split(': ')[1]),
             byTag: sum('.spent-tag', (e) => e.lastElementChild.textContent),
+            income: cents(document.getElementById('income').textContent),
+            surplus: cents(document.getElementById('carry')?.textContent.match(/(.*) de sobra/)?.[1] ?? '0'),
+            incomeByTag: sum('.income-tag', (e) => e.lastElementChild.textContent),
           }
         })
       await budgetText()
@@ -1087,7 +1094,26 @@ try {
       // A falta do mês anterior soma no que se gastou, mas não é gasto de nenhum dia nem de nenhuma tag.
       const spentInMonth = home.spent - home.shortfall
       expect(home.byDay === spentInMonth && home.byTag === spentInMonth && spentInMonth > 0, JSON.stringify(home))
+      expect(home.incomeByTag === home.income - home.surplus && home.incomeByTag > 0, JSON.stringify(home))
       if (screenshots) await page.screenshot({ path: join(screenshots, 'home.png'), fullPage: true })
+      await page.click('[popovertarget=tag-spent-note]')
+      await visible('#tag-spent-note', 'Metas e Liberdade Financeira')
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'tag-note.png') })
+      await page.click('#tag-spent-note button')
+      await page.click('#by-tag label:has-text("Receitas")')
+      await visible('#tag-income-total', 'R$')
+      expect(!(await page.isVisible('#tag-spent')) && !(await page.isVisible('#untagged')), 'mostrou os dois lados')
+      if (screenshots) {
+        await page.setViewportSize({ width: 1280, height: 860 })
+        await page.screenshot({ path: join(screenshots, 'home-wide.png'), fullPage: true })
+        await page.setViewportSize({ width: 390, height: 844 })
+      }
+      // As entradas sem tag abrem na lista, que de costume só chama de "sem tag" o que saiu.
+      const [incomeRow] = await page.locator('.income-tag').all()
+      const total = (await incomeRow.innerText()).split('\n').at(-1)
+      await incomeRow.click()
+      await visible('#list-summary', total)
+      await page.goto(BASE + '/')
       await page.locator('.spent-tag', { hasText: 'Alimentação' }).click()
       await visible('.transaction', 'Supermercado')
       await page.goto(BASE + '/')
