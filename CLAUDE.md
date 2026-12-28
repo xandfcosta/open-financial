@@ -70,6 +70,8 @@ errada; não contorne a regra com `biome-ignore`.
 - O reconhecimento é calculado na leitura (`markOwnMovements`). A escolha do dono sempre vale mais.
 - Aplicação e resgate nunca saem sozinhos: quem diz o que são é o dono. Ele pode mandar nunca contar as de mesmo nome
   numa conta (`markIgnoredNames`), e o app só sugere ([0028](adr/0028-o-dono-manda-nunca-contar-as-de-mesmo-nome.md)).
+- A escondida (`hidden`) também tem `excluded`: fica fora de tudo, menos do que sobra. O que sobra soma `carriedCents`
+  ([0031](adr/0031-o-dono-pode-so-esconder-uma-transacao.md)).
 - A lista esconde o que não conta no mês até o dono pedir (`showOutside`), e diz quantas escondeu. A fatura mostra tudo:
   o total dela é o do banco.
 

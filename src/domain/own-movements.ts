@@ -83,10 +83,11 @@ const isInvestmentText = (text: string) => /\b(aplica[cç][aã]o|aplic|resgate|r
 export function markOwnMovements(transactions: Transaction[], accounts: Account[]): Transaction[] {
   const cards = new Set(accounts.filter(({ kind }) => kind === 'credit').map(({ accountId }) => accountId))
   const isCard = ({ accountId }: Transaction) => cards.has(accountId)
-  // A que o dono mandou contar não é transferência, então a outra ponta também não tem par nela.
+  // A que o dono mandou contar ou esconder não é transferência, então a outra ponta também não tem par nela.
   // A criada à mão nunca forma par: o dono a fez para contar, e a do banco pode estar a caminho.
   const candidates = transactions.filter(
-    ({ excluded, description, manual }) => excluded !== false && !manual && !isInvestmentText(description),
+    ({ excluded, hidden, description, manual }) =>
+      excluded !== false && !hidden && !manual && !isInvestmentText(description),
   )
   const movements = new Map<string, OwnMovement>()
   for (const { out, in: received } of choosePairs(possiblePairs(candidates, isCard))) {

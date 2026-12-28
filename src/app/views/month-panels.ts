@@ -1,10 +1,10 @@
 import { html } from 'hono/html'
-import type { BudgetLine } from '../../domain/budgets.ts'
+import { BUDGET_CURRENCY, type BudgetLine } from '../../domain/budgets.ts'
 import { daysIn } from '../../domain/day.ts'
 import type { MonthSummary, TagSpent } from '../../domain/month-summary.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { NO_TAG } from '../../domain/transaction-filter.ts'
-import { compactReais, dayLabel, monthLabel, scaleMarks, shortMonthLabel } from '../format.ts'
+import { compactReais, dayLabel, monthLabel, movement, scaleMarks, shortMonthLabel } from '../format.ts'
 import { budgetSummary, reais } from './budgets.ts'
 import { SEGMENTS, segment } from './segment.ts'
 import { tagBarColor, tagDot } from './tags.ts'
@@ -102,13 +102,19 @@ function carryNote({ carry }: MonthSummary) {
   return html`<p class="carry-note mt-2 text-sm text-muted tabular-nums">${text} ${carry.isOpening ? 'no começo' : 'do mês anterior'}.</p>`
 }
 
+/** O que o dono só escondeu muda o resultado sem estar nas barras. */
+const hiddenNote = ({ hidden }: MonthSummary) =>
+  hidden
+    ? html`<p class="mt-2 text-sm text-muted tabular-nums">Escondidas: ${movement(hidden, BUDGET_CURRENCY)}.</p>`
+    : ''
+
 /** Os valores do mês escolhido no gráfico, que também servem de legenda. */
 function monthDetails(summary: MonthSummary, isShown: boolean) {
   const { month, income, spent, saved, left } = summary
   const value = (label: string, cents: number, look: string, mark: ReturnType<typeof swatch> | '' = '') =>
     html`<div><dt class="flex items-center gap-1.5 text-sm text-muted">${mark}${label}</dt><dd class="font-semibold tabular-nums ${look}">${reais(cents)}</dd></div>`
   return html`<div class="month-details" data-attr:hidden="$_shown_month !== '${month}'" ${isShown ? '' : 'hidden'}><h3 class="font-medium">${monthLabel(month)}</h3>
-<dl class="mt-1 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">${value('Entrou', income, 'text-good', swatch('bg-good'))}${value('Gastou', spent, 'text-bad', swatch('bg-bad'))}${value('Guardou', saved, 'text-saved', swatch('bg-saved'))}${value(resultLabel(left) + ' no mês', Math.abs(left), left < 0 ? 'text-bad' : 'text-good')}</dl>${carryNote(summary)}</div>`
+<dl class="mt-1 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">${value('Entrou', income, 'text-good', swatch('bg-good'))}${value('Gastou', spent, 'text-bad', swatch('bg-bad'))}${value('Guardou', saved, 'text-saved', swatch('bg-saved'))}${value(resultLabel(left) + ' no mês', Math.abs(left), left < 0 ? 'text-bad' : 'text-good')}</dl>${hiddenNote(summary)}${carryNote(summary)}</div>`
 }
 
 /** Cada mês é um botão: os valores aparecem ao tocar, ao passar o mouse e ao chegar pelo teclado. */

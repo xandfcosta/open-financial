@@ -40,7 +40,7 @@ function cardDebt(card: Account, transactions: Transaction[], start: string) {
   }, 0)
 
   // A compra que o dono pôs do outro lado do começo já conta, ou deixou de contar, nos meses da sobra.
-  const counted = transactions.filter(({ excluded }) => !excluded)
+  const counted = transactions.filter(({ excluded, hidden }) => !excluded || hidden)
   const broughtIn = counted.filter(
     (each) =>
       usualMonth(each) < start &&

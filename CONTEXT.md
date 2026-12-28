@@ -16,6 +16,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   conta continua no histórico, fica fora das somas, e a lista a esconde até o dono pedir.
 - **Nunca contar** (`IgnoredNameSet`): a escolha do dono para todas as transações de mesmo nome numa conta, inclusive as
   próximas. O que ele escolhe numa transação vale mais.
+- **Só esconder** (`TransactionHidden`, `NameHidden`): a transação sai da lista, das somas e dos orçamentos, mas pesa no
+  que sobra. A lista a trata como uma que não conta, até o dono pedir para ver.
 - **Mês de referência** (`referenceMonth`): o mês em que a transação conta, quando o dono escolhe outro que não o de
   sempre: o do fechamento da fatura, no cartão, ou o do dia dela. O dia não muda.
 - **À mão** (`manual`): a transação que o dono criou, numa conta ou num cartão do banco.

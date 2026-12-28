@@ -19,7 +19,7 @@ export type Account = AccountDetails & {
   bills?: BankBill[]
   /** O que o dono cadastrou. Só vale se o banco não disser. */
   billDays?: BillDays
-  /** Os nomes que o dono mandou nunca contar no mês, ou contar. Leia por `isIgnoredName`. */
+  /** Os nomes que o dono mandou esconder, nunca contar no mês, ou contar. Leia por `choiceForName`. */
   ignoredNames?: IgnoredNames
 }
 export type Transaction = TransactionDetails & {
@@ -44,6 +44,8 @@ export type Transaction = TransactionDetails & {
    * sem escolha. Na leitura, também é verdadeiro no que tem `ownMovement` ou um nome que nunca conta.
    */
   excluded?: boolean
+  /** Só com `excluded`: fora da lista e dos orçamentos, mas pesa no que sobra. Leia por `carriedCents`. */
+  hidden?: boolean
   /** O app reconheceu dinheiro que só mudou de lugar. Calculado na leitura, nunca gravado. */
   ownMovement?: OwnMovement
   /** Na lista do mês do dia dela, o outro mês em que conta. Calculado em `listedIn`, nunca gravado. */
@@ -70,7 +72,7 @@ export function applyToAccount(current: Account | undefined, fact: Fact): Accoun
     return { ...current, detail: { ...fact.detail, day: fact.day } }
   if (fact.type === 'CardBillRecorded' && current) return { ...current, bills: applyToBills(current.bills, fact) }
   if (fact.type === 'AccountNamed' && current) return { ...current, chosenName: fact.name ?? undefined }
-  if (fact.type === 'IgnoredNameSet' && current)
+  if ((fact.type === 'IgnoredNameSet' || fact.type === 'NameHidden') && current)
     return { ...current, ignoredNames: applyToIgnoredNames(current.ignoredNames, fact) }
   if (fact.type === 'CardBillDaysSet' && current)
     return { ...current, billDays: { closeDay: fact.closeDay, dueDay: fact.dueDay } }
@@ -97,7 +99,8 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
   if (fact.type === 'CountedAmountSet' && current) return { ...current, partialCents: fact.cents ?? undefined }
   if (fact.type === 'TransactionNoteSet' && current) return { ...current, note: fact.note ?? undefined }
   if (fact.type === 'ReferenceMonthSet' && current) return { ...current, referenceMonth: fact.month ?? undefined }
-  if (fact.type === 'MonthCountSet' && current) return { ...current, excluded: !fact.counts }
+  if (fact.type === 'MonthCountSet' && current) return { ...current, excluded: !fact.counts, hidden: false }
+  if (fact.type === 'TransactionHidden' && current) return { ...current, excluded: true, hidden: true }
   if (fact.type === 'TransactionBudgetSet' && current) return { ...current, budgetId: fact.budgetId ?? undefined }
   if (fact.type === 'TagSet' && current) return { ...current, tagId: fact.tagId ?? undefined }
   return current

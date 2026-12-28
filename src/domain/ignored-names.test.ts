@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import type { Fact, LedgerEvent } from './events.ts'
 import {
   answerSuggestion,
+  choiceForName,
   countSimilar,
   type IgnoredNames,
-  isIgnoredName,
   markIgnoredNames,
-  setIgnoredName,
+  setNameChoice,
   suggestIgnored,
 } from './ignored-names.ts'
 import { markOwnMovements } from './own-movements.ts'
@@ -68,19 +68,32 @@ test('a outra ponta da transferência continua fora do mês', () => {
 test('mandar nunca contar tira também a que o dono tinha mandado contar', () => {
   const fact: Fact = { type: 'IgnoredNameSet', accountId: 'a1', description: APPLIED, ignored: true }
   const accounts = [account('a1')]
-  assert.deepEqual(setIgnoredName(accounts, transaction('t1'), true), [fact])
-  assert.deepEqual(setIgnoredName(accounts, transaction('t1', { excluded: false }), true), [
+  assert.deepEqual(setNameChoice(accounts, transaction('t1'), 'ignore'), [fact])
+  assert.deepEqual(setNameChoice(accounts, transaction('t1', { excluded: false }), 'ignore'), [
     fact,
     { type: 'MonthCountSet', transactionId: 't1', accountId: 'a1', counts: false },
   ])
-  assert.deepEqual(setIgnoredName([account('a1', rule)], transaction('t1'), false), [{ ...fact, ignored: false }])
+  assert.deepEqual(setNameChoice([account('a1', rule)], transaction('t1'), 'count'), [{ ...fact, ignored: false }])
+})
+
+test('esconder as parecidas substitui o nunca contar, e a própria acompanha', () => {
+  const hidden: Fact = { type: 'NameHidden', accountId: 'a1', description: APPLIED }
+  assert.deepEqual(setNameChoice([account('a1', rule)], transaction('t1'), 'hide'), [hidden])
+  assert.deepEqual(setNameChoice([account('a1', rule)], transaction('t1', { excluded: true }), 'hide'), [
+    hidden,
+    { type: 'TransactionHidden', transactionId: 't1', accountId: 'a1' },
+  ])
+  const accounts = [account('a1', { 'aplicacao automatica': 'hidden' })]
+  assert.deepEqual(setNameChoice(accounts, transaction('t1'), 'hide'), [])
+  const [marked, chosen] = markIgnoredNames([transaction('t1'), transaction('t2', { excluded: false })], accounts)
+  assert.deepEqual([marked?.excluded, marked?.hidden, chosen?.excluded], [true, true, false])
 })
 
 test('repetir a escolha não grava de novo, e a criada à mão não vira regra', () => {
-  assert.deepEqual(setIgnoredName([account('a1', rule)], transaction('t1'), true), [])
-  assert.deepEqual(setIgnoredName([account('a1')], transaction('t1', { manual: true }), true), [])
-  assert.deepEqual(setIgnoredName([], transaction('t1'), true), [])
-  assert.deepEqual(setIgnoredName([account('a1')], undefined, true), [])
+  assert.deepEqual(setNameChoice([account('a1', rule)], transaction('t1'), 'ignore'), [])
+  assert.deepEqual(setNameChoice([account('a1')], transaction('t1', { manual: true }), 'ignore'), [])
+  assert.deepEqual(setNameChoice([], transaction('t1'), 'ignore'), [])
+  assert.deepEqual(setNameChoice([account('a1')], undefined, 'ignore'), [])
 })
 
 test('sugere o que o banco aplica e resgata sozinho, e nunca a aplicação comum nem o rendimento', () => {
@@ -114,7 +127,7 @@ test('pergunta uma vez por conta, com todos os nomes, e não volta a perguntar',
   assert.ok(suggestion)
   assert.equal(others.length, 0)
   assert.deepEqual([suggestion.count, suggestion.descriptions.length], [3, 2])
-  const facts = answerSuggestion(suggestion, false)
+  const facts = answerSuggestion(suggestion, 'count')
   assert.equal(facts.length, 2)
   const answered = { 'aplicacao automatica': false, 'resgate automatico': false }
   assert.deepEqual(suggestIgnored(all, [account('a1', answered)]), [])
@@ -133,7 +146,9 @@ test('vale a última escolha, com eventos repetidos e fora de ordem', () => {
   const imported = at(1, { type: 'AccountImported', ...details })
   const on = at(2, { type: 'IgnoredNameSet', accountId: 'a1', description: APPLIED, ignored: true })
   const off = at(3, { type: 'IgnoredNameSet', accountId: 'a1', description: 'aplicação automática 9', ignored: false })
-  const isOn = (events: LedgerEvent[]) => isIgnoredName(project(events).accounts.get('a1'), transaction('t1'))
-  assert.equal(isOn([on, imported, on, at(4, { type: 'AccountImported', ...details })]), true)
-  assert.equal(isOn([off, on, imported, off]), false)
+  const isOn = (events: LedgerEvent[]) => choiceForName(project(events).accounts.get('a1'), transaction('t1'))
+  assert.equal(isOn([on, imported, on, at(4, { type: 'AccountImported', ...details })]), 'ignore')
+  assert.equal(isOn([off, on, imported, off]), 'count')
+  const hidden = at(5, { type: 'NameHidden', accountId: 'a1', description: APPLIED })
+  assert.equal(isOn([hidden, off, imported, on, hidden]), 'hide')
 })

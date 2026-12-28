@@ -58,6 +58,10 @@ export type Fact =
   | { type: 'RecurrenceSet'; description: string; recurring: boolean }
   /** O dono disse se as da conta com este nome, comparado sem os números, nunca contam no mês. */
   | { type: 'IgnoredNameSet'; accountId: string; description: string; ignored: boolean }
+  /** As da conta com este nome saem da lista e dos orçamentos, mas pesam no que sobra. Substitui `IgnoredNameSet`. */
+  | { type: 'NameHidden'; accountId: string; description: string }
+  /** Sai da lista e dos orçamentos, mas pesa no que sobra. Substitui `MonthCountSet`. */
+  | { type: 'TransactionHidden'; transactionId: string; accountId: string }
   /** A transação que o dono criou, inteira. Outra com o mesmo ID é a correção dela. */
   | ({ type: 'ManualTransactionRecorded' } & Omit<TransactionDetails, 'pending'>)
   /** O dono apagou a que criou. É definitivo, mesmo se outro aparelho a corrigir depois. */

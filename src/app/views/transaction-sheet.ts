@@ -2,8 +2,8 @@ import { html } from 'hono/html'
 import { BUDGETS, type Budgets, budgetOf, isSaved } from '../../domain/budgets.ts'
 import { shiftMonth } from '../../domain/day.ts'
 import { NOTE_LIMIT, nameOf, TRANSACTION_NAME_LIMIT, usualMonth } from '../../domain/edits.ts'
-import { isIgnoredName } from '../../domain/ignored-names.ts'
-import { countedCents } from '../../domain/month-count.ts'
+import { choiceForName } from '../../domain/ignored-names.ts'
+import { countedCents, MONTH_CHOICES, type MonthChoice, monthChoiceOf } from '../../domain/month-count.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import { canRecur } from '../../domain/recurring.ts'
 import type { Tag } from '../../domain/tags.ts'
@@ -50,21 +50,31 @@ function movementReason({ ownMovement, cents }: Transaction, otherAccount: Accou
     ? `O mesmo valor ${cents < 0 ? 'entrou em' : 'saiu de'} ${otherAccount?.name ?? 'outra conta'}, ${dayLabel(other.day).toLowerCase()}.`
     : 'O texto do cartão diz que é um pagamento.'
   const fix = other
-    ? 'Se não for isso, desmarque abaixo: a outra ponta também volta a contar, a menos que combine com outra transação.'
-    : 'Se não for isso, desmarque abaixo.'
+    ? 'Se não for isso, escolha "Contar" abaixo: a outra ponta também volta a contar, a menos que combine com outra transação.'
+    : 'Se não for isso, escolha "Contar" abaixo.'
   return html`<div id="movement-reason" class="space-y-1 rounded-lg bg-surface p-3"><p class="font-medium">${what}</p><p class="text-sm text-muted">${why} ${fix}</p></div>`
 }
 
-const countForm = ({ transactionId, excluded }: Transaction) =>
+const CHOICES: Record<MonthChoice, { label: string; effect: string }> = {
+  count: { label: 'Contar', effect: 'Entra nas somas do mês e nos orçamentos.' },
+  hide: { label: 'Só esconder', effect: 'Sai da lista e dos orçamentos, mas pesa no que sobra.' },
+  ignore: { label: 'Não contar', effect: 'Não entra em conta nenhuma.' },
+}
+
+const countForm = (transaction: Transaction) =>
   html`<form id="month-count" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/month-count', {contentType: 'form'})">${commandInput}
-<input type="hidden" name="transactionId" value="${transactionId}">
-<label class="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" name="excluded" value="1" class="size-5 accent-ink" ${excluded ? 'checked' : ''}>Não contar no mês</label></form>`
+<input type="hidden" name="transactionId" value="${transaction.transactionId}">
+<fieldset><legend class="text-sm font-medium">No mês</legend>${MONTH_CHOICES.map(
+    (choice) =>
+      html`<label class="flex min-h-11 cursor-pointer items-center gap-3 py-1"><input type="radio" name="choice" value="${choice}" class="size-5 shrink-0 accent-ink" ${choice === monthChoiceOf(transaction) ? 'checked' : ''}><span>${CHOICES[choice].label}<span class="block text-sm text-muted">${CHOICES[choice].effect}</span></span></label>`,
+  )}</fieldset></form>`
 
 /** `similar` é quantas da conta têm o nome desta, com ela. */
-const ignoredNameForm = ({ transactionId }: Transaction, isIgnored: boolean, similar: number) =>
+const ignoredNameForm = ({ transactionId }: Transaction, choice: MonthChoice, similar: number) =>
   html`<form id="ignored-name" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/ignored-name', {contentType: 'form'})">${commandInput}
 <input type="hidden" name="transactionId" value="${transactionId}">
-<label class="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" name="ignored" value="1" class="size-5 shrink-0 accent-ink" ${isIgnored ? 'checked' : ''}><span>Nunca contar as parecidas<span class="block text-sm text-muted">${similar === 1 ? 'Esta' : `As ${similar}`} e as próximas com este nome, nesta conta. O que você escolher em uma só vale mais.</span></span></label></form>`
+<label class="block text-sm font-medium">Todas as parecidas <select class="field min-h-11" name="choice">${option('count', 'Contar', choice)}${option('hide', 'Só esconder', choice)}${option('ignore', 'Nunca contar', choice)}</select></label>
+<p class="mt-1 text-sm text-muted">${similar === 1 ? 'Esta' : `As ${similar}`} e as próximas com este nome, nesta conta. O que você escolher em uma só vale mais.</p></form>`
 
 const recurringForm = ({ transactionId }: Transaction, isRecurring: boolean) =>
   html`<form id="recurring-choice" autocomplete="off" data-on:change="${NEW_COMMAND}; @post('/transactions/recurring', {contentType: 'form'})">${commandInput}
@@ -137,7 +147,7 @@ export function transactionSheet({
   isOpening: boolean
   triage?: Triage
 }) {
-  const { transactionId, description, cents, day, excluded, name, manual } = transaction
+  const { transactionId, description, cents, day, excluded, hidden, name, manual } = transaction
   const accountWith = (id: string | undefined) => accounts.find(({ accountId }) => accountId === id)
   const account = accountWith(transaction.accountId)
   const { text, look } = transactionAmount(transaction, isSaved(budgets, transaction))
@@ -151,9 +161,9 @@ ${triage ? '' : html`${twinPanel(transaction)}${manual ? manualForm({ transactio
 ${movementReason(transaction, accountWith(transaction.ownMovement?.other?.accountId))}
 ${excluded ? '' : tagForm(transaction, tags, triage)}
 ${excluded || triage || cents >= 0 ? '' : budgetForm(transaction, budgets)}
-${excluded || triage ? '' : monthForm(transaction)}
+${(excluded && !hidden) || triage ? '' : monthForm(transaction)}
 ${triage ? '' : detailsForm(transaction)}
 ${!triage && canRecur(budgets, transaction) ? recurringForm(transaction, isRecurring) : ''}
-${triage ? triageBar(triage, transactionId) : html`${countForm(transaction)}${manual ? deleteForm(transaction) : ignoredNameForm(transaction, isIgnoredName(account, transaction), similar)}`}`,
+${triage ? triageBar(triage, transactionId) : html`${countForm(transaction)}${manual ? deleteForm(transaction) : ignoredNameForm(transaction, choiceForName(account, transaction) ?? 'count', similar)}`}`,
   })
 }

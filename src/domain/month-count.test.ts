@@ -4,7 +4,7 @@ import { monthBudget, NO_BUDGETS } from './budgets.ts'
 import { setNote } from './edits.ts'
 import { parseEventFile, writeEventFile } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
-import { countedCents, monthTotals, needsTag, setCountedAmount, setMonthCount } from './month-count.ts'
+import { carriedCents, countedCents, monthTotals, needsTag, setCountedAmount, setMonthChoice } from './month-count.ts'
 import { project, type Transaction } from './projection.ts'
 import { allTags } from './tags.ts'
 import { filterTransactions, NO_FILTER, NO_TAG } from './transaction-filter.ts'
@@ -26,12 +26,44 @@ const inOrder = (facts: Fact[], device = 'phone', start = 1): LedgerEvent[] =>
 const isExcluded = (events: LedgerEvent[]) => project(events).transactions.get('t1')?.excluded
 
 test('tirar do mês e devolver só viram evento quando mudam algo', () => {
-  assert.deepEqual(setMonthCount(purchase(), false), [counted(false)])
-  assert.deepEqual(setMonthCount(purchase({ excluded: true }), true), [counted(true)])
-  assert.deepEqual(setMonthCount(purchase(), true), [counted(true)])
-  assert.deepEqual(setMonthCount(purchase({ excluded: false }), true), [])
-  assert.deepEqual(setMonthCount(purchase({ excluded: true }), false), [])
-  assert.deepEqual(setMonthCount(undefined, false), [])
+  assert.deepEqual(setMonthChoice(purchase(), 'ignore'), [counted(false)])
+  assert.deepEqual(setMonthChoice(purchase({ excluded: true }), 'count'), [counted(true)])
+  assert.deepEqual(setMonthChoice(purchase(), 'count'), [counted(true)])
+  assert.deepEqual(setMonthChoice(purchase({ excluded: false }), 'count'), [])
+  assert.deepEqual(setMonthChoice(purchase({ excluded: true }), 'ignore'), [])
+  assert.deepEqual(setMonthChoice(undefined, 'ignore'), [])
+})
+
+const hide: Fact = { type: 'TransactionHidden', transactionId: 't1', accountId: 'a1' }
+test('só esconder troca com as outras duas escolhas, e vale a última', () => {
+  const hidden = purchase({ excluded: true, hidden: true })
+  assert.deepEqual(setMonthChoice(purchase(), 'hide'), [hide])
+  assert.deepEqual(setMonthChoice(purchase({ excluded: true }), 'hide'), [hide])
+  assert.deepEqual(setMonthChoice(hidden, 'hide'), [])
+  assert.deepEqual(setMonthChoice(hidden, 'ignore'), [counted(false)])
+  assert.deepEqual(setMonthChoice(hidden, 'count'), [counted(true)])
+  const stateAfter = (...facts: Fact[]) => {
+    const events = inOrder([imported, ...facts])
+    const { excluded, hidden } = project([...events, ...events].reverse()).transactions.get('t1') ?? {}
+    return [excluded, hidden]
+  }
+  assert.deepEqual(stateAfter(counted(false), hide), [true, true])
+  assert.deepEqual(stateAfter(hide, counted(false)), [true, false])
+  assert.deepEqual(stateAfter(hide, counted(true)), [false, false])
+})
+
+test('a escondida pesa inteira no que sobra, e em mais nada do mês', () => {
+  const hidden = purchase({ excluded: true, hidden: true, partialCents: -400, tagId: 'food' })
+  assert.deepEqual(
+    [hidden, purchase({ excluded: true }), purchase({ partialCents: -400 })].map(carriedCents),
+    [-1000, 0, -400],
+  )
+  const income = purchase({ transactionId: 't2', cents: 5000 })
+  const refund = purchase({ transactionId: 't3', cents: 300, excluded: true, hidden: true })
+  const dollars = purchase({ transactionId: 't4', currency: 'USD', excluded: true, hidden: true })
+  const month = monthBudget(NO_BUDGETS, [income, hidden, refund, dollars], '2026-12')
+  const { base, income: received, spent, saved, hidden: hiddenTotal, left } = month
+  assert.deepEqual([base, received, spent, saved, hiddenTotal, left], [5000, 5000, 0, 0, -700, 4300])
 })
 
 test('vale a última escolha, em qualquer ordem de chegada, e o banco não a desfaz', () => {

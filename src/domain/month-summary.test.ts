@@ -84,6 +84,7 @@ test('o histórico começa no primeiro mês com transação e mantém o mês vaz
     income: 500000,
     spent: 70015,
     saved: 90000,
+    hidden: 0,
     left: 339985,
     carry: { from: '2026-11', cents: -100 },
   })
@@ -107,6 +108,18 @@ test('a sobra é a soma do que restou em cada mês anterior, desde o primeiro', 
   assert.equal(carryInto(NO_BUDGETS, transactions, [], { month: '2026-11', today: '2027-01-20' })?.cents, -100)
   assert.equal(carryInto(NO_BUDGETS, transactions, [], { month: '2026-10', today: '2027-01-20' }), undefined)
   assert.equal(carryInto(NO_BUDGETS, [], [], { month: '2027-01', today: '2027-01-20' }), undefined)
+})
+
+test('a escondida muda o que sobra e passa adiante, e a que não conta, não', () => {
+  const transactions = [
+    move('2026-11-10', 5000),
+    move('2026-11-11', -700, { excluded: true, hidden: true }),
+    move('2026-11-12', -90, { excluded: true }),
+  ]
+  const at = { month: '2026-12', today: '2026-12-27' }
+  assert.equal(carryInto(NO_BUDGETS, transactions, [], at)?.cents, 4300)
+  const [november] = monthHistory(NO_BUDGETS, transactions, [], { ...at, count: 2 })
+  assert.deepEqual([november?.income, november?.spent, november?.hidden, november?.left], [5000, 0, -700, 4300])
 })
 
 test('a sobra só entra no dia 5 do mês seguinte, e a falta também passa adiante', () => {

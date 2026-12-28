@@ -110,6 +110,7 @@ test('a compra do cartão conta no mês da fatura, e a escolha do dono vale mais
   assert.deepEqual(setReferenceMonth(billed, '2026-12'), [referred('2026-12')])
   assert.equal(monthOf({ ...billed, referenceMonth: '2026-12' }), '2026-12')
   assert.equal(monthOf({ ...billed, excluded: true }), '2026-12')
+  assert.equal(monthOf({ ...billed, excluded: true, hidden: true }), monthOf(billed))
 })
 
 test('no mês do dia, a movida continua à vista, fora das somas', () => {

@@ -14,7 +14,7 @@ import {
 import { daysIn, shiftMonth } from '../../domain/day.ts'
 import { type Carry, CLOSING_DAY, surplusOf } from '../../domain/month-summary.ts'
 import type { Tag } from '../../domain/tags.ts'
-import { money, monthLabel, monthName } from '../format.ts'
+import { money, monthLabel, monthName, movement } from '../format.ts'
 import type { Fragment } from '../stream.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { lineIcon } from './icons.ts'
@@ -50,6 +50,12 @@ function resultLabel(left: number, month: string, today: string) {
   return left < 0 ? 'Faltaram' : 'Sobraram'
 }
 
+/** O que o dono só escondeu: não aparece em "Entrou" nem em "Gastou", mas muda o que sobra. */
+const hiddenNote = (cents: number, month: string) =>
+  cents
+    ? html`<p id="hidden-total" class="mt-2 px-4 text-sm text-muted tabular-nums"><a class="link" href="/transactions?month=${month}&kind=hidden">Escondidas</a>: ${movement(cents, BUDGET_CURRENCY)}, só no que sobra.</p>`
+    : ''
+
 /** O resultado do mês em destaque, e de onde ele vem. A sobra soma no que entrou, e a falta, no que se gastou. */
 export function monthResult({ month, today, budget, carry }: BudgetData) {
   const carried = carry?.cents ?? 0
@@ -66,7 +72,7 @@ export function monthResult({ month, today, budget, carry }: BudgetData) {
   return html`<dl class="panel mt-4 grid grid-cols-3 gap-x-2 gap-y-3 md:grid-cols-[repeat(3,auto)_1fr] md:gap-x-10">
 <div class="col-span-full md:order-last md:col-span-1 md:text-right"><dt class="text-sm text-muted">${resultLabel(left, month, today)}</dt><dd id="left" class="text-3xl font-semibold tabular-nums [font-stretch:115%] ${left < 0 ? 'text-bad' : 'text-good'}">${reais(Math.abs(left))}</dd></div>
 ${total('income', 'Entrou', budget.income + surplus, 'text-good', carriedNote(surplus, 'sobra'))}${total('spent', 'Gastou', budget.spent + shortfall, 'text-bad', carriedNote(shortfall, 'falta'))}${total('saved', 'Guardou', budget.saved, 'text-saved')}</dl>
-${carry && carry.cents === undefined ? html`<p id="carry-waiting" class="mt-2 px-4 text-sm text-muted">A sobra do mês anterior entra no dia ${CLOSING_DAY}, quando os bancos já mandaram ${monthName(carry.from)} inteiro.</p>` : ''}`
+${hiddenNote(budget.hidden, month)}${carry && carry.cents === undefined ? html`<p id="carry-waiting" class="mt-2 px-4 text-sm text-muted">A sobra do mês anterior entra no dia ${CLOSING_DAY}, quando os bancos já mandaram ${monthName(carry.from)} inteiro.</p>` : ''}`
 }
 
 type ChartSize = { width: number; height: number; look: string }

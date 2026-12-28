@@ -28,7 +28,7 @@ import {
   transactionsIn,
 } from '../domain/edits.ts'
 import type { Fact } from '../domain/events.ts'
-import { answerSuggestion, countSimilar, setIgnoredName, suggestIgnored } from '../domain/ignored-names.ts'
+import { answerSuggestion, countSimilar, setNameChoice, suggestIgnored } from '../domain/ignored-names.ts'
 import {
   filterInvestments,
   INVESTMENT_ORDERS,
@@ -38,7 +38,7 @@ import {
 } from '../domain/investment-filter.ts'
 import { groupInvestments, INVESTMENT_KINDS } from '../domain/investments.ts'
 import { deleteManual, keepBoth, mergeManual, saveManual } from '../domain/manual.ts'
-import { needsTag, setCountedAmount, setMonthCount } from '../domain/month-count.ts'
+import { isMonthChoice, needsTag, setCountedAmount, setMonthChoice } from '../domain/month-count.ts'
 import {
   carryInto,
   latestTransactions,
@@ -577,22 +577,24 @@ export function createApp(deps: Deps) {
   })
   app.post('/transactions/month-count', async (c) => {
     const fields = await readFields(c)
-    return changeTransaction(c, fields, ({ transaction }) => setMonthCount(transaction, !fields.excluded))
+    const { choice } = fields
+    if (!isMonthChoice(choice)) return c.text('Pedido incompleto.', 400)
+    return changeTransaction(c, fields, ({ transaction }) => setMonthChoice(transaction, choice))
   })
 
   app.post('/transactions/ignored-name', async (c) => {
     const fields = await readFields(c)
-    return changeTransaction(c, fields, ({ transaction, accounts }) =>
-      setIgnoredName(accounts, transaction, Boolean(fields.ignored)),
-    )
+    const { choice } = fields
+    if (!isMonthChoice(choice)) return c.text('Pedido incompleto.', 400)
+    return changeTransaction(c, fields, ({ transaction, accounts }) => setNameChoice(accounts, transaction, choice))
   })
   app.post('/transactions/ignore-suggestion', async (c) => {
-    const { commandId, accountId, ignored } = await readFields(c)
-    if (!commandId || !accountId) return c.text('Pedido incompleto.', 400)
+    const { commandId, accountId, choice } = await readFields(c)
+    if (!commandId || !accountId || !isMonthChoice(choice)) return c.text('Pedido incompleto.', 400)
     const [transactions, accounts] = await Promise.all([ledger.transactions(), ledger.accounts()])
     const suggestion = suggestIgnored(transactions, accounts).find((each) => each.accountId === accountId)
-    await ledger.perform({ commandId }, () => (suggestion ? answerSuggestion(suggestion, Boolean(ignored)) : []))
-    return listChanged(c, ignored ? 'Não contam mais no mês.' : 'Certo, continuam contando.')
+    await ledger.perform({ commandId }, () => (suggestion ? answerSuggestion(suggestion, choice) : []))
+    return listChanged(c, choice === 'count' ? 'Certo, continuam contando.' : 'Escondidas. Elas só pesam no que sobra.')
   })
 
   app.post('/transactions/budget', async (c) => {

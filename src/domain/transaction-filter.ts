@@ -5,8 +5,8 @@ import type { Tag } from './tags.ts'
 import { comparable } from './text.ts'
 
 export const NO_TAG = 'none'
-/** Cada transação é de um tipo só: o que não conta no mês é `outside`, mesmo tendo entrado ou saído. */
-export const KINDS = ['income', 'spent', 'saved', 'outside'] as const
+/** Cada transação é de um tipo só: a escondida é `hidden`, e a que não conta, `outside`, tenha entrado ou saído. */
+export const KINDS = ['income', 'spent', 'saved', 'hidden', 'outside'] as const
 export type Kind = (typeof KINDS)[number]
 export const isKind = (value: string | undefined): value is Kind => KINDS.some((kind) => kind === value)
 
@@ -22,7 +22,7 @@ export type TransactionFilter = {
   /** Em centavos, sem olhar se entrou ou saiu. Os dois limites entram. */
   min: number | undefined
   max: number | undefined
-  /** Mostra também o que não conta no mês. De início, fica escondido. */
+  /** Mostra também o que não conta no mês e o que o dono escondeu. De início, ficam fora da lista. */
   showOutside: boolean
 }
 export const NO_FILTER: TransactionFilter = {
@@ -38,7 +38,7 @@ export const NO_FILTER: TransactionFilter = {
 }
 
 function kindOf(budgets: Budgets, transaction: Transaction): Kind {
-  if (transaction.excluded) return 'outside'
+  if (transaction.excluded) return transaction.hidden ? 'hidden' : 'outside'
   if (transaction.cents >= 0) return 'income'
   return isSaved(budgets, transaction) ? 'saved' : 'spent'
 }
@@ -74,8 +74,9 @@ export function filterTransactions(
   const hasBudget = (transaction: Transaction) =>
     !budgetId || (transaction.cents < 0 && !transaction.excluded && budgetOf(budgets, transaction)?.id === budgetId)
   const hasAmount = ({ cents }: Transaction) => Math.abs(cents) >= min && Math.abs(cents) <= max
-  // Quem pede o tipo "fora do mês" quer ver justamente essas.
-  const isShown = (transaction: Transaction) => showOutside || kind === 'outside' || !transaction.excluded
+  // Quem pede um desses tipos quer ver justamente o que a lista não mostra.
+  const showsExcluded = showOutside || kind === 'outside' || kind === 'hidden'
+  const isShown = (transaction: Transaction) => showsExcluded || !transaction.excluded
   return transactions.filter(
     (transaction) =>
       isShown(transaction) &&

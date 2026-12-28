@@ -2,13 +2,29 @@ import type { Fact } from './events.ts'
 import type { Transaction } from './projection.ts'
 
 /**
- * Tira a transação das contas do mês ou a devolve. Vazio quando a escolha já era essa. Mandar contar vira
- * evento mesmo sem escolha anterior: é assim que o dono corrige o que o app reconheceu por engano.
+ * O que a transação faz no mês. `count` entra em tudo. `hide` sai da lista, do que entrou e gastou e dos orçamentos, mas
+ * pesa no que sobra. `ignore` não entra em conta nenhuma.
  */
-export function setMonthCount(transaction: Transaction | undefined, counts: boolean): Fact[] {
-  if (!transaction || transaction.excluded === !counts) return []
-  const { transactionId, accountId } = transaction
-  return [{ type: 'MonthCountSet', transactionId, accountId, counts }]
+export const MONTH_CHOICES = ['count', 'hide', 'ignore'] as const
+export type MonthChoice = (typeof MONTH_CHOICES)[number]
+export const isMonthChoice = (value: string | undefined): value is MonthChoice =>
+  MONTH_CHOICES.some((choice) => choice === value)
+
+export function monthChoiceOf({ excluded, hidden }: Transaction): MonthChoice {
+  if (!excluded) return 'count'
+  return hidden ? 'hide' : 'ignore'
+}
+
+/**
+ * Vazio quando a escolha já era essa. Mandar contar vira evento mesmo sem escolha anterior: é assim que o dono corrige o
+ * que o app reconheceu por engano.
+ */
+export function setMonthChoice(transaction: Transaction | undefined, choice: MonthChoice): Fact[] {
+  if (!transaction) return []
+  const { transactionId, accountId, excluded } = transaction
+  if (excluded !== undefined && monthChoiceOf(transaction) === choice) return []
+  if (choice === 'hide') return [{ type: 'TransactionHidden', transactionId, accountId }]
+  return [{ type: 'MonthCountSet', transactionId, accountId, counts: choice === 'count' }]
 }
 
 /**
@@ -18,6 +34,12 @@ export function setMonthCount(transaction: Transaction | undefined, counts: bool
 export function countedCents({ cents, partialCents = cents }: Transaction) {
   const fits = Math.sign(partialCents) === Math.sign(cents) && Math.abs(partialCents) < Math.abs(cents)
   return fits ? partialCents : cents
+}
+
+/** Quanto dela pesa no que sobra do mês. A escondida pesa inteira: o dinheiro andou de verdade. */
+export function carriedCents(transaction: Transaction) {
+  if (transaction.hidden) return transaction.cents
+  return transaction.excluded ? 0 : countedCents(transaction)
 }
 
 /** `size` é positivo, tenha entrado ou saído. Nulo, ou o valor todo, volta a contar inteira. Vazio se não serve. */

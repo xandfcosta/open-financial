@@ -1,7 +1,7 @@
 import { daysApart } from './day.ts'
 import { cleanName, renameTransaction, setNote, setReferenceMonth } from './edits.ts'
 import type { Fact } from './events.ts'
-import { setCountedAmount } from './month-count.ts'
+import { monthChoiceOf, setCountedAmount, setMonthChoice } from './month-count.ts'
 import type { Account, Transaction } from './projection.ts'
 
 /** O que o dono informa numa transação criada à mão. */
@@ -59,7 +59,7 @@ export function mergeManual(manual: Transaction | undefined, fromBank: Transacti
   if (tagId && !fromBank.tagId) facts.push({ type: 'TagSet', transactionId, accountId, tagId })
   if (budgetId && !fromBank.budgetId) facts.push({ type: 'TransactionBudgetSet', transactionId, accountId, budgetId })
   if (excluded !== undefined && fromBank.excluded === undefined)
-    facts.push({ type: 'MonthCountSet', transactionId, accountId, counts: !excluded })
+    facts.push(...setMonthChoice(fromBank, monthChoiceOf(manual)))
   if (!fromBank.name) facts.push(...renameTransaction(fromBank, manual.description))
   if (referenceMonth && !fromBank.referenceMonth) facts.push(...setReferenceMonth(fromBank, referenceMonth))
   if (partialCents && !fromBank.partialCents) facts.push(...setCountedAmount(fromBank, Math.abs(partialCents)))

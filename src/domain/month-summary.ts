@@ -2,7 +2,7 @@ import { BUDGET_CURRENCY, type Budgets, isSaved, monthBudget } from './budgets.t
 import { shiftMonth } from './day.ts'
 import { monthOf } from './edits.ts'
 import type { Investment } from './investments.ts'
-import { countedCents } from './month-count.ts'
+import { carriedCents, countedCents } from './month-count.ts'
 import { openingBalance } from './opening-balance.ts'
 import type { Account, Transaction } from './projection.ts'
 
@@ -70,8 +70,8 @@ export function carryInto(
   const carry: Carry = month === start ? { from, isOpening: true } : { from }
   if (!isClosed(from, today)) return carry
   // O mesmo que somar o `left` de cada `monthBudget`: guardar e gastar saem do mês do mesmo jeito.
-  const counted = before.filter(({ excluded, currency }) => !excluded && currency === BUDGET_CURRENCY)
-  carry.cents = counted.reduce((sum, transaction) => sum + countedCents(transaction), opening)
+  const inReais = before.filter(({ currency }) => currency === BUDGET_CURRENCY)
+  carry.cents = inReais.reduce((sum, transaction) => sum + carriedCents(transaction), opening)
   return carry
 }
 
@@ -81,6 +81,8 @@ export type MonthSummary = {
   income: number
   spent: number
   saved: number
+  /** O saldo das escondidas. Já está em `left`. */
+  hidden: number
   left: number
   carry?: Carry
 }
@@ -103,12 +105,13 @@ export function monthHistory(
   return Array.from({ length: count }, (_, index) => shiftMonth(month, index + 1 - count))
     .filter((each) => each >= first)
     .map((each) => {
-      const { income, spent, saved, left } = monthBudget(budgets, byMonth.get(each) ?? [], each)
+      const { income, spent, saved, hidden, left } = monthBudget(budgets, byMonth.get(each) ?? [], each)
       return {
         month: each,
         income,
         spent,
         saved,
+        hidden,
         left,
         carry: carryInto(budgets, transactions, accounts, { month: each, today }),
       }

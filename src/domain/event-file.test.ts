@@ -122,6 +122,8 @@ test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
     TwinDismissed: { type: 'TwinDismissed', transactionId: 'manual-1', accountId: 'a1', otherId: 'a1:t1' },
     CarryStartSet: { type: 'CarryStartSet', month: '2026-08' },
     IgnoredNameSet: { type: 'IgnoredNameSet', accountId: 'a1', description: 'Aplicação automática', ignored: true },
+    NameHidden: { type: 'NameHidden', accountId: 'a1', description: 'Tarifa' },
+    TransactionHidden: { type: 'TransactionHidden', transactionId: 'a1:t1', accountId: 'a1' },
     RecurrenceSet: { type: 'RecurrenceSet', description: 'Academia', recurring: false },
     AccountNamed: { type: 'AccountNamed', accountId: 'a1', name: 'Dia a dia' },
     TagCreated: { type: 'TagCreated', tagId: 'custom:viagem', name: 'Viagem' },

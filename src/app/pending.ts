@@ -57,6 +57,7 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
       return { id, clock, title: change.description, what: change.recurring ? 'Recorrente' : 'Não é recorrente' }
     if (change.type === 'IgnoredNameSet')
       return { id, clock, title: change.description, what: change.ignored ? 'Nunca conta no mês' : 'Conta no mês' }
+    if (change.type === 'NameHidden') return { id, clock, title: change.description, what: 'Só esconder' }
     if (change.type === 'CarryStartSet') return { id, clock, title: monthLabel(change.month), what: 'Começo da sobra' }
     if (change.type === 'BudgetPlanSet')
       return { id, clock, title: monthLabel(change.month), what: 'Divisão do orçamento' }
@@ -77,6 +78,7 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
     const transaction = await ledger.transaction(transactionId)
     const describeChoice = () => {
       if (change.type === 'MonthCountSet') return change.counts ? 'Conta no mês' : 'Não conta no mês'
+      if (change.type === 'TransactionHidden') return 'Só escondida'
       if (change.type === 'TransactionBudgetSet')
         return 'Orçamento: ' + (budgetWith(change.budgetId ?? undefined)?.name ?? 'o da tag')
       if (change.type === 'CountedAmountSet') return change.cents === null ? 'Conta inteira' : 'Conta só uma parte'
