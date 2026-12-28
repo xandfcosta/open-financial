@@ -351,7 +351,6 @@ export function createApp(deps: Deps) {
       byTag: spentByTag(budgets, inMonth),
       history: monthHistory(budgets, transactions, accounts, { month, count: HISTORY_MONTHS, today }),
       accounts,
-      investments,
       worth: netWorth(
         accounts,
         investments.flatMap((group) => group.investments),

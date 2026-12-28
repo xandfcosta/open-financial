@@ -1,11 +1,8 @@
 import { html } from 'hono/html'
-import { gather, type InvestmentGroup, sumOfGroups } from '../../domain/investments.ts'
 import type { MonthSummary, NetWorth, TagSpent } from '../../domain/month-summary.ts'
 import type { Account } from '../../domain/projection.ts'
 import { money, monthLabel } from '../format.ts'
-import type { Fragment } from '../stream.ts'
 import { type BudgetData, foreignNote, monthNav, monthResult, outsidePanels, type ShownMonth } from './budgets.ts'
-import { investmentCount } from './investments.ts'
 import { mainClass } from './layout.ts'
 import { budgetPanel, historyPanel, spendingCalendar, tagPanel } from './month-panels.ts'
 import { type TransactionListData, transactionTable } from './transaction-list.ts'
@@ -13,7 +10,6 @@ import { type TransactionListData, transactionTable } from './transaction-list.t
 export type OverviewData = BudgetData &
   ShownMonth & {
     accounts: Account[]
-    investments: InvestmentGroup[]
     worth: NetWorth[]
     /** Falso no mês em que o banco não mostrou nenhuma transação. */
     hasTransactions: boolean
@@ -33,53 +29,26 @@ const openingSync = ({ syncOnOpen }: OverviewData) =>
 export const driveRenewal = () =>
   html`<div id="opening-sync" data-init="location.replace('/drive/connect?silent=1&amp;from=/')"></div>`
 
-const accountRow = (
-  account: Account,
-) => html`<li class="border-b border-line last:border-0"><a class="flex items-baseline justify-between gap-4 py-3 hover:underline" href="/transactions?account=${encodeURIComponent(account.accountId)}">
-<span class="min-w-0"><span class="block truncate">${account.name}</span><span class="block truncate text-sm text-muted">${account.institution}</span></span>
-<span class="shrink-0 tabular-nums">${account.balance ? money(account.balance.cents, account.currency) : '—'}</span></a></li>`
-
 /** `name` é a classe que diz qual total é este. */
 const signedTotal = (cents: number, currency: string, name: string) =>
   html`<p class="${name} font-semibold tabular-nums ${cents < 0 ? 'text-bad' : 'text-good'}">${money(cents, currency)}</p>`
 
-const accountGroup = (title: string, accounts: Account[], totals: Fragment[]) =>
-  accounts.length
-    ? html`<section><div class="flex items-baseline justify-between gap-4 border-b border-line pb-2"><h3 class="font-medium">${title}</h3><div class="text-right">${totals}</div></div><ul>${accounts.map(accountRow)}</ul></section>`
-    : ''
+const WORTH_LINES = [
+  { part: 'bank', label: 'Saldo em contas', name: 'total', href: '/accounts' },
+  { part: 'invested', label: 'Saldo em investimentos', name: 'invested', href: '/investments' },
+  { part: 'credit', label: 'O que eu devo', name: 'debt', href: '/accounts' },
+] as const
 
-/** Uma linha por banco e moeda: a lista inteira está na tela de investimentos. */
-function investmentGroup(groups: InvestmentGroup[], worth: NetWorth[]) {
-  if (!groups.length) return ''
-  const banks = gather(groups, ({ connectionId, currency }) => connectionId + ' ' + currency)
-  const row = (found: InvestmentGroup[]) => {
-    const [{ institution, currency }] = found
-    const count = found.reduce((sum, { investments }) => sum + investments.length, 0)
-    const cents = sumOfGroups(found)
-    return html`<li class="border-b border-line last:border-0"><a class="flex items-baseline justify-between gap-4 py-3 hover:underline" href="/investments"><span class="min-w-0"><span class="block truncate">${institution}</span><span class="block truncate text-sm text-muted">${investmentCount(count)}</span></span><span class="shrink-0 tabular-nums">${money(cents, currency)}</span></a></li>`
+/** O que há agora, seja qual for o mês na tela. As contas, os cartões e os investimentos têm telas próprias. */
+function worthPanel(worth: NetWorth[]) {
+  const line = ({ part, label, name, href }: (typeof WORTH_LINES)[number]) => {
+    // Uma moeda que não existe nesta parte não ganha um zero ao lado das outras.
+    const present = worth.filter((sum) => sum[part])
+    const shown = present.length ? present : worth.slice(0, 1)
+    return html`<li class="border-b border-line last:border-0"><a class="flex min-h-12 items-center justify-between gap-4 py-2 hover:underline" href="${href}"><span>${label}</span><span class="shrink-0 text-right">${shown.length ? shown.map((sum) => signedTotal(sum[part], sum.currency, name)) : '—'}</span></a></li>`
   }
-  const totals = worth
-    .filter(({ invested }) => invested)
-    .map(
-      ({ invested, currency }) =>
-        html`<p class="invested font-semibold tabular-nums text-saved">${money(invested, currency)}</p>`,
-    )
-  return html`<section><div class="flex items-baseline justify-between gap-4 border-b border-line pb-2"><h3 class="font-medium">Investimentos</h3><div class="text-right">${totals}</div></div><ul>${banks.map(row)}</ul></section>`
-}
-
-/** O que há agora, seja qual for o mês na tela. */
-function worthPanel({ accounts: unsorted, investments, worth }: OverviewData) {
-  const accounts = [...unsorted].sort(
-    (a, b) => a.institution.localeCompare(b.institution) || a.name.localeCompare(b.name),
-  )
-  const ofKind = (kind: Account['kind']) => accounts.filter((account) => account.kind === kind)
-  const totalsOf = (kind: Account['kind']) =>
-    worth
-      .filter(({ currency }) => ofKind(kind).some((account) => account.currency === currency))
-      .map((sum) => signedTotal(sum[kind], sum.currency, kind === 'bank' ? 'total' : 'debt'))
-  return html`<section id="net-worth" class="panel mt-4"><div class="flex items-start justify-between gap-4"><div><h2>Patrimônio</h2><p class="text-sm text-muted">${investments.length ? 'Contas e investimentos menos cartões' : 'Contas menos cartões'}, agora.</p></div><div class="shrink-0 text-right text-lg">${worth.map(({ total, currency }) => signedTotal(total, currency, 'worth'))}</div></div>
-<a class="link mt-2 inline-block text-sm" href="/accounts">Ver contas e cartões</a>
-<div class="mt-4 grid grid-cols-1 items-start gap-x-8 gap-y-6 md:grid-cols-2">${accountGroup('Contas', ofKind('bank'), totalsOf('bank'))}${accountGroup('Cartões', ofKind('credit'), totalsOf('credit'))}${investmentGroup(investments, worth)}</div></section>`
+  return html`<section id="net-worth" class="panel mt-4"><div class="flex items-start justify-between gap-4"><div><h2>Patrimônio</h2><p class="text-sm text-muted">Agora, em todas as contas.</p></div><div class="shrink-0 text-right text-lg">${worth.map(({ total, currency }) => signedTotal(total, currency, 'worth'))}</div></div>
+<ul class="mt-2">${WORTH_LINES.map(line)}</ul></section>`
 }
 
 export const recentSection = (recent: TransactionListData) =>
@@ -110,12 +79,12 @@ function emptyMonth(data: OverviewData) {
 }
 
 export function overview(data: OverviewData) {
-  const { accounts, investments, history, recent, hasTransactions } = data
+  const { accounts, worth, history, recent, hasTransactions } = data
   return html`<main id="overview" class="${mainClass}">
 <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Início</h1>${accounts.length ? monthNav('/', data) : ''}</div>
 ${hasTransactions ? monthSections(data) : emptyMonth(data)}
 ${historyPanel(history)}
-${accounts.length || investments.length ? worthPanel(data) : ''}
+${accounts.length || worth.length ? worthPanel(worth) : ''}
 ${recentSection(recent)}
 ${openingSync(data)}
 </main>`

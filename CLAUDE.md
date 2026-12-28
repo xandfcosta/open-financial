@@ -69,6 +69,9 @@ errada; não contorne a regra com `biome-ignore`.
 - Soma em "Entrou" (a falta, em "Gastou") só no resultado do mês, com o valor dela embaixo. A sobra aumenta a base
   dos orçamentos (`surplusOf`). Não entra nos gastos por dia e por tag nem nas barras do mês a mês.
 
+**Início**
+- O Patrimônio tem três linhas. O detalhe das contas, dos cartões e dos investimentos fica nas telas próprias.
+
 **Fora do mês** ([0017](adr/0017-dinheiro-que-so-muda-de-lugar-e-reconhecido-na-leitura.md))
 - Transferência entre contas do dono e pagamento de fatura saem das somas, e nunca do histórico.
 - O reconhecimento é calculado na leitura (`markOwnMovements`). A escolha do dono sempre vale mais.
