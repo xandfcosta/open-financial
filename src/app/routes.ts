@@ -115,7 +115,7 @@ import {
   settings,
 } from './views/settings.ts'
 import { closedSheet } from './views/sheet.ts'
-import { LIVE_RETRY_MS, liveUpdates, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
+import { LIVE_RETRY_MS, liveUpdates, outdatedScreen, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
 import { newTagSheet, tagProblem, tagsPage } from './views/tags.ts'
 import { transactionRow } from './views/transaction-list.ts'
 import { transactionSheet } from './views/transaction-sheet.ts'
@@ -235,7 +235,7 @@ export function createApp(deps: Deps) {
     const syncStatus = await readSyncStatus(c.req.url)
     // Na volta do Google, o badge já mostra o que a tela seguinte vai mostrar.
     if (isFramed) syncStatus.isConnecting = true
-    const badge = (isLive ? liveUpdates : syncBadge)(syncStatus, revision)
+    const badge = isLive ? liveUpdates(syncStatus, revision, deps.version.id) : syncBadge(syncStatus, revision)
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
     c.header(
       'Content-Security-Policy',
@@ -912,8 +912,14 @@ export function createApp(deps: Deps) {
     const screen = pathname.slice('/live'.length)
     const render = liveScreens[screen]
     const renderList = liveLists[screen]
-    const signals = await c.req.json<{ revision?: string; changes?: string }>()
+    const signals = await c.req.json<{ version?: string; revision?: string; changes?: string }>()
     const keepAlive = (work: Promise<void>) => c.executionCtx.waitUntil(work)
+    // A tela é de outra versão: o HTML desta não serve para ela, nem os estilos dela para ele.
+    if (signals.version !== deps.version.id)
+      return streamFragments(async (show, _, reconnectIn) => {
+        await show(outdatedScreen)
+        reconnectIn(UPDATE_PAUSE_MS)
+      }, keepAlive)
     const openedAt = now()
     const canGoOn = () => now() - openedAt < CONNECTION_MS && !deps.isUpdateWaiting()
 

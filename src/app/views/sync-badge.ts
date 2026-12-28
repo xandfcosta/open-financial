@@ -163,6 +163,10 @@ export const LIVE_RETRY_MS = 250
  * O badge e a conexão por onde o service worker manda as novidades. Ela termina de tempos em
  * tempos, ou quando o navegador encerra o app, e a tela abre outra. Em segundo plano, fecha.
  * O evento `live` a recomeça, para quando o endereço muda sem sair da tela.
+ * `version` é a que desenhou a tela, e fica fora do badge para nunca ser trocada por outra.
  */
-export const liveUpdates = (data: SyncBadgeData, revision: string) =>
-  html`<div id="live" class="contents" data-on:live="@post('/live' + location.pathname + location.search, {requestCancellation: 'cleanup', openWhenHidden: false, retry: 'always', retryInterval: ${LIVE_RETRY_MS}, retryMaxCount: Infinity})" data-init="el.dispatchEvent(new CustomEvent('live'))">${syncBadge(data, revision)}</div>`
+export const liveUpdates = (data: SyncBadgeData, revision: string, version: string) =>
+  html`<div id="live" class="contents" data-signals="{version: '${version}'}" data-on:live="@post('/live' + location.pathname + location.search, {requestCancellation: 'cleanup', openWhenHidden: false, retry: 'always', retryInterval: ${LIVE_RETRY_MS}, retryMaxCount: Infinity})" data-init="el.dispatchEvent(new CustomEvent('live'))">${syncBadge(data, revision)}<span id="outdated" hidden></span></div>`
+
+/** Avisa a tela desenhada por outra versão, que recarrega quando o dono não estiver no meio de algo (`src/client.ts`). */
+export const outdatedScreen = html`<span id="outdated" hidden data-init="window.dispatchEvent(new CustomEvent('outdated'))"></span>`

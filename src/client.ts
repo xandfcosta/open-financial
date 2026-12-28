@@ -16,14 +16,24 @@ if (shownMonth)
   for (const link of document.querySelectorAll<HTMLAnchorElement>('nav[aria-label=Principal] a'))
     link.search = '?month=' + encodeURIComponent(shownMonth)
 
-function reloadUnlessTyping() {
-  if (!document.querySelector('input:focus, textarea:focus')) location.reload()
+const IN_USE = 'dialog[open], textarea:focus, input:not([type=radio], [type=checkbox]):focus'
+let isWaitingToReload = false
+/** Recarrega já, ou assim que o dono fechar a folha ou sair do campo: o que ele digitou não se perde. */
+function reloadWhenIdle() {
+  if (!document.querySelector(IN_USE)) return location.reload()
+  if (isWaitingToReload) return
+  isWaitingToReload = true
+  setTimeout(() => {
+    isWaitingToReload = false
+    reloadWhenIdle()
+  }, 500)
 }
 
-// Versão nova assumiu.
-navigator.serviceWorker.addEventListener('controllerchange', reloadUnlessTyping)
+// Versão nova assumiu. O segundo aviso vem dela mesma, para a tela que não ouviu o do navegador.
+navigator.serviceWorker.addEventListener('controllerchange', reloadWhenIdle)
+addEventListener('outdated', reloadWhenIdle)
 
 // No celular o app volta do segundo plano sem recarregar, e assim não sincronizaria.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && Date.now() - openedAt > STALE_MS) reloadUnlessTyping()
+  if (!document.hidden && Date.now() - openedAt > STALE_MS) reloadWhenIdle()
 })
