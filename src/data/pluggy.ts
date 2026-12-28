@@ -4,7 +4,7 @@ import { dayOf, isMonth } from '../domain/day.ts'
 import type { TransactionDetails } from '../domain/events.ts'
 import type { BankInvestments, Investment, InvestmentKind } from '../domain/investments.ts'
 import { type Operation, withoutDocument } from '../domain/operation.ts'
-import type { Bank, BankCredential, BankKey, Secrets } from '../domain/ports.ts'
+import { type Bank, type BankCredential, type BankKey, BankKeyRefused, type Secrets } from '../domain/ports.ts'
 import type { AccountSnapshot } from '../domain/reconcile.ts'
 import { type Brand, bankOf } from './bank-codes.ts'
 
@@ -248,6 +248,10 @@ export function toDetail(account: PluggyAccount, brand: Brand | undefined): Acco
 
 const API_KEY_SECRET = 'pluggy.apiKey'
 
+/** Só para o que falhou na autenticação. */
+const isKeyRefusal = (error: unknown): error is PluggyError =>
+  error instanceof PluggyError && (error.status === 400 || error.status === 401)
+
 export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Secrets }): Bank {
   async function request<T>(step: string, path: string, init: RequestInit): Promise<T> {
     const response = await fetch(apiUrl + path, { ...init, signal: AbortSignal.timeout(30_000) }).catch(() => {
@@ -277,7 +281,9 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
       expiresAt: number
     } | null
     if (saved?.clientId === credential.clientId && saved.expiresAt > Date.now()) return saved.key
-    return newApiKey(credential)
+    return newApiKey(credential).catch((error) => {
+      throw isKeyRefusal(error) ? new BankKeyRefused(error.message) : error
+    })
   }
 
   async function get<T>(credential: BankCredential, step: string, path: string): Promise<T> {
@@ -346,7 +352,7 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
       try {
         await newApiKey(key)
       } catch (error) {
-        if (!(error instanceof PluggyError) || (error.status !== 400 && error.status !== 401)) throw error
+        if (!isKeyRefusal(error)) throw error
         const isWrong = error.status === 400 || error.code === 'CLIENT_KEYS_UNAUTHORIZED'
         const reason = isWrong ? 'confira o Client ID e o Client Secret' : (error.code ?? 'sem dizer o motivo')
         throw new Error('o Pluggy recusou a chave: ' + reason)

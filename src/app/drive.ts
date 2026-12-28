@@ -104,30 +104,43 @@ export async function startLogin(
   })
 }
 
-/**
- * Guarda o acesso que o Google devolveu. Se não der, devolve o motivo e mantém o que havia. Chame sem
- * nenhuma troca em andamento: o relatório dela seria da conta anterior.
- */
-export async function finishLogin(
-  { drive, driveReports, secrets, now }: Omit<ExchangeDeps, 'ledger'>,
+type Granted = Extract<ReturnType<Drive['readLogin']>, { token: string }>
+export type LoginAnswer = {
+  returnTo?: string
+  isHidden?: boolean
+  /** Por que não deu certo. O acesso que havia continua valendo. */
+  problem?: string
+  /** Ausente se o Google recusou. Entregue a `connectDrive`. */
+  granted?: Granted
+}
+
+/** Confere a volta do Google. Não espera por nada, para o dono voltar logo à tela dele. Ausente se o app não a pediu. */
+export async function readAnswer(
+  { drive, secrets }: Pick<ExchangeDeps, 'drive' | 'secrets'>,
   answer: string,
-): Promise<{ returnTo?: string; problem?: string; isHidden?: boolean }> {
+): Promise<LoginAnswer | undefined> {
   const login = drive.readLogin(answer)
   const pending = JSON.parse((await secrets.read(STATE)) ?? 'null') as PendingLogin | null
   // Sem esta conferência, outro site poderia ligar o app à conta de outra pessoa. O pedido continua
   // valendo: a resposta estranha pode ser a da página escondida, com outra ida ao Google em andamento.
-  if (!pending || login.state !== pending.state)
-    return { problem: 'Esta resposta do Google não corresponde a um pedido deste app.' }
+  if (!pending || login.state !== pending.state) return
   await secrets.forget(STATE)
   const { returnTo, isHidden } = pending
-  if ('refusal' in login) return { returnTo, isHidden, problem: login.refusal }
-  const lifetimeMs = login.lifetimeMs - MARGIN_MS
+  return 'refusal' in login ? { returnTo, isHidden, problem: login.refusal } : { returnTo, isHidden, granted: login }
+}
+
+/** Guarda o acesso novo. Chame sem nenhuma troca em andamento: o relatório dela seria da conta anterior. */
+export async function connectDrive(
+  { drive, driveReports, secrets, now }: Omit<ExchangeDeps, 'ledger'>,
+  granted: Granted,
+) {
+  const lifetimeMs = granted.lifetimeMs - MARGIN_MS
   // Um acesso que já nasce perto do fim faria a página escondida pedir outro sem parar.
   const renewalAsked = lifetimeMs <= RENEW_BEFORE_MS || undefined
-  await saveAccess(secrets, { token: login.token, expiresAt: now() + lifetimeMs, renewalAsked })
+  await saveAccess(secrets, { token: granted.token, expiresAt: now() + lifetimeMs, renewalAsked })
   // Sem a conta a conexão vale do mesmo jeito; só a renovação pode pedir a escolha da conta.
   const [account, previous] = await Promise.all([
-    drive.account(login.token).catch(() => undefined),
+    drive.account(granted.token).catch(() => undefined),
     readAccount(secrets),
   ])
   await (account ? secrets.save(ACCOUNT, JSON.stringify(account)) : secrets.forget(ACCOUNT))
@@ -138,9 +151,20 @@ export async function finishLogin(
     ...report,
     settled: undefined,
     pause: undefined,
+    isRefused: undefined,
+    loginProblem: undefined,
     delivered: report && deliveredSpans(report),
   })
-  return { returnTo, isHidden }
+}
+
+/**
+ * Guarda por que o Google não deu acesso, para o badge explicar. Com um acesso valendo, como ao desistir de trocar de
+ * conta, nada parou.
+ */
+export async function keepLoginProblem(deps: Omit<ExchangeDeps, 'ledger'>, loginProblem?: string) {
+  const status = await driveStatus(deps)
+  if (status.connected && !status.expired) return
+  await deps.driveReports.save({ ...(await deps.driveReports.last()), loginProblem })
 }
 
 /** Só neste aparelho: revogar no Google derrubaria também os outros. */

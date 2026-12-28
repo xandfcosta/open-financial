@@ -1,5 +1,13 @@
 import { newInvestments } from '../domain/investments.ts'
-import type { Bank, ConnectionReport, Ledger, Secrets, SyncReport, SyncReports } from '../domain/ports.ts'
+import {
+  type Bank,
+  BankKeyRefused,
+  type ConnectionReport,
+  type Ledger,
+  type Secrets,
+  type SyncReport,
+  type SyncReports,
+} from '../domain/ports.ts'
 import { reconcile } from '../domain/reconcile.ts'
 import type { Activity } from './activity.ts'
 import { readCredential } from './credential.ts'
@@ -67,10 +75,10 @@ async function syncOnce(deps: SyncDeps) {
   await reports.save({ problems: [], ...previous, attemptedAt, unfinished: true })
   // Primeiro o Drive: o que outro aparelho já leu do banco não vira evento de novo aqui.
   await exchange?.run()
-  const { finished, problems, connections } = await readBanks(deps, previous?.connections)
+  const { finished, ...read } = await readBanks(deps, previous?.connections)
   await exchange?.run()
   const finishedAt = finished ? now() : previous?.finishedAt
-  await reports.save({ attemptedAt, finishedAt, appVersion: version.id, problems, connections })
+  await reports.save({ attemptedAt, finishedAt, appVersion: version.id, ...read })
 }
 
 /**
@@ -88,6 +96,7 @@ async function readBanks(
   activity?.report('Conectando ao Pluggy…')
 
   let finished = true
+  let isKeyRefused = false
   const connections: Record<string, ConnectionReport> = {}
   const names = await ledger.bankNames()
   for (const connectionId of credential.itemIds) {
@@ -118,8 +127,12 @@ async function readBanks(
       report.readBy = version.id
     } catch (error) {
       finished = false
-      warn((error as Error).message)
+      if (error instanceof BankKeyRefused) {
+        isKeyRefused = true
+        // É um aviso só, e não um por banco.
+        report.problem = error.message
+      } else warn((error as Error).message)
     }
   }
-  return { finished, problems, connections }
+  return { finished, problems, connections, isKeyRefused: isKeyRefused || undefined }
 }

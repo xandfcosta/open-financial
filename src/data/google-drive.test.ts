@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import { DriveAccessRefused, DriveOverloaded } from '../domain/ports.ts'
+import { DriveAccessRefused, DriveAppRefused, DriveOverloaded } from '../domain/ports.ts'
 import { createGoogleDrive } from './google-drive.ts'
 
 afterEach(() => mock.restoreAll())
@@ -106,6 +106,8 @@ test('acesso recusado e Drive sobrecarregado se distinguem das outras falhas', a
   assert.ok((await failure(401)) instanceof DriveAccessRefused)
   for (const [status, reason] of [[429], [500], [403, 'userRateLimitExceeded'], [403, 'rateLimitExceeded']] as const)
     assert.ok((await failure(status, reason)) instanceof DriveOverloaded, status + ' ' + reason)
+  for (const reason of ['accessNotConfigured', 'insufficientPermissions', 'domainPolicy'])
+    assert.ok((await failure(403, reason)) instanceof DriveAppRefused, reason)
   for (const other of [await failure(404), await failure(403, 'storageQuotaExceeded')])
     assert.ok(!(other instanceof DriveOverloaded) && !(other instanceof DriveAccessRefused))
 })

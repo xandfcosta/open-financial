@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Drive, DriveLogin, DriveReport, Ledger, Secrets } from '../domain/ports.ts'
 import {
+  connectDrive,
   disconnectDrive,
   driveStatus,
-  finishLogin,
   isHiddenRenewalDue,
+  keepLoginProblem,
+  readAnswer,
   shouldRenewAlone,
   startHiddenRenewal,
   startLogin,
@@ -47,7 +49,11 @@ function setup() {
   }
   const deps = { drive, driveReports: reports, secrets, ledger: {} as Ledger, now: () => clock.now }
   const start = async (silent = false, returnTo?: string) => JSON.parse(await startLogin(deps, { silent, returnTo }))
-  const finish = async (answer: object) => (await finishLogin(deps, JSON.stringify(answer))).problem
+  const finish = async (answer: object) => {
+    const login = await readAnswer(deps, JSON.stringify(answer))
+    if (login?.granted) await connectDrive(deps, login.granted)
+    return login ? login.problem : 'resposta que o app não pediu'
+  }
   return { deps, reports, saved, clock, start, finish }
 }
 const granted = { token: 't', lifetimeMs: 3_600_000 }
@@ -136,7 +142,9 @@ test('perto do fim, a página escondida renova o acesso uma vez só', async () =
   assert.equal(request.account, 'pessoa@example.com')
   // Outra aba não pede de novo, e o navegador que barra a página não gera insistência.
   assert.equal(await startHiddenRenewal(deps), undefined)
-  assert.equal((await finishLogin(deps, JSON.stringify({ ...granted, state: request.state }))).isHidden, true)
+  const renewed = await readAnswer(deps, JSON.stringify({ ...granted, state: request.state }))
+  assert.ok(renewed?.isHidden && renewed.granted)
+  await connectDrive(deps, renewed.granted)
   clock.now += 54 * 60_000
   assert.equal(await isHiddenRenewalDue(deps), true)
 })
@@ -190,10 +198,22 @@ test('a volta do login vai para a tela que o pediu', async () => {
   const { deps, start } = setup()
   const back = async (returnTo?: string) => {
     const { state } = await start(true, returnTo)
-    return finishLogin(deps, JSON.stringify({ refusal: 'motivo', state }))
+    return readAnswer(deps, JSON.stringify({ refusal: 'motivo', state }))
   }
   assert.deepEqual(await back('/transactions'), { returnTo: '/transactions', problem: 'motivo', isHidden: undefined })
   assert.deepEqual(await back(), { returnTo: undefined, problem: 'motivo', isHidden: undefined })
+})
+
+test('a recusa do Google fica guardada só se o app ficou sem acesso, e um acesso novo a apaga', async () => {
+  const { deps, clock, reports, start, finish } = setup()
+  await finish({ ...granted, state: (await start()).state })
+  await keepLoginProblem(deps, 'motivo')
+  assert.equal((await reports.last())?.loginProblem, undefined)
+  clock.now = 3_600_000
+  await keepLoginProblem(deps, 'motivo')
+  assert.equal((await reports.last())?.loginProblem, 'motivo')
+  await finish({ ...granted, state: (await start()).state })
+  assert.equal((await reports.last())?.loginProblem, undefined)
 })
 
 test('trocar de conta esquece o que se viu no Drive da outra; renovar a mesma, não', async () => {

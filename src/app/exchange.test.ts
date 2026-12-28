@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type EventFile, joinSpans, type Span, writeEventFile } from '../domain/event-file.ts'
 import type { LedgerEvent } from '../domain/events.ts'
-import { DriveAccessRefused, DriveOverloaded, type DriveReport } from '../domain/ports.ts'
+import { DriveAccessRefused, DriveAppRefused, DriveOverloaded, type DriveReport } from '../domain/ports.ts'
 import { disconnectDrive, driveStatus, type ExchangeDeps } from './drive.ts'
 import { createExchange } from './exchange.ts'
 
@@ -331,6 +331,21 @@ test('consulta que falha não avisa, e a próxima envia o que ficou', async () =
   drive.before = works
   await exchange.check()
   assert.equal(names().length, 2)
+})
+
+test('o app recusado avisa até numa consulta, e o aviso só sai quando uma troca dá certo', async () => {
+  const { deps, drive, exchange } = setup({ total: 1 })
+  drive.before = failOn('marker', new DriveAppRefused('O Google recusou o app.'))
+  await exchange.check()
+  assert.equal((await deps.driveReports.last())?.isRefused, true)
+  assert.match((await deps.driveReports.last())?.problem ?? '', /recusou o app/)
+  drive.before = failOn('marker', new Error('sem internet'))
+  await exchange.run()
+  assert.equal((await deps.driveReports.last())?.isRefused, true)
+  drive.before = works
+  await exchange.run()
+  assert.equal((await deps.driveReports.last())?.isRefused, undefined)
+  assert.equal((await driveStatus(deps)).connected, true)
 })
 
 test('pedido do dono junto de uma consulta avisa a falha', async () => {

@@ -5,7 +5,6 @@ import type { Account } from '../../domain/projection.ts'
 import { money, monthLabel } from '../format.ts'
 import type { Fragment } from '../stream.ts'
 import { type BudgetData, foreignNote, monthNav, monthResult, outsidePanels, type ShownMonth } from './budgets.ts'
-import { googleLink, waiting } from './feedback.ts'
 import { investmentCount } from './investments.ts'
 import { mainClass } from './layout.ts'
 import { budgetPanel, historyPanel, spendingCalendar, tagPanel } from './month-panels.ts'
@@ -23,27 +22,16 @@ export type OverviewData = BudgetData &
     history: MonthSummary[]
     recent: TransactionListData
     hasBanks: boolean
-    hasDrive: boolean
-    /** O Google não renova o acesso ao Drive sem um toque do dono. */
-    needsConfirmation: boolean
     syncOnOpen: boolean
   }
 
-/** As ações da sincronização. O estado dela fica no badge do menu. */
-function syncActions({ hasBanks, hasDrive, needsConfirmation, syncOnOpen }: OverviewData) {
-  return html`<section id="sync-actions" aria-label="Sincronização" class="mt-4 flex flex-wrap items-center gap-2">
-${needsConfirmation ? html`<p class="attention w-full text-sm">O Google pediu que você confirme o acesso ao Drive.</p>${googleLink({ id: 'confirm-drive', href: '/drive/connect?from=/', look: 'button' }, 'Confirmar acesso')}` : ''}
-${hasBanks ? '' : html`<a class="button" href="/settings">Conectar ao Pluggy</a>`}
-${
-  hasBanks || hasDrive
-    ? html`<div data-indicator:_syncing ${syncOnOpen ? html`data-init="@post('/sync' + location.search)"` : ''}><button id="sync" class="button-quiet" data-on:click="@post('/sync' + location.search)" data-indicator:_syncing ${waiting('_syncing', 'Sincronizar', 'Sincronizando…')}>Sincronizar</button></div>`
-    : ''
-}</section>`
-}
+/** Sincroniza ao abrir, se estiver na hora. O resto da sincronização mora no badge do menu. */
+const openingSync = ({ syncOnOpen }: OverviewData) =>
+  html`<div id="opening-sync" ${syncOnOpen ? html`data-init="@post('/sync' + location.search)"` : ''}></div>`
 
 /** Leva o dono ao Google, que volta sozinho ao Início. */
 export const driveRenewal = () =>
-  html`<section id="sync-actions" aria-label="Sincronização" class="mt-4" data-init="location.replace('/drive/connect?silent=1&amp;from=/')"><button class="button-quiet" disabled>Sincronizar</button></section>`
+  html`<div id="opening-sync" data-init="location.replace('/drive/connect?silent=1&amp;from=/')"></div>`
 
 const accountRow = (
   account: Account,
@@ -103,7 +91,6 @@ ${transactionTable(recent)}</section>`
 function monthSections(data: OverviewData) {
   const { month, today, budget, recent, byDay, byTag } = data
   return html`${monthResult(data)}
-${syncActions(data)}
 ${outsidePanels(budget, month)}
 <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">${spendingCalendar({ month, today, spent: byDay })}${tagPanel({ month, tags: recent.tags, spent: byTag })}</div>
 ${budgetPanel(month, budget.lines)}
@@ -119,8 +106,7 @@ function emptyMonth(data: OverviewData) {
   const title = accounts.length
     ? `Nenhuma transação em ${monthLabel(month).toLowerCase()}`
     : 'Suas contas aparecem aqui'
-  return html`<section id="empty-month" class="panel mt-4"><h2>${title}</h2><p class="mt-1 text-muted">${next}</p></section>
-${syncActions(data)}`
+  return html`<section id="empty-month" class="panel mt-4"><h2>${title}</h2><p class="mt-1 text-muted">${next}</p>${hasBanks ? '' : html`<a class="button mt-4" href="/settings">Conectar ao Pluggy</a>`}</section>`
 }
 
 export function overview(data: OverviewData) {
@@ -131,5 +117,6 @@ ${hasTransactions ? monthSections(data) : emptyMonth(data)}
 ${historyPanel(history)}
 ${accounts.length || investments.length ? worthPanel(data) : ''}
 ${recentSection(recent)}
+${openingSync(data)}
 </main>`
 }

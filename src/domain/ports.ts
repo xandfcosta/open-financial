@@ -111,8 +111,12 @@ export interface Drive {
   /** Algum arquivo do app surgiu, mudou ou sumiu desde `marker`? */
   hasNews(token: string, marker: string): Promise<boolean>
 }
+/** O Pluggy não aceita a chave do dono. */
+export class BankKeyRefused extends Error {}
 /** O Drive não aceita mais este acesso, mesmo antes do prazo. */
 export class DriveAccessRefused extends Error {}
+/** O Google recusa o app, e não só o acesso: renovar não resolve. */
+export class DriveAppRefused extends Error {}
 /** O Drive está com problemas ou pediu para diminuir os pedidos. */
 export class DriveOverloaded extends Error {}
 
@@ -120,6 +124,10 @@ export type DriveReport = {
   /** Fim da última troca em que receber e enviar deram certo. */
   finishedAt?: number
   problem?: string
+  /** O Google recusou o próprio app. Vale até uma troca dar certo ou o dono conectar de novo. */
+  isRefused?: boolean
+  /** Por que a última ida ao Google não deu acesso. Vale até uma dar certo. */
+  loginProblem?: string
   /** O app já tentou renovar o acesso sozinho desde que o Drive o aceitou. De novo, só com um toque. */
   renewalTried?: boolean
   /**
@@ -151,6 +159,8 @@ export type SyncReport = {
   /** A versão do app que a fez. Ausente nos relatórios de antes deste campo. */
   appVersion?: string
   problems: string[]
+  /** O Pluggy recusou a chave, e nenhum banco foi lido. */
+  isKeyRefused?: boolean
   /** Por conexão. Ausente nos relatórios de antes deste campo. */
   connections?: Record<string, ConnectionReport>
   /** Ainda em andamento, ou interrompida antes do fim. */
