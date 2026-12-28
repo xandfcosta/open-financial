@@ -97,6 +97,7 @@ test('o dinheiro que passa por uma conta do meio sai todo das somas, em qualquer
 
 test('quando o dono manda contar uma ponta, a outra também volta', () => {
   assert.deepEqual(kinds([move('1', 'a', -5000, { excluded: false }), move('2', 'b', 5000)]), {})
+  assert.deepEqual(kinds([move('1', 'a', -5000, { excluded: true, hidden: true }), move('2', 'b', 5000)]), {})
   assert.deepEqual(kinds([move('1', 'a', -5000, { excluded: true }), move('2', 'b', 5000)]), {
     1: 'transfer',
     2: 'transfer',

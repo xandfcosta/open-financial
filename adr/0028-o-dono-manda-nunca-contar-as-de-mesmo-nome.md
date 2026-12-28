@@ -2,6 +2,7 @@
 
 - **Status:** Aceita
 - **Data:** 2026-12-27
+- **Mudou em parte:** a pergunta do app oferece "Só esconder" ([0031](0031-o-dono-pode-so-esconder-uma-transacao.md))
 
 ## Contexto
 

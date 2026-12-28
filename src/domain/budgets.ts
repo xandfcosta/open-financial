@@ -182,6 +182,8 @@ export type MonthBudget = {
   income: number
   spent: number
   saved: number
+  /** O saldo das escondidas: pesa em `left`, e em mais nada aqui. */
+  hidden: number
   left: number
   lines: BudgetLine[]
   /** Gastos sem tag, que não caem em nenhum orçamento. */
@@ -198,6 +200,9 @@ export type MonthBudget = {
  */
 export function monthBudget(budgets: Budgets, transactions: Transaction[], month: string, surplus = 0): MonthBudget {
   const counted = transactions.filter(({ excluded }) => !excluded)
+  const hidden = transactions
+    .filter((each) => each.hidden && each.currency === BUDGET_CURRENCY)
+    .reduce((total, { cents }) => total + cents, 0)
   const used = new Map<BudgetId, Amount>()
   const untagged = { count: 0, cents: 0 }
   const unassigned = { count: 0, cents: 0 }
@@ -231,5 +236,6 @@ export function monthBudget(budgets: Budgets, transactions: Transaction[], month
     lines.filter((line) => line.isSaving === isSaving).reduce((sum, line) => sum + line.used, 0)
   const spent = total(false) + untagged.cents + unassigned.cents
   const saved = total(true)
-  return { plan, base, income, spent, saved, left: income - spent - saved, lines, untagged, unassigned, foreign }
+  const left = income - spent - saved + hidden
+  return { plan, base, income, spent, saved, hidden, left, lines, untagged, unassigned, foreign }
 }

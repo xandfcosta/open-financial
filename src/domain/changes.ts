@@ -13,6 +13,8 @@ const OWNER_TYPES = [
   'CardBillDaysSet',
   'RecurrenceSet',
   'IgnoredNameSet',
+  'NameHidden',
+  'TransactionHidden',
   'TransactionRenamed',
   'CountedAmountSet',
   'TransactionNoteSet',
@@ -34,8 +36,14 @@ function subjectOf(event: OwnerChange) {
   if (event.type === 'CarryStartSet') return ''
   if (event.type === 'CardBillDaysSet' || event.type === 'AccountNamed') return event.accountId
   if (event.type === 'RecurrenceSet') return event.description
-  if (event.type === 'IgnoredNameSet') return event.accountId + ' ' + event.description
+  if (event.type === 'IgnoredNameSet' || event.type === 'NameHidden') return event.accountId + ' ' + event.description
   return 'transactionId' in event ? event.transactionId : event.tagId
+}
+
+/** Esconder e deixar de contar são respostas à mesma pergunta: a última substitui a outra. */
+function questionOf({ type }: OwnerChange) {
+  if (type === 'TransactionHidden') return 'MonthCountSet'
+  return type === 'NameHidden' ? 'IgnoredNameSet' : type
 }
 
 /** As mudanças do dono, da mais nova para a mais antiga. Da mesma escolha, só a última: é a que vale. */
@@ -45,7 +53,7 @@ export function ownerChanges(events: LedgerEvent[]): OwnerChange[] {
   for (const event of events.filter(isOwnerChange).sort(byClock)) {
     // A cor e o orçamento nascem junto com a tag, então não aparecem como outra mudança.
     if (event.type === 'TagBudgetSet' && created.has(event.tagId)) continue
-    latest.set(event.type + subjectOf(event), event)
+    latest.set(questionOf(event) + subjectOf(event), event)
   }
   return [...latest.values()].sort(byClock).reverse()
 }

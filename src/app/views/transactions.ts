@@ -44,6 +44,7 @@ const KIND_LABELS: Record<Kind, string> = {
   income: 'Entrou',
   spent: 'Gastou',
   saved: 'Guardou',
+  hidden: 'Só escondidas',
   outside: 'Fora do mês',
 }
 const ORDER_LABELS: Record<Order, string> = {
@@ -84,7 +85,7 @@ const neighbor = ({ month, bill, filter, order }: TransactionsView, delta: numbe
 
 /** A caixa desmarcada não vai no formulário. Quem leva a escolha é o campo escondido, ligado só sem ela. */
 const hideOutsideField = (showOutside: boolean) =>
-  html`<label class="col-span-2 flex min-h-11 cursor-pointer items-center gap-3"><input type="hidden" name="outside" value="show" ${showOutside ? '' : 'disabled'}><input type="checkbox" id="hide-outside" class="size-5 shrink-0 accent-ink" ${showOutside ? '' : 'checked'} data-on:input="el.previousElementSibling.disabled = el.checked">Esconder as que não contam no mês</label>`
+  html`<label class="col-span-2 flex min-h-11 cursor-pointer items-center gap-3"><input type="hidden" name="outside" value="show" ${showOutside ? '' : 'disabled'}><input type="checkbox" id="hide-outside" class="size-5 shrink-0 accent-ink" ${showOutside ? '' : 'checked'} data-on:input="el.previousElementSibling.disabled = el.checked">Deixar fora da lista as que não contam e as escondidas</label>`
 
 function filters({ month, bill, filter, order, accounts, tags }: TransactionsData) {
   const { text, accountId, tagId, budgetId, kind, day, min, max, showOutside } = filter
@@ -129,7 +130,7 @@ function chips(data: TransactionsData) {
     day: day && dayLabel(day),
     min: min === undefined ? '' : `A partir de ${reais(min)}`,
     max: max === undefined ? '' : `Até ${reais(max)}`,
-    showOutside: showOutside && !bill ? 'Com as que não contam' : '',
+    showOutside: showOutside && !bill ? 'Com as de fora da lista' : '',
   }
   return filterChips(
     (Object.keys(labels) as (keyof TransactionFilter)[]).map((key) => ({
@@ -188,15 +189,15 @@ function repeated(transactions: Transaction[]) {
 <button type="button" class="button-quiet shrink-0" value="${first.transactionId}" data-on:click="@get('/transactions/sheet?id=' + encodeURIComponent(el.value))">Conferir</button></section>`
 }
 
-/** Pergunta uma vez por conta se o que o banco aplica e resgata sozinho conta no mês. */
+/** Pergunta uma vez por conta se o que o banco aplica e resgata sozinho deve ficar escondido. */
 function automatic({ suggestions, accounts }: TransactionsData) {
   return suggestions.map(({ accountId, descriptions, count }) => {
     const name = accounts.find((account) => account.accountId === accountId)?.name ?? 'Esta conta'
     const what = count === 1 ? '1 transação parece' : `${count} transações parecem`
     return html`<form class="automatic panel mt-4 py-3" data-on:submit="${NEW_COMMAND}; @post('/transactions/ignore-suggestion', {contentType: 'form'})">${commandInput}<input type="hidden" name="accountId" value="${accountId}">
-<p><strong class="font-semibold">O banco aplica sozinho o dinheiro parado?</strong> ${what} aplicação ou resgate automático em ${name}. Contar esse vaivém aumenta o que entrou e o que saiu.</p>
+<p><strong class="font-semibold">O banco aplica sozinho o dinheiro parado?</strong> ${what} aplicação ou resgate automático em ${name}. Contar esse vaivém aumenta o que entrou e o que saiu. Escondidas, elas só pesam no que sobra.</p>
 <ul class="mt-1 text-sm text-muted">${descriptions.map((description) => html`<li class="break-words">${description}</li>`)}</ul>
-<div class="mt-3 flex flex-wrap gap-2"><button class="button" name="ignored" value="1">Nunca contar</button><button class="button-quiet" name="ignored" value="">Continuar contando</button></div></form>`
+<div class="mt-3 flex flex-wrap gap-2"><button class="button" name="choice" value="hide">Só esconder</button><button class="button-quiet" name="choice" value="count">Continuar contando</button></div></form>`
   })
 }
 
@@ -231,12 +232,12 @@ ${arrow(-1, bill ? 'Fatura anterior' : 'Mês anterior', 'm14 6-6 6 6 6')}
 ${arrow(1, bill ? 'Próxima fatura' : 'Próximo mês', 'm10 6 6 6-6 6')}</div>${about ?? ''}`
 }
 
-/** Quantas a lista esconde por não contarem no mês, com o caminho para vê-las. */
+/** Quantas ficaram fora da lista, por não contarem no mês ou por escolha do dono, com o caminho para vê-las. */
 function hidden(data: TransactionsData, shown: number) {
   const filter = { ...data.filter, showOutside: true }
   const count = filterTransactions(data.transactions, data, filter).length - shown
   if (!count) return ''
-  const text = count === 1 ? '1 que não conta está escondida' : `${count} que não contam estão escondidas`
+  const text = count === 1 ? '1 transação está fora da lista' : `${count} transações estão fora da lista`
   return html`<p id="hidden-transactions" class="mt-3 px-4 text-sm text-muted">${text}. <a class="link" href="${address({ ...data, filter })}">Mostrar</a></p>`
 }
 

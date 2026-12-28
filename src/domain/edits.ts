@@ -12,9 +12,11 @@ const dayMonth = ({ day }: Transaction) => day.slice(0, 7)
 /** O mês em que a transação conta se o dono não escolher outro: o da fatura, no cartão, ou o do dia. */
 export const usualMonth = (transaction: Transaction) => transaction.closingMonth ?? dayMonth(transaction)
 
-/** O mês (AAAA-MM) em que a transação conta. A que não conta em nenhum fica no do dia dela. */
+/** O mês (AAAA-MM) em que a transação conta. A que não conta em nenhum fica no do dia dela, e a escondida, no mês em que pesa. */
 export const monthOf = (transaction: Transaction) =>
-  transaction.excluded ? dayMonth(transaction) : (transaction.referenceMonth ?? usualMonth(transaction))
+  transaction.excluded && !transaction.hidden
+    ? dayMonth(transaction)
+    : (transaction.referenceMonth ?? usualMonth(transaction))
 
 /** Conta num mês que não é o do dia dela? */
 export const isMoved = (transaction: Transaction) => monthOf(transaction) !== dayMonth(transaction)
@@ -31,7 +33,7 @@ export const listedIn = (transactions: Transaction[], month: string): Transactio
   transactions.flatMap((transaction) => {
     if (monthOf(transaction) === month) return [transaction]
     if (dayMonth(transaction) !== month) return []
-    return [{ ...transaction, excluded: true, movedTo: monthOf(transaction) }]
+    return [{ ...transaction, excluded: true, hidden: false, movedTo: monthOf(transaction) }]
   })
 
 /** Como o nome digitado é guardado: sem espaços sobrando e até o limite. */

@@ -90,6 +90,9 @@ test('a transação que o dono pôs do outro lado do começo não conta duas vez
   assert.equal(leftFromStart(moved('2026-07-12', '2026-08')), started)
   assert.equal(leftFromStart(moved('2026-08-10', '2026-07')), started)
   assert.equal(leftFromStart(moved('2026-07-30', '2026-08')), started)
+  // Escondida, continua pesando: o que sobra segue igual ao dinheiro de verdade.
+  const hidden = all.map((each) => (each.day === '2026-08-10' ? { ...each, excluded: true, hidden: true } : each))
+  assert.equal(leftFromStart(hidden), started)
 })
 const leftFromStart = (transactions: Transaction[]) =>
   carryInto({ ...NO_BUDGETS, carryStart: START }, read(transactions), accounts, {

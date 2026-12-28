@@ -1,46 +1,64 @@
 import type { Fact } from './events.ts'
+import { type MonthChoice, setMonthChoice } from './month-count.ts'
 import type { Account, Transaction } from './projection.ts'
 import { comparable, nameKey } from './text.ts'
 
-/** O que o dono disse de cada nome, numa conta: verdadeiro nunca conta no mês, falso conta, e ausente deixa o app sugerir. */
-export type IgnoredNames = Record<string, boolean>
+/**
+ * O que o dono disse de cada nome, numa conta: verdadeiro nunca conta no mês, `hidden` só esconde, falso conta, e ausente
+ * deixa o app sugerir.
+ */
+export type IgnoredNames = Record<string, boolean | 'hidden'>
 
 export function applyToIgnoredNames(current: IgnoredNames | undefined, fact: Fact): IgnoredNames | undefined {
+  if (fact.type === 'NameHidden') return { ...current, [nameKey(fact.description)]: 'hidden' }
   if (fact.type !== 'IgnoredNameSet') return current
   return { ...current, [nameKey(fact.description)]: fact.ignored }
 }
 
 /** A criada à mão fica fora da regra: o dono a fez para contar. */
-const choiceFor = (account: Account | undefined, { description, manual }: Transaction) =>
-  manual ? false : account?.ignoredNames?.[nameKey(description)]
-export const isIgnoredName = (account: Account | undefined, transaction: Transaction) =>
-  choiceFor(account, transaction) === true
+export function choiceForName(
+  account: Account | undefined,
+  { description, manual }: Transaction,
+): MonthChoice | undefined {
+  if (manual) return 'count'
+  const said = account?.ignoredNames?.[nameKey(description)]
+  if (said === undefined) return
+  if (said === 'hidden') return 'hide'
+  return said ? 'ignore' : 'count'
+}
+
+const nameFact = (accountId: string, description: string, choice: MonthChoice): Fact =>
+  choice === 'hide'
+    ? { type: 'NameHidden', accountId, description }
+    : { type: 'IgnoredNameSet', accountId, description, ignored: choice === 'ignore' }
 
 const accountOf = (accounts: Account[], transaction: Transaction) =>
   accounts.find(({ accountId }) => accountId === transaction.accountId)
 
 /**
- * Vale para todas as da conta com o nome desta. A própria sai junto, mesmo que o dono já a tivesse mandado contar: foi
- * nela que ele pediu. Vazio quando a escolha já era essa ou a transação foi criada à mão.
+ * Vale para todas as da conta com o nome desta. A própria sai junto, mesmo que o dono já tivesse escolhido outra coisa só
+ * para ela: foi nela que ele pediu. Vazio quando a escolha já era essa ou a transação foi criada à mão.
  */
-export function setIgnoredName(accounts: Account[], transaction: Transaction | undefined, ignored: boolean): Fact[] {
+export function setNameChoice(accounts: Account[], transaction: Transaction | undefined, choice: MonthChoice): Fact[] {
   if (!transaction || transaction.manual) return []
-  const { transactionId, accountId, description, excluded } = transaction
+  const { accountId, description, excluded } = transaction
   const account = accountOf(accounts, transaction)
-  if (!account || choiceFor(account, transaction) === ignored) return []
-  const facts: Fact[] = [{ type: 'IgnoredNameSet', accountId, description, ignored }]
-  if (ignored && excluded === false) facts.push({ type: 'MonthCountSet', transactionId, accountId, counts: false })
-  return facts
+  if (!account || choiceForName(account, transaction) === choice) return []
+  const hasOwnChoice = excluded !== undefined
+  return [
+    nameFact(accountId, description, choice),
+    ...(hasOwnChoice && choice !== 'count' ? setMonthChoice(transaction, choice) : []),
+  ]
 }
 
-/** Tira do mês o que o dono mandou nunca contar. A escolha feita numa transação vale mais que a do nome dela. */
+/** Tira do mês o que o dono mandou esconder ou nunca contar. A escolha feita numa transação vale mais que a do nome dela. */
 export function markIgnoredNames(transactions: Transaction[], accounts: Account[]): Transaction[] {
   const byId = new Map(accounts.map((account) => [account.accountId, account]))
-  return transactions.map((transaction) =>
-    transaction.excluded === undefined && isIgnoredName(byId.get(transaction.accountId), transaction)
-      ? { ...transaction, excluded: true }
-      : transaction,
-  )
+  return transactions.map((transaction) => {
+    if (transaction.excluded !== undefined) return transaction
+    const choice = choiceForName(byId.get(transaction.accountId), transaction) ?? 'count'
+    return choice === 'count' ? transaction : { ...transaction, excluded: true, hidden: choice === 'hide' }
+  })
 }
 
 /** Quantas da conta têm o nome desta, com ela. */
@@ -71,7 +89,7 @@ export function suggestIgnored(transactions: Transaction[], accounts: Account[])
       (transaction) =>
         transaction.accountId === accountId &&
         !transaction.excluded &&
-        choiceFor(account, transaction) === undefined &&
+        choiceForName(account, transaction) === undefined &&
         isAutomaticText(transaction.description),
     )
     if (!found.length) return []
@@ -81,5 +99,5 @@ export function suggestIgnored(transactions: Transaction[], accounts: Account[])
 }
 
 /** Responde de uma vez por todos os nomes sugeridos na conta. */
-export const answerSuggestion = ({ accountId, descriptions }: IgnoreSuggestion, ignored: boolean): Fact[] =>
-  descriptions.map((description) => ({ type: 'IgnoredNameSet', accountId, description, ignored }))
+export const answerSuggestion = ({ accountId, descriptions }: IgnoreSuggestion, choice: MonthChoice): Fact[] =>
+  descriptions.map((description) => nameFact(accountId, description, choice))

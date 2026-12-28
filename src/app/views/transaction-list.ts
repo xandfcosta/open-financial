@@ -29,9 +29,10 @@ export function transactionAmount({ cents, currency }: Transaction, isSaved: boo
 
 const MOVEMENTS = { transfer: 'Entre suas contas', bill: 'Pagamento de fatura' }
 
-function label({ tagId, cents, excluded, ownMovement, movedTo }: Transaction, tags: Tag[]) {
+function label({ tagId, cents, excluded, hidden, ownMovement, movedTo }: Transaction, tags: Tag[]) {
   if (ownMovement) return html`<span class="own-movement shrink-0 italic">${MOVEMENTS[ownMovement.kind]}</span>`
   if (movedTo) return html`<span class="moved shrink-0 italic">Conta em ${monthLabel(movedTo).toLowerCase()}</span>`
+  if (hidden) return html`<span class="italic">Só escondida</span>`
   if (excluded) return html`<span class="italic">Não conta no mês</span>`
   const tag = tags.find((known) => known.tagId === tagId)
   if (tag)
@@ -54,6 +55,7 @@ function budgetCell(transaction: Transaction, budgets: Budgets) {
 
 /**
  * Um toque em qualquer parte abre a folha da transação. A que não conta no mês fica menor, recuada e riscada.
+ * A escondida, que ainda pesa no que sobra, não é riscada.
  * A que conta só em parte mostra antes o valor do banco, riscado: a parte que conta fica alinhada com os outros valores.
  * O dia só aparece quando a lista está pela ordem do valor, sem as faixas de dia.
  */
@@ -61,10 +63,11 @@ export function transactionRow(
   transaction: Transaction,
   { accounts, tags, budgets, marks }: Omit<TransactionListData, 'transactions'>,
 ) {
-  const { transactionId, accountId, day, cents, currency, pending, excluded, manual, twin } = transaction
+  const { transactionId, accountId, day, cents, currency, pending, excluded, hidden, manual, twin } = transaction
   const account = accounts.find((known) => known.accountId === accountId)
   const shownCents = excluded ? cents : countedCents(transaction)
   const { text, look } = transactionAmount({ ...transaction, cents: shownCents }, isSaved(budgets, transaction))
+  const outsideLook = hidden ? '' : 'line-through'
   const bankAmount =
     shownCents === cents
       ? ''
@@ -74,7 +77,7 @@ export function transactionRow(
 <span class="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-sm text-muted lg:contents"><span role="cell" class="flex min-w-0 shrink-0 items-center gap-x-2 max-lg:max-w-3/5 lg:flex-wrap">${label(transaction, tags)}${twin ? html`<span class="twin shrink-0 rounded-sm border border-ink px-1 font-medium text-ink">Parece repetida</span>` : ''}${changeMark(transactionId, marks?.get(transactionId))}</span>
 ${budgetCell(transaction, budgets)}
 <span role="cell" class="min-w-18 truncate max-lg:ml-auto max-lg:pl-2">${accountOrigin(account)}${pending ? ' · pendente' : ''}${manual ? ' · à mão' : ''}</span></span>
-<span role="cell" class="col-start-2 row-start-1 whitespace-nowrap text-right tabular-nums lg:col-start-5 ${excluded ? 'line-through' : look}">${bankAmount}${text}</span></div>`
+<span role="cell" class="col-start-2 row-start-1 whitespace-nowrap text-right tabular-nums lg:col-start-5 ${excluded ? outsideLook : look}">${bankAmount}${text}</span></div>`
 }
 
 /** Um painel só, com uma faixa a cada dia novo ou, pela ordem do valor, sem faixas. */
