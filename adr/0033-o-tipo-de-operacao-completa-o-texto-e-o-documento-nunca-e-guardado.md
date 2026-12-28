@@ -29,6 +29,8 @@ Em duas conexões reais ([medições](../docs/medicoes.md)):
 - O tipo só completa o texto na sugestão. Se é investimento, basta o texto falar em automático. Se é outra coisa, como um
   Pix, o app não sugere. Ausente ou `OUTROS`, vale o texto, como antes.
 - Rendimento nunca é sugerido, com qualquer tipo.
+- A transação com CPF ou CNPJ na descrição também não: é pagamento a alguém (`hasDocument`). Sem pontuação, o número só
+  conta como documento se os dígitos verificadores baterem.
 - A ficha mostra os dois em "Dados do banco". Se é aplicação ou resgate, quem diz é o sinal.
 
 ## Consequências

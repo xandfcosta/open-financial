@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Fact, LedgerEvent } from './events.ts'
-import { withoutDocument } from './operation.ts'
+import { hasDocument, withoutDocument } from './operation.ts'
 import { project } from './projection.ts'
 import { reconcile } from './reconcile.ts'
 
@@ -50,6 +50,31 @@ test('o documento sai do nome, e o número que é do nome fica', () => {
     ['00000000000', ''],
   ])
     assert.equal(withoutDocument(typed), clean)
+})
+
+test('reconhece CPF e CNPJ no texto, e não os confunde com data, valor nem contrato', () => {
+  for (const text of [
+    '11.222.333 MARIA INVENTADA',
+    'Pix 11.222.333/0001-81',
+    'Pix 123.456.789-09 Maria',
+    'Pix ***.456.789-** Maria',
+    'MARIA INVENTADA 12345678909',
+    'Loja 11222333000181',
+  ])
+    assert.ok(hasDocument(text), text)
+  for (const text of [
+    '28/12/2026',
+    '28.12.2026',
+    '2026-12-28',
+    'Pregão 20261228',
+    'Horário 20261228153000',
+    'Contrato 12345678900',
+    'Contrato 00000000000',
+    'Nota 123456789091',
+    'Valor 11.222.333,00',
+    'Aplicação automática 001',
+  ])
+    assert.ok(!hasDocument(text), text)
 })
 
 test('a transação que já estava aqui recebe o tipo e o nome, uma vez só', () => {

@@ -1,6 +1,6 @@
 import type { Fact } from './events.ts'
 import { type MonthChoice, setMonthChoice } from './month-count.ts'
-import { isInvestmentOperation, isVagueOperation } from './operation.ts'
+import { hasDocument, isInvestmentOperation, isVagueOperation } from './operation.ts'
 import type { Account, Transaction } from './projection.ts'
 import { comparable, nameKey } from './text.ts'
 
@@ -74,8 +74,11 @@ export const countSimilar = (transactions: Transaction[], { accountId, descripti
  *
  * O tipo da operação não basta: o dono que aplica e resgata à mão tem o mesmo. Ele só completa o texto. Se já diz que é
  * investimento, basta o texto falar em automático. Se diz que é outra coisa, como um Pix, o texto engana.
+ *
+ * Com CPF ou CNPJ na descrição, é pagamento a alguém, diga o tipo o que disser.
  */
 function isAutomatic(transaction: Transaction) {
+  if (hasDocument(transaction.description)) return false
   const text = comparable(transaction.description)
   if (/\b(rend(imentos?)?|remuneracao)\b/.test(text)) return false
   const isInvestment = isInvestmentOperation(transaction)
