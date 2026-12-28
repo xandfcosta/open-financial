@@ -58,10 +58,13 @@ import { createActivity } from './activity.ts'
 import { forgetCredential, hasBanks, isComplete, readCredential, saveCredential } from './credential.ts'
 import type { Deps } from './deps.ts'
 import {
+  connectDrive,
   disconnectDrive,
   driveStatus,
-  finishLogin,
   isHiddenRenewalDue,
+  keepLoginProblem,
+  type LoginAnswer,
+  readAnswer,
   readToken,
   shouldRenewAlone,
   startHiddenRenewal,
@@ -69,6 +72,7 @@ import {
 } from './drive.ts'
 import { createExchange } from './exchange.ts'
 import { capitalize } from './format.ts'
+import { isHeld, whenFree } from './locks.ts'
 import { createPending } from './pending.ts'
 import { type Fragment, streamFragments } from './stream.ts'
 import { createSync } from './sync.ts'
@@ -112,6 +116,7 @@ import { transactionRow } from './views/transaction-list.ts'
 import { transactionSheet } from './views/transaction-sheet.ts'
 import { transactionResults, transactionsPage } from './views/transactions.ts'
 import { versionStatus, versionUpdating } from './views/version.ts'
+import { syncWarnings } from './warnings.ts'
 
 // O navegador encerra um service worker que demora numa resposta só. Cada conexão é curta, e a
 // tela abre a próxima em seguida; o intervalo entre elas também deixa uma versão nova assumir.
@@ -142,6 +147,9 @@ function screenAt(address: string | undefined) {
   const url = URL.parse(address, location.origin)
   if (url?.origin === location.origin && SCREENS.includes(url.pathname)) return url.pathname + url.search
 }
+
+/** A trava de quem guarda o acesso que o Google acabou de dar. */
+const CONNECTING = 'drive-login'
 
 const sentence = (error: unknown) => capitalize((error as Error).message) + '.'
 
@@ -219,7 +227,10 @@ export function createApp(deps: Deps) {
     // Lida antes do conteúdo: se algo mudar no meio, a conexão ao vivo atualiza a tela.
     const revision = await readRevision()
     const content = await render(c)
-    const badge = (isLive ? liveUpdates : syncBadge)(await readSyncStatus(c.req.url), revision)
+    const syncStatus = await readSyncStatus(c.req.url)
+    // Na volta do Google, o badge já mostra o que a tela seguinte vai mostrar.
+    if (isFramed) syncStatus.isConnecting = true
+    const badge = (isLive ? liveUpdates : syncBadge)(syncStatus, revision)
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
     c.header(
       'Content-Security-Policy',
@@ -246,43 +257,53 @@ export function createApp(deps: Deps) {
       Number(report?.unfinished ?? false),
       driveReport?.finishedAt,
       Number(hasDriveWarning),
+      Number(driveState?.connected ?? false),
+      Number(Boolean(driveReport?.loginProblem)),
     ]
       .map((part) => part ?? 0)
       .join('-')
   }
 
-  /** Ausente se não há nada para sincronizar. `address` é a tela aberta, para onde a renovação volta. */
-  async function readSyncStatus(address: string): Promise<SyncBadgeData | undefined> {
-    const [connected, driveState, report, driveReport, isSyncing, isExchanging, nextAt, changes] = await Promise.all([
-      hasBanks(secrets),
-      drive && driveStatus(deps),
-      reports.last(),
-      driveReports.last(),
-      sync.isRunning(),
-      exchange?.isRunning(),
-      sync.nextAt(),
-      pending.read(),
-    ])
-    if (!connected && !driveState?.connected) return
+  /** `address` é a tela aberta, para onde a ida ao Google volta. */
+  async function readSyncStatus(address: string): Promise<SyncBadgeData> {
+    const [connected, driveState, report, driveReport, isSyncing, isExchanging, isConnecting, nextAt, changes] =
+      await Promise.all([
+        hasBanks(secrets),
+        drive && driveStatus(deps),
+        reports.last(),
+        driveReports.last(),
+        sync.isRunning(),
+        exchange?.isRunning(),
+        isHeld(CONNECTING),
+        sync.nextAt(),
+        pending.read(),
+      ])
+    const access = driveState?.connected ? driveState : undefined
     return {
+      canSync: connected || Boolean(access),
+      isConnecting,
       isRunning: isSyncing || Boolean(isExchanging),
       step: activity.step(),
       lastAt: connected ? report?.finishedAt : driveReport?.finishedAt,
       nextAt,
       banks: { isConnected: connected, lastAt: report?.finishedAt },
-      drive: driveState?.connected
-        ? {
-            lastAt: driveReport?.finishedAt,
-            isExpired: driveState.expired,
-            screen: screenAt(address) ?? '/',
-            retryAt: driveReport?.pause?.until,
-            changes,
-          }
-        : undefined,
-      problems: [
-        ...(report?.problems ?? []),
-        ...(driveReport?.problem ? [`Google Drive: ${driveReport.problem}`] : []),
-      ],
+      drive: access && { lastAt: driveReport?.finishedAt, retryAt: driveReport?.pause?.until, changes },
+      warnings: syncWarnings({
+        hasBanks: connected,
+        isKeyRefused: Boolean(report?.isKeyRefused),
+        bankProblems: report?.problems ?? [],
+        // Enquanto conecta, o que faltava no Drive já está sendo resolvido.
+        drive: isConnecting
+          ? undefined
+          : driveState && {
+              isConnected: Boolean(access),
+              isExpired: Boolean(access?.expired),
+              isRefused: Boolean(driveReport?.isRefused),
+              problem: driveReport?.problem,
+              loginProblem: driveReport?.loginProblem,
+            },
+      }),
+      screen: screenAt(address) ?? '/',
       isOnline: deps.isOnline(),
       now: now(),
     }
@@ -306,14 +327,13 @@ export function createApp(deps: Deps) {
   }
   async function renderOverview(c: Context, { opening = false } = {}) {
     const month = startedMonth(c.req.query('month'))
-    const [transactions, investments, context, isDue, connected, driveState, driveReport] = await Promise.all([
+    const [transactions, investments, context, isDue, connected, driveState] = await Promise.all([
       ledger.transactions(),
       readInvestments(),
       readRowContext(),
       sync.isDue(),
       hasBanks(secrets),
       drive && driveStatus(deps),
-      driveReports.last(),
     ])
     const { accounts, budgets } = context
     const inMonth = transactionsIn(transactions, month)
@@ -338,9 +358,7 @@ export function createApp(deps: Deps) {
       ),
       recent: { transactions: latest(transactions), ...context },
       hasBanks: connected,
-      hasDrive: Boolean(driveState?.connected),
-      needsConfirmation: Boolean(driveState?.connected && driveState.expired && driveReport?.renewalTried),
-      syncOnOpen: opening && isDue && deps.isOnline(),
+      syncOnOpen: opening && isDue && deps.isOnline() && (connected || Boolean(driveState?.connected)),
     })
   }
   const monthTransactions = async (month: string) => transactionsIn(await ledger.transactions(), month)
@@ -819,6 +837,8 @@ export function createApp(deps: Deps) {
   app.post('/sync', (c) =>
     streamFragments(
       async (show) => {
+        // Com o acesso a caminho, espera: o que outro aparelho já leu do banco chega antes pelo Drive.
+        await whenFree(CONNECTING, async () => {})
         if (drive && (await shouldRenewAlone({ ...deps, drive }))) return show(driveRenewal())
         await sync.run()
         await show(renderOverview(c))
@@ -826,6 +846,12 @@ export function createApp(deps: Deps) {
       (work) => c.executionCtx.waitUntil(work),
     ),
   )
+
+  /** O botão do badge. A conexão ao vivo mostra o andamento e o que mudar, em qualquer tela. */
+  app.post('/sync/now', (c) => {
+    c.executionCtx.waitUntil(sync.run())
+    return c.body(null, 204)
+  })
 
   // As telas que se atualizam sozinhas. Nas outras, só o badge muda.
   const liveScreens: Record<string, Render> = {
@@ -866,20 +892,22 @@ export function createApp(deps: Deps) {
         // Pedido antes de ler: um aviso dado durante a leitura também conta.
         const changed = activity.changed()
         const [revision, status] = await Promise.all([readRevision(), readSyncStatus(screen + search)])
-        const isDue = status?.isOnline && !status.isRunning && status.now >= status.nextAt
+        const isBusy = status.isRunning || status.isConnecting
+        const isDue = status.canSync && status.isOnline && !isBusy && status.now >= status.nextAt
         if (isDue && isWatched() && status.now - openedAt >= LET_OVERVIEW_START_MS) {
           // Não vai ao Google renovar o acesso: isso tiraria o dono da tela no meio do uso.
           keepAlive(sync.run())
           status.isRunning = true
         }
         // Só depois de o Início ter a vez dele: ao abrir, é ele que vai ao Google.
-        const canRenew = !hasAskedRenewal && deps.isOnline() && now() - openedAt >= LET_OVERVIEW_START_MS
+        const canRenew =
+          !hasAskedRenewal && !status.isConnecting && deps.isOnline() && now() - openedAt >= LET_OVERVIEW_START_MS
         if (canRenew && isWatched() && (await isHiddenRenewalDue(deps))) {
           hasAskedRenewal = true
           await show(hiddenRenewal(now()))
         }
-        const changesKey = status?.drive?.changes?.key ?? ''
-        if (!status?.isRunning && revision !== shownRevision) {
+        const changesKey = status.drive?.changes?.key ?? ''
+        if (!status.isRunning && revision !== shownRevision) {
           if (render) await show(await render(c))
           shownRevision = revision
         } else if (changesKey !== shownChanges && renderList) await show(await renderList(c))
@@ -906,7 +934,11 @@ export function createApp(deps: Deps) {
     // Lida depois da conferência, que demora: os bancos podem ter mudado nesse meio-tempo.
     const itemIds = (await readCredential(secrets))?.itemIds ?? []
     await saveCredential(secrets, { ...key, itemIds })
-    if (itemIds.length) return c.html(html`${renderBanks()}${closedSheet()}${toast('Chave do Pluggy trocada.')}`)
+    if (itemIds.length) {
+      // Se a anterior tinha sido recusada, o aviso sai assim que os bancos forem lidos.
+      c.executionCtx.waitUntil(sync.run())
+      return c.html(html`${renderBanks()}${closedSheet()}${toast('Chave do Pluggy trocada.')}`)
+    }
     return c.html(html`${renderBanks()}${newBankSheet()}${toast('Pluggy conectado. Falta adicionar um banco.')}`)
   })
   app.post('/credential/forget', async (c) => {
@@ -1026,12 +1058,24 @@ export function createApp(deps: Deps) {
       const url = await startHiddenRenewal(driveDeps)
       return url ? c.redirect(url) : c.body(null, 204)
     })
+    /** Segue sozinha depois de o dono voltar à tela dele. O badge a mostra, menos na renovação escondida. */
+    const connect = async (granted: NonNullable<LoginAnswer['granted']>, isHidden = false) => {
+      const finish = () => exchange.whenIdle(() => connectDrive(driveDeps, granted))
+      if (isHidden) await finish()
+      else {
+        const connecting = whenFree(CONNECTING, finish)
+        activity.report()
+        await connecting.finally(() => activity.report())
+      }
+      await exchange.check()
+    }
     app.post('/drive/token', async (c) => {
       const answer = await c.req.text()
-      const { returnTo, problem, isHidden } = await exchange.whenIdle(() => finishLogin(driveDeps, answer))
-      // A tela não abre de novo, então é daqui que a troca recomeça.
-      if (isHidden && !problem) c.executionCtx.waitUntil(exchange.check())
-      if (!returnTo) return problem ? c.text(problem, 400) : c.text('/settings')
+      const login = await readAnswer(driveDeps, answer)
+      if (!login) return c.text('Esta resposta do Google não corresponde a um pedido deste app.', 400)
+      const { returnTo = '/settings', isHidden, problem, granted } = login
+      if (granted) c.executionCtx.waitUntil(connect(granted, isHidden))
+      else if (!isHidden) await exchange.whenIdle(() => keepLoginProblem(driveDeps, problem))
       // A sincronização parou para renovar o acesso: o Início a recomeça, mesmo se o Google recusou.
       // As outras telas trocam com o Drive assim que abrem.
       if (returnTo === '/') await sync.resumeOnOpen()

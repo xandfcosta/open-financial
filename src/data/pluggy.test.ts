@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, mock, test } from 'node:test'
-import type { Secrets } from '../domain/ports.ts'
+import { BankKeyRefused, type Secrets } from '../domain/ports.ts'
 import {
   createPluggy,
   type PluggyAccount,
@@ -249,7 +249,8 @@ test('API key revogada é trocada uma vez; credencial errada vira erro', async (
   mockApi(() => Response.json({ codeDescription: 'CLIENT_KEYS_UNAUTHORIZED' }, { status: 401 }))
   await assert.rejects(
     createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() }).open(credential, 'i1'),
-    /401 em autenticação \(CLIENT_KEYS_UNAUTHORIZED\)/,
+    (error: Error) =>
+      error instanceof BankKeyRefused && /401 em autenticação \(CLIENT_KEYS_UNAUTHORIZED\)/.test(error.message),
   )
 })
 

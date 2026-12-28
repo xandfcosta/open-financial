@@ -7,7 +7,7 @@ import {
   type Span,
   writeEventFile,
 } from '../domain/event-file.ts'
-import { DriveAccessRefused, DriveOverloaded } from '../domain/ports.ts'
+import { DriveAccessRefused, DriveAppRefused, DriveOverloaded } from '../domain/ports.ts'
 import type { Activity } from './activity.ts'
 import { type ExchangeDeps as DriveExchangeDeps, expireAccess, readToken } from './drive.ts'
 import { isHeld, whenFree } from './locks.ts'
@@ -163,9 +163,11 @@ async function reportFailure(
     const ms = pause ? Math.min(pause.ms * 2, LONGEST_PAUSE_MS) : FIRST_PAUSE_MS
     pause = { until: now() + ms, ms }
   }
-  const problem = quiet ? last.problem : [...problems, error.message].join(' ')
+  // Esta não passa sozinha: avisa mesmo quando foi o app que pediu a troca.
+  const isRefused = error instanceof DriveAppRefused
+  const problem = quiet && !isRefused ? last.problem : [...problems, error.message].join(' ')
   // Sem `settled`, a próxima consulta refaz a troca inteira.
-  await driveReports.save({ ...last, problem, pause, settled: undefined })
+  await driveReports.save({ ...last, problem, pause, isRefused: isRefused || last.isRefused, settled: undefined })
 }
 
 /**
@@ -198,7 +200,7 @@ async function receive(
       await ledger.receive(valid)
     }
   } catch (error) {
-    if (error instanceof DriveAccessRefused || error instanceof DriveOverloaded) throw error
+    if ([DriveAccessRefused, DriveAppRefused, DriveOverloaded].some((kind) => error instanceof kind)) throw error
     return { problems, failure: error as Error }
   }
   return { problems }

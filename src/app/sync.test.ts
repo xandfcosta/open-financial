@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BankInvestments } from '../domain/investments.ts'
-import type { Bank, Ledger, Secrets, SyncReport } from '../domain/ports.ts'
+import { type Bank, BankKeyRefused, type Ledger, type Secrets, type SyncReport } from '../domain/ports.ts'
 import type { AccountSnapshot } from '../domain/reconcile.ts'
 import { createSync, SYNC_EVERY_MS } from './sync.ts'
 
@@ -11,11 +11,13 @@ function setup({ connected = true, last = undefined as SyncReport | undefined, v
     report: last,
     steps: [] as string[],
     failing: undefined as string | undefined,
+    isKeyRefused: false,
     investments: undefined as BankInvestments | undefined,
     onRecord: async () => {},
   }
   const bank = {
     open: async (_credential: unknown, id: string) => {
+      if (state.isKeyRefused) throw new BankKeyRefused('o Pluggy recusou a chave')
       if (state.failing === id) throw new Error('o Pluggy respondeu 500')
       async function* accounts() {
         yield { account: { accountId: id, name: 'Conta' }, transactions: [] } as unknown as AccountSnapshot
@@ -104,6 +106,19 @@ test('um banco que falha é avisado e não impede o outro', async () => {
     connections: { 1: { readAt: 2, problem: 'o Pluggy respondeu 500' }, 2: { readAt: 1000, readBy: 'v1' } },
   })
   assert.equal(await sync.isDue(), false)
+})
+
+test('a chave recusada é um aviso só, e some quando os bancos voltam a ser lidos', async () => {
+  const { state, sync } = setup()
+  state.isKeyRefused = true
+  await sync.run()
+  assert.equal(state.report?.isKeyRefused, true)
+  assert.deepEqual(state.report?.problems, [])
+  assert.match(state.report?.connections?.[2]?.problem ?? '', /recusou a chave/)
+  assert.equal(state.report?.finishedAt, undefined)
+  state.isKeyRefused = false
+  await sync.run()
+  assert.equal(state.report?.isKeyRefused, undefined)
 })
 
 test('está na hora na primeira vez, depois do intervalo ou a pedido', async () => {

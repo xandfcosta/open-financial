@@ -42,6 +42,8 @@ const investment = (id, balance, extra = {}) => ({
 })
 const bank = {
   down: false,
+  /** O Pluggy não aceita mais a chave, nem a sessão que ela abriu. */
+  isKeyRefused: false,
   /** Quanto demora cada página de transações, em ms. */
   delay: 0,
   /** Quantas vezes o app leu o banco. */
@@ -134,10 +136,11 @@ const pluggy = createServer(async (req, res) => {
     bank.authCalls++
     let body = ''
     for await (const chunk of req.setEncoding('utf8')) body += chunk
-    if (JSON.parse(body).clientSecret !== 'segredo-inventado')
+    if (bank.isKeyRefused || JSON.parse(body).clientSecret !== 'segredo-inventado')
       return send(401, { codeDescription: 'CLIENT_KEYS_UNAUTHORIZED' })
     return send(200, { apiKey: 'chave-inventada' })
   }
+  if (bank.isKeyRefused) return send(403, {})
   if (url.pathname.startsWith('/items/')) {
     const item = bank.items[url.pathname.slice('/items/'.length)]
     if (!item) return send(404, { codeDescription: 'ITEM_NOT_FOUND' })
@@ -179,8 +182,12 @@ const google = {
   lastLogin: undefined,
   unreachable: false,
   down: false,
+  /** Falta a permissão, ou o app foi desligado no Google. */
+  isAppRefused: false,
   /** Quanto cada envio demora, em ms. */
   uploadDelay: 0,
+  /** Quanto demora para dizer de quem é a conta, em ms. */
+  accountDelay: 0,
   downloads: 0,
   /** Pastas e o LEIA-ME. */
   others: [],
@@ -219,9 +226,13 @@ const googleServer = createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send({})
   let body = ''
   for await (const chunk of req.setEncoding('utf8')) body += chunk
-  if (url.pathname === '/drive/v3/about') return send({ user: google.user })
+  if (url.pathname === '/drive/v3/about') {
+    await new Promise((resolve) => setTimeout(resolve, google.accountDelay))
+    return send({ user: google.user })
+  }
   google.requests++
   if (google.down) return send({}, 500)
+  if (google.isAppRefused) return send({ error: { errors: [{ reason: 'insufficientPermissions' }] } }, 403)
   if (url.pathname === '/drive/v3/changes/startPageToken') return send({ startPageToken: driveMarker() })
   if (url.pathname === '/drive/v3/changes')
     return send({ changes: url.searchParams.get('pageToken') === driveMarker() ? [] : [{ fileId: 'algum' }] })
@@ -295,6 +306,12 @@ async function openBrowser(directory = profile) {
 }
 const visible = (selector, text) => page.locator(selector, { hasText: text }).first().waitFor({ timeout: 8000 })
 const openBadge = () => page.click('#sync-badge summary')
+/** Pelo badge, em qualquer tela. Os detalhes se fecham, para não cobrir o que o teste vai usar. */
+async function startSync() {
+  await openBadge()
+  await page.click('#sync')
+  await page.click('#sync-badge summary')
+}
 const events = () =>
   page.evaluate(() =>
     fetch('/export')
@@ -316,7 +333,7 @@ async function sync() {
         }
       }),
   )
-  await page.click('#sync')
+  await startSync()
   await page.waitForFunction(
     (previous) =>
       new Promise((resolve) => {
@@ -331,7 +348,7 @@ async function sync() {
       }),
     before,
   )
-  await page.locator('#sync:not([disabled])').waitFor()
+  await page.locator('#sync:not([disabled])').waitFor({ state: 'attached' })
   // A tela só está pronta quando mostra o resultado, e não o que havia antes.
   await page.locator('#sync-badge', { hasNotText: 'Sincronizando' }).waitFor()
 }
@@ -370,8 +387,17 @@ try {
     await page.goto(BASE + '/')
     await visible('#empty-month', 'Conecte ao Pluggy')
     expect(!(await page.textContent('#overview')).includes('R$'), 'mostrou zeros antes de ter dados')
-    await visible('#sync-actions', 'Conectar ao Pluggy')
-    expect(!(await page.isVisible('#sync-badge')), 'o badge apareceu sem nada conectado')
+    await visible('#empty-month', 'Conectar ao Pluggy')
+    // O Drive vem antes do Pluggy, e os dois ficam nos detalhes.
+    await visible('#sync-badge summary', 'Configure o Drive')
+    await openBadge()
+    const actions = await page.locator('#sync-badge a').allTextContents()
+    expect(actions.join() === 'Conectar ao Drive,Conectar ao Pluggy', actions.join())
+    expect((await page.locator('#sync').count()) === 0, 'ofereceu sincronizar sem nada conectado')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-empty.png') })
+    await page.setViewportSize({ width: 1280, height: 860 })
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-empty-wide.png') })
+    await page.setViewportSize({ width: 390, height: 844 })
   })
   await check('conectado, o app sincroniza sozinho ao abrir', async () => {
     await page.goto(BASE + '/settings')
@@ -414,7 +440,7 @@ try {
     bank.down = true
     const before = (await events()).length
     await sync()
-    await visible('#sync-badge', '1 aviso')
+    await visible('#sync-badge summary', 'Aviso do banco')
     await openBadge()
     await visible('#sync-badge .problem', 'o Pluggy respondeu 500')
     await page.waitForTimeout(2500)
@@ -426,6 +452,38 @@ try {
     bank.down = false
     await sync()
     expect((await page.locator('.problem').count()) === 0, 'o aviso ficou depois de resolver')
+  })
+  await check('o badge sincroniza de qualquer tela, sem sair dela', async () => {
+    await page.goto(BASE + '/transactions')
+    await page.evaluate(() => (window.sameDocument = true))
+    bank.transactions.push(transaction('t8', 'checking', 0, -6, 'DEBIT', 'Chaveiro'))
+    bank.delay = 200
+    await openBadge()
+    await page.click('#sync')
+    await visible('#sync:disabled', 'Sincronizando')
+    await visible('.transaction', 'Chaveiro')
+    await visible('#sync:not([disabled])', 'Sincronizar agora')
+    bank.delay = 0
+    expect(await page.evaluate(() => window.sameDocument), 'a tela recarregou')
+    bank.transactions = bank.transactions.filter(({ id }) => id !== 't8')
+    await sync()
+  })
+  await check('chave recusada pelo Pluggy é um aviso só, e trocá-la resolve', async () => {
+    bank.isKeyRefused = true
+    await sync()
+    await visible('#sync-badge summary', 'Pluggy recusado')
+    await openBadge()
+    expect((await page.locator('#sync-badge .attention').count()) === 2, 'esperava a chave e o Drive não configurado')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-key.png') })
+    await visible('.total', '4.321,09')
+    bank.isKeyRefused = false
+    await page.click('#sync-badge a:has-text("Trocar a chave")')
+    await page.click('#change-key')
+    await page.fill('[name=clientId]', 'id-inventado')
+    await page.fill('[name=clientSecret]', 'segredo-inventado')
+    await page.click('#key-form .button')
+    await visible('#toast', 'Chave do Pluggy trocada')
+    await visible('#sync-badge summary', 'Configure o Drive')
   })
   await check('duas abas sincronizando juntas não duplicam', async () => {
     const before = (await events()).length
@@ -1763,9 +1821,11 @@ try {
   await check('renovação recusada pede um toque', async () => {
     google.answer = { error: 'interaction_required' }
     await page.click('#renew-drive')
-    await visible('#drive-message', 'confirme a conta')
+    await visible('#drive-login-problem', 'confirme a conta')
+    expect(page.url() === BASE + '/settings', page.url())
+    await visible('#sync-badge summary', 'Drive sem acesso')
     google.answer = {}
-    await page.click('#drive-retry .button')
+    await page.click('#renew-drive')
     await visible('#drive-settings', 'Conectado')
     expect((await page.locator('#renew-drive').count()) === 0, 'o acesso novo já nasceu vencido')
   })
@@ -1807,13 +1867,42 @@ try {
     await visible('#drive-last', 'às')
     expect((await page.locator('#drive-problem').count()) === 0, 'o aviso ficou depois de resolver')
   })
+  await check('a volta do Google é na hora, e o badge mostra o Drive terminando de conectar', async () => {
+    google.accountDelay = 2500
+    await page.goto(BASE + '/drive/connect?from=' + encodeURIComponent('/transactions?kind=expense'))
+    await page.waitForURL(BASE + '/transactions?kind=expense', { timeout: 2000 })
+    await visible('#sync-badge summary', 'Conectando ao Drive')
+    await visible('.transaction', 'Supermercado')
+    await openBadge()
+    expect((await page.locator('#sync-badge .attention').count()) === 0, 'avisou do que já está sendo resolvido')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-connecting.png') })
+    google.accountDelay = 0
+    await visible('#sync-badge summary', 'Sincronizado')
+    expect(page.url() === BASE + '/transactions?kind=expense', page.url())
+  })
+  await check('app recusado pelo Google pede para conectar de novo, e isso resolve', async () => {
+    google.isAppRefused = true
+    await exchange()
+    await visible('#sync-badge summary', 'Drive recusado')
+    await page.goto(BASE + '/transactions')
+    await openBadge()
+    await visible('#sync-badge', 'aceite a permissão')
+    google.isAppRefused = false
+    await page.setViewportSize({ width: 1280, height: 860 })
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-refused-wide.png') })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.click('#reconnect-drive')
+    await page.waitForURL(BASE + '/transactions')
+    await visible('#sync-badge summary', 'Sincronizado')
+    expect(!google.lastLogin.has('prompt'), 'sem tela, o Google não pediria a permissão')
+  })
   await check('sair do Início no meio não interrompe, e voltar espera o resultado', async () => {
     const sent = google.files.length
     bank.transactions.push(transaction('c9', 'card', 0, 21, 'DEBIT', 'Padaria Nova'))
     bank.delay = 300
     const reads = bank.reads
     await page.goto(BASE + '/')
-    await page.click('#sync')
+    await startSync()
     await visible('#sync-badge', 'Sincronizando…')
     await visible('#sync-badge', 'Lendo')
     if (screenshots) await page.screenshot({ path: join(screenshots, 'badge-syncing.png') })
@@ -1831,7 +1920,7 @@ try {
     bank.transactions.push(transaction('c10', 'card', 0, 22, 'DEBIT', 'Quitanda'))
     bank.delay = 300
     await page.goto(BASE + '/')
-    await page.click('#sync')
+    await startSync()
     await visible('#sync-badge', 'Lendo')
     await page.goto('about:blank')
     const other = await context.newPage()
@@ -2248,7 +2337,7 @@ try {
     expect((await stored()) === 0, 'sobraram dados')
     await visible('#connect-drive', 'Conectar')
     await page.goto(BASE + '/')
-    await visible('#sync-actions', 'Conectar ao Pluggy')
+    await visible('#empty-month', 'Conectar ao Pluggy')
     expect((await page.locator('.transaction').count()) === 0, 'ainda há transações na tela')
   })
   await check('depois de apagar, o Drive devolve o histórico, e o aparelho tem outra identidade', async () => {
@@ -2304,7 +2393,7 @@ try {
       await erase()
       const response = await page.goto(BASE + '/')
       expect(response.status() === 200, how + ': respondeu ' + response.status())
-      await visible('#sync-actions', 'Conectar ao Pluggy')
+      await visible('#empty-month', 'Conectar ao Pluggy')
     }
   })
   await second.context.close()
@@ -2358,17 +2447,18 @@ try {
     bank.transactions.push(transaction('t13', 'checking', 0, -13, 'DEBIT', 'Floricultura'))
     await page.goto(BASE + '/')
     await visible('.transaction', 'Floricultura')
-    await visible('#confirm-drive', 'Confirmar acesso')
+    await visible('#sync-badge summary', 'Drive sem acesso')
     await makeDue()
     await page.goto(BASE + '/')
     await visible('#sync-badge', 'Sincronizado agora')
     expect(google.logins === 1, google.logins + ' idas ao Google')
     google.answer = {}
-    await page.click('#confirm-drive')
+    await openBadge()
+    await page.click('#renew-access')
     await onceInDrive('Floricultura')
     await visible('#sync-badge', 'Sincronizado agora')
     expect(!google.lastLogin.has('prompt') && google.lastLogin.has('login_hint'), 'o toque deveria permitir uma tela')
-    expect((await page.locator('#confirm-drive').count()) === 0, 'o pedido ficou depois de resolver')
+    expect((await page.locator('#renew-access').count()) === 0, 'o pedido ficou depois de resolver')
   })
   await check('sem resposta do Google, o app não sai da tela e o banco sincroniza', async () => {
     await waitHours()
@@ -2385,7 +2475,7 @@ try {
   await check('com o acesso vencido, o badge avisa, e um toque renova e volta à mesma tela', async () => {
     await page.goto(BASE + '/transactions')
     await visible('#sync-badge', 'Próxima em')
-    expect(!(await page.textContent('#sync-badge')).includes('Drive parado'), 'avisou com o acesso valendo')
+    expect(!(await page.textContent('#sync-badge')).includes('Drive sem acesso'), 'avisou com o acesso valendo')
     google.answer = { expires_in: '30' }
     await page.goto(BASE + '/drive/connect')
     await visible('#renew-drive', 'Renovar')
@@ -2393,7 +2483,7 @@ try {
     google.logins = 0
     const screen = BASE + '/transactions?month=' + today.toISOString().slice(0, 7) + '&account=checking'
     await page.goto(screen)
-    await visible('#sync-badge', 'Drive parado')
+    await visible('#sync-badge', 'Drive sem acesso')
     const before = google.files.length
     await chooseTag('Salário', 'Contas')
     await page.waitForTimeout(3500)
@@ -2408,7 +2498,7 @@ try {
     for (let i = 0; i < 80 && google.files.length === before; i++) await page.waitForTimeout(100)
     expect(google.files.length === before + 1, 'a tag não foi ao Drive depois de renovar')
     await visible('#sync-badge', 'Próxima em')
-    expect(!(await page.textContent('#sync-badge')).includes('Drive parado'), 'o aviso ficou depois de renovar')
+    expect(!(await page.textContent('#sync-badge')).includes('Drive sem acesso'), 'o aviso ficou depois de renovar')
     expect(google.logins === 1 && google.lastLogin.has('login_hint'), 'pediu a conta de novo')
   })
   // Com a folga do app, este acesso entra nos últimos 5 minutos 3 segundos depois.
@@ -2678,7 +2768,7 @@ try {
     await page.click('#disconnect')
     await visible('#toast', 'Desconectado')
     await page.goto(BASE + '/')
-    await visible('#sync-actions', 'Conectar ao Pluggy')
+    await visible('#sync-badge', 'Conectar ao Pluggy')
     await visible('.total', '4.321,09')
   })
   await check('credencial digitada fica cifrada, e a chave não se exporta', async () => {
@@ -3176,6 +3266,27 @@ try {
     const [menu, badge, content] = await Promise.all(
       ['nav[aria-label=Principal]', '#sync-badge', 'main'].map((selector) => page.locator(selector).boundingBox()),
     )
+    // O menu é estreito: a primeira linha do badge cabe inteira nele, com o aviso e o estado mais compridos.
+    const cut = await page.evaluate(() => {
+      const row = document.querySelector('#sync-badge summary')
+      const [line] = row.querySelectorAll('span span')
+      const fits = (text, look) => {
+        const copy = line.cloneNode()
+        copy.textContent = text
+        copy.className = 'whitespace-nowrap font-medium ' + look
+        line.before(copy)
+        const isInside = copy.getBoundingClientRect().right <= row.getBoundingClientRect().right
+        copy.remove()
+        return isInside
+      }
+      return [
+        ['Configure o Pluggy', 'inline-block px-1'],
+        ['Conectando ao Drive…', ''],
+        ['Ainda não sincronizado', ''],
+        ['Sincronizado há 59 min', ''],
+      ].filter(([text, look]) => !fits(text, look))
+    })
+    expect(cut.length === 0, 'não cabe no menu: ' + cut.join())
     await page.setViewportSize({ width: 390, height: 844 })
     expect(badge.y > menu.height / 2 && content.x >= menu.x + menu.width, 'menu fora do lugar')
   })

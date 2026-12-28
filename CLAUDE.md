@@ -44,6 +44,10 @@ errada; não contorne a regra com `biome-ignore`.
 - O Datastar repete requisição interrompida. Todo comando que grava traz o próprio
   ID ([0011](adr/0011-todo-comando-traz-o-proprio-id.md)).
 
+**Avisos da sincronização** ([0034](adr/0034-a-sincronizacao-e-os-avisos-dela-moram-no-badge.md))
+- Moram no badge, e não nas telas. A ordem é a de `syncWarnings`, e cada um traz a ação que o resolve.
+- A volta do Google leva na hora à tela de antes, e o app termina de conectar sozinho: o que demora não segura a resposta.
+
 **Eventos** ([0005](adr/0005-o-estado-se-projeta-de-eventos-imutaveis.md))
 - Evento gravado não muda nem some. Formato novo é versão nova, e a antiga
   continua sendo lida.
@@ -131,7 +135,7 @@ errada; não contorne a regra com `biome-ignore`.
 - Só a permissão `drive.file`. Arquivo de eventos nunca é alterado nem apagado.
 - Mudança do dono chama `checkSoon`; o que o app faz sozinho chama `check`, que não mostra
   erro. `run` é para o toque do dono e para a sincronização.
-- Trocar de conta apaga o que se sabia do Drive (`finishLogin`) e só acontece sem troca em andamento:
+- Trocar de conta apaga o que se sabia do Drive (`connectDrive`) e só acontece sem troca em andamento:
   senão, o que está na conta antiga pareceria já entregue na nova.
 - Com o app aberto, o acesso se renova numa página escondida, uma tentativa por acesso
   ([0025](adr/0025-o-acesso-ao-google-se-renova-numa-pagina-escondida.md)). Falhou, vale o aviso do badge.

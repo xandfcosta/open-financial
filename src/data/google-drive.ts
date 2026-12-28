@@ -1,4 +1,4 @@
-import { type Drive, DriveAccessRefused, DriveOverloaded } from '../domain/ports.ts'
+import { type Drive, DriveAccessRefused, DriveAppRefused, DriveOverloaded } from '../domain/ports.ts'
 
 // Só alcança os arquivos que o próprio app criou (ADR 0006).
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
@@ -8,6 +8,9 @@ const REFUSALS: Record<string, string> = {
   login_required: 'O Google pediu que você entre na conta de novo.',
   consent_required: 'O Google pediu que você autorize o app de novo.',
 }
+
+/** O que o Google responde quando o app está desligado, sem a permissão ou barrado pela organização da conta. */
+const APP_REFUSALS = ['accessNotConfigured', 'insufficientPermissions', 'domainPolicy']
 
 // Marcam o que é do app. O protótipo usou outras, e os arquivos de teste dele não podem entrar aqui.
 const FOLDER_MARK = 'ledger-folder'
@@ -52,6 +55,7 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
     const body = await response.json().catch(() => null)
     const reason = body?.error?.errors?.[0]?.reason
     if (reason === 'storageQuotaExceeded') throw new Error('Seu Google Drive está sem espaço.')
+    if (APP_REFUSALS.includes(reason)) throw new DriveAppRefused(`O Google recusou o app (${reason}).`)
     const problem = `O Drive respondeu ${response.status} em ${step}${reason ? ` (${reason})` : ''}.`
     // O limite de pedidos chega como 429 ou como 403 com este motivo.
     if (response.status === 429 || response.status >= 500 || /rateLimitExceeded/i.test(reason ?? ''))
