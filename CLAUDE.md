@@ -80,6 +80,8 @@ errada; não contorne a regra com `biome-ignore`.
 - O nome do banco, da conta e do cartão na tela sai de `withChosenNames`. `ledger.accounts()` traz o que veio do banco.
 - Soma do mês usa `countedCents`, a parte que o dono mandou contar. Fatura, saldo e reconhecimento usam `cents`
   ([0027](adr/0027-o-dono-diz-quanto-da-transacao-conta.md)).
+- A descrição guarda `#código` para citar outra transação, e a tela mostra sempre o nome (`readNote`, `storedNote`). A conta
+  do código não pode mudar ([0032](adr/0032-a-descricao-cita-outra-transacao-e-mostra-o-nome-dela.md)).
 - As transações de um mês saem de `transactionsIn` ou `listedIn`, pelo mês de referência, e nunca do começo do dia.
 
 **Transações à mão** ([0024](adr/0024-o-dono-cria-transacoes-e-o-app-avisa-da-repetida.md))

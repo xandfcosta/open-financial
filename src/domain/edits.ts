@@ -2,7 +2,10 @@ import type { Fact } from './events.ts'
 import type { Transaction } from './projection.ts'
 
 export const TRANSACTION_NAME_LIMIT = 80
+/** Quanto o dono digita numa descrição. */
 export const NOTE_LIMIT = 300
+/** O que se guarda pode ser maior: o código de uma citada passa do nome dela, se ele for curto. */
+const STORED_NOTE_LIMIT = 2 * NOTE_LIMIT
 
 /** O nome que o dono deu ou, sem ele, o que veio do banco. */
 export const nameOf = ({ name, description }: Transaction) => name ?? description
@@ -60,7 +63,7 @@ export function renameTransaction(transaction: Transaction | undefined, typed: s
 export function setNote(transaction: Transaction | undefined, typed: string): Fact[] {
   if (!transaction) return []
   const { transactionId, accountId } = transaction
-  const note = typed.trim().slice(0, NOTE_LIMIT) || null
+  const note = typed.trim().slice(0, STORED_NOTE_LIMIT) || null
   if ((transaction.note ?? null) === note) return []
   return [{ type: 'TransactionNoteSet', transactionId, accountId, note }]
 }

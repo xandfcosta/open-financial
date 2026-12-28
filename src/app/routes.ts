@@ -17,6 +17,7 @@ import {
 } from '../domain/budgets.ts'
 import { billDaysOf, billMonthOf, cardBills, setBillDays } from '../domain/card-bills.ts'
 import { nameAccount, nameBank, withChosenNames } from '../domain/chosen-names.ts'
+import { citing, findCitable, parseCitedNames, readNote, storedNote } from '../domain/citations.ts'
 import { dayOf, isDay, isMonth, shiftMonth } from '../domain/day.ts'
 import {
   isMoved,
@@ -77,6 +78,7 @@ import { bankProblem, bankSettings, bankSheet, keyProblem, keySheet, newBankShee
 import { billsPage } from './views/bills.ts'
 import { planPage, planProblem } from './views/budget-plan.ts'
 import { budgetPage, tagBudgetSheet } from './views/budgets.ts'
+import { citableList } from './views/citations.ts'
 import {
   driveCallback,
   driveSettings,
@@ -154,7 +156,7 @@ function typedDetails(transaction: Transaction | undefined, fields: Record<strin
     ...(countedAmount === undefined
       ? []
       : setCountedAmount(transaction, countedAmount.trim() ? hundredths(countedAmount) : null)),
-    ...setNote(transaction, note),
+    ...setNote(transaction, storedNote(note, parseCitedNames(fields.citedNames))),
   ]
 }
 
@@ -473,11 +475,12 @@ export function createApp(deps: Deps) {
   /** Ausente se a transação não existe. Com `month`, a folha segue pelas que estão sem tag. */
   async function renderSheet(transaction: Transaction | undefined, { month = '', isOpening = false } = {}) {
     if (!transaction) return
-    const [accounts, tags, budgets, transactions, choices] = await Promise.all([
+    const [accounts, tags, budgets, transactions, stored, choices] = await Promise.all([
       readAccounts(),
       ledger.tags(),
       ledger.budgets(),
       ledger.transactions(),
+      ledger.storedTransactions(),
       ledger.recurring(),
     ])
     const triage = month ? { month, left: transactionsIn(transactions, month).filter(needsTag).length } : undefined
@@ -488,6 +491,13 @@ export function createApp(deps: Deps) {
       budgets,
       isRecurring: isConfirmed(choices, transaction),
       similar: countSimilar(transactions, transaction),
+      citations: {
+        note: readNote(transaction, stored),
+        citing: citing(transaction, stored).map((other) => ({
+          transaction: other,
+          parts: readNote(other, stored).parts,
+        })),
+      },
       isOpening,
       triage,
       currentMonth: thisMonth(),
@@ -568,6 +578,16 @@ export function createApp(deps: Deps) {
     const transaction = month ? await nextUntagged(month, after) : await findTransaction(id ?? '')
     const content = await renderSheet(transaction, { month, isOpening: true })
     return content ? c.html(content) : c.text('Transação não encontrada.', 404)
+  })
+
+  /** As que o dono pode citar com o que digitou depois do `#`. */
+  app.get('/transactions/citable', async (c) => {
+    const { id = '', q = '', citedNames } = c.req.query()
+    const [transactions, budgets] = await Promise.all([ledger.transactions(), ledger.budgets()])
+    const from = transactions.find(({ transactionId }) => transactionId === id)
+    if (!from) return c.text('Transação não encontrada.', 404)
+    const names = parseCitedNames(citedNames)
+    return c.html(await citableList(findCitable(q, from, transactions), budgets, { typed: q, names }))
   })
 
   /** Grava o que o dono escolheu numa transação e mostra o resultado na linha dela, sem esperar a conexão ao vivo. */

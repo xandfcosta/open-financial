@@ -1,7 +1,7 @@
 import { html } from 'hono/html'
 import { BUDGETS, type Budgets, budgetOf, isSaved } from '../../domain/budgets.ts'
 import { shiftMonth } from '../../domain/day.ts'
-import { NOTE_LIMIT, nameOf, TRANSACTION_NAME_LIMIT, usualMonth } from '../../domain/edits.ts'
+import { nameOf, TRANSACTION_NAME_LIMIT, usualMonth } from '../../domain/edits.ts'
 import { choiceForName } from '../../domain/ignored-names.ts'
 import { countedCents, MONTH_CHOICES, type MonthChoice, monthChoiceOf } from '../../domain/month-count.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
@@ -11,6 +11,7 @@ import { amountValue, dayLabel, money, monthLabel } from '../format.ts'
 import type { Fragment } from '../stream.ts'
 import { accountOrigin } from './account-origin.ts'
 import { budgetSquare } from './budgets.ts'
+import { type Citations, citingPanel, noteField } from './citations.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { lineIcon } from './icons.ts'
 import { deleteForm, MANUAL_FORM, manualHero, manualProblem, manualRows, twinPanel } from './manual.ts'
@@ -170,10 +171,6 @@ function countedRow(transaction: Transaction) {
   )
 }
 
-/** `formId` é o formulário que guarda o que se digita na ficha. */
-const noteRow = ({ note = '' }: Transaction, formId: string) =>
-  html`<label class="block rounded-xl border border-line px-4 py-3 text-muted">Descrição <textarea class="field min-h-20 py-2" name="note" form="${formId}" rows="2" maxlength="${NOTE_LIMIT}" placeholder="Ex.: recebi metade em dinheiro">${note}</textarea></label>`
-
 /** O que veio do banco e não se muda. */
 const bankPanel = ({ description, day, pending }: Transaction, account: Account | undefined) =>
   html`<section id="bank-data" class="rounded-xl border border-line px-4 py-3"><h3 class="text-sm font-medium text-muted">Dados do banco</h3>
@@ -221,6 +218,7 @@ export function transactionSheet({
   budgets,
   isRecurring,
   similar,
+  citations,
   isOpening,
   triage,
   currentMonth,
@@ -232,6 +230,7 @@ export function transactionSheet({
   isRecurring: boolean
   /** Quantas da conta têm o nome desta, com ela. */
   similar: number
+  citations: Citations
   isOpening: boolean
   triage?: Triage
   currentMonth: string
@@ -278,7 +277,8 @@ ${twinPanel(transaction)}
 ${movementReason(transaction, accountWith(transaction.ownMovement?.other?.accountId))}
 ${!manual && excluded && !hidden ? '' : rows(choices)}
 ${manual ? '' : bankPanel(transaction, account)}
-${noteRow(transaction, formId)}
+${noteField(transactionId, citations.note, formId)}
+${citingPanel(transaction, citations.citing)}
 ${moreOptions(notable, rules)}
 ${manual ? deleteForm(transaction) : ''}
 ${typedForm({
