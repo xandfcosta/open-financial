@@ -5,6 +5,7 @@ import { budgetSquare } from './budgets.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { waiting } from './feedback.ts'
 import { mainClass } from './layout.ts'
+import { optionLabel, type PickerOption } from './picker.ts'
 import { sheet } from './sheet.ts'
 
 const COLORS: Record<TagColor, { label: string; look: string; bar: string }> = {
@@ -22,6 +23,12 @@ const COLORS: Record<TagColor, { label: string; look: string; bar: string }> = {
 /** A cor nunca aparece sem o nome da tag ao lado. */
 export const tagDot = ({ color }: Tag) =>
   html`<span class="size-3 shrink-0 rounded-full ${COLORS[color].look}" aria-hidden="true"></span>`
+
+/** As opções de um seletor de tag. Em branco é sem tag. */
+export const tagOptions = (tags: Tag[]): PickerOption[] => [
+  { value: '', label: 'Sem tag' },
+  ...tags.map((tag) => ({ value: tag.tagId, label: optionLabel(tagDot(tag), tag.name) })),
+]
 
 export const tagBarColor = ({ color }: Tag) => COLORS[color].bar
 
@@ -45,12 +52,13 @@ const colorChoice = (color: TagColor, isChosen: boolean) =>
 export const tagProblem = (problem = '') =>
   html`<p id="tag-problem" role="alert" class="text-sm font-medium text-bad">${problem}</p>`
 
-export const newTagSheet = () =>
+/** `transactionId` é a transação de onde o dono veio, que já recebe a tag. */
+export const newTagSheet = (transactionId = '') =>
   sheet({
     key: 'new-tag',
     title: 'Criar tag',
     isOpening: true,
-    content: html`<form id="tag-form" class="space-y-4" autocomplete="off" data-init="$_tag_ready = el.checkValidity()" data-indicator:_creating_tag data-on:input="$_tag_ready = el.checkValidity()" data-on:submit="${NEW_COMMAND}; @post('/tags', {contentType: 'form'})">${commandInput}
+    content: html`<form id="tag-form" class="space-y-4" autocomplete="off" data-init="$_tag_ready = el.checkValidity()" data-indicator:_creating_tag data-on:input="$_tag_ready = el.checkValidity()" data-on:submit="${NEW_COMMAND}; @post('/tags', {contentType: 'form'})">${commandInput}<input type="hidden" name="transactionId" value="${transactionId}">
 <label class="block text-sm font-medium">Nome <input class="field" name="name" required maxlength="${TAG_NAME_LIMIT}"></label>
 <fieldset><legend class="mb-2 text-sm font-medium">Cor</legend><div class="flex flex-wrap gap-2">${TAG_COLORS.map((color) => colorChoice(color, color === 'sky'))}</div></fieldset>
 <label class="block text-sm font-medium">Orçamento <select class="field min-h-11" name="budgetId" required><option value="">Escolha um</option>${BUDGETS.map(({ id, name }) => html`<option value="${id}">${name}</option>`)}</select></label>

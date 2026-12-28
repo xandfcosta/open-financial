@@ -5,6 +5,7 @@ import {
   isMoved,
   listedIn,
   monthOf,
+  monthRange,
   nameOf,
   renameTransaction,
   setReferenceMonth,
@@ -81,6 +82,9 @@ test('nome em branco ou igual ao do banco volta ao original, e repetir não grav
   assert.deepEqual(renameTransaction({ ...purchase, name: 'Presente' }, 'Presente'), [])
   assert.deepEqual(renameTransaction(purchase, 'a'.repeat(200)), [renamed('a'.repeat(TRANSACTION_NAME_LIMIT))])
   assert.deepEqual(renameTransaction(undefined, 'Presente'), [])
+  // O nome do banco pode ter espaços a mais ou passar do limite: digitado igual, ainda é o dele.
+  for (const description of ['PIX  ENVIADO ', 'b'.repeat(200)])
+    assert.deepEqual(renameTransaction({ ...purchase, description }, description), [])
 })
 
 test('voltar ao mês de sempre desfaz a troca, e repetir não grava', () => {
@@ -133,4 +137,11 @@ test('o orçamento da tag é o do mês de referência', () => {
   const budgets = { plans: {}, tagBudgets: { food: { '2027-01': 'fun' } } }
   assert.equal(budgetOf(budgets, { ...purchase, tagId: 'food' })?.id, 'fixed')
   assert.equal(budgetOf(budgets, { ...moved, tagId: 'food' })?.id, 'fun')
+})
+
+test('os meses vão do primeiro ao último em que algo conta, e o atual sempre entra', () => {
+  const old: Transaction = { ...purchase, transactionId: 't0', day: '2026-03-05' }
+  assert.deepEqual(monthRange([moved, old], '2026-11'), { first: '2026-03', last: '2027-01' })
+  assert.deepEqual(monthRange([old], '2026-11'), { first: '2026-03', last: '2026-11' })
+  assert.deepEqual(monthRange([], '2026-11'), { first: '2026-11', last: '2026-11' })
 })

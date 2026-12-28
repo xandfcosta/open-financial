@@ -452,10 +452,39 @@ try {
     expect(found === 1, 'não achou a transação antiga')
   })
   const rowOf = (description) => page.locator('.transaction', { hasText: description }).first()
-  const pickTag = (name) =>
-    name === 'Sem tag'
-      ? page.click('#tag-choice button[value=""]')
-      : page.locator('#tag-choice button', { hasText: name }).click()
+  /** Abre o seletor de uma linha da ficha. */
+  const openRow = async (id) => {
+    await page.click(id + ' > button')
+    await page.locator(id + '-picker').waitFor()
+  }
+  /** O que se muda pouco fica fechado na ficha. */
+  const openMore = async () => {
+    if (!(await page.locator('#more-options[open]').count())) await page.click('#more-options > summary')
+  }
+  /** Escolhe numa linha da ficha e espera a escolha ser guardada. */
+  const chooseInRow = async (id, option) => {
+    await openRow(id)
+    const saved = page.waitForResponse((response) => response.request().method() === 'POST')
+    await page
+      .locator(id + '-picker')
+      .locator(option)
+      .click()
+    await (await saved).finished()
+    await page.locator(id + '-picker').waitFor({ state: 'hidden' })
+  }
+  const chooseCount = async (choice) => {
+    await openMore()
+    await chooseInRow('#count-row', `button[value=${choice}]`)
+    await page.locator(`#month-count [value=${choice}][aria-pressed=true]`).waitFor({ state: 'attached' })
+    expect(await page.locator('#more-options[open]').count(), 'escolher fechou as outras opções')
+  }
+  const chooseMonth = (month) => chooseInRow('#month-row', month ? `button[value="${month}"]` : 'button.button-quiet')
+  const pickTag = async (name) => {
+    // Em "Dar tags" as tags ficam à vista, sem linha para abrir.
+    if (await page.locator('#tag-row').count()) await openRow('#tag-row')
+    if (name === 'Sem tag') await page.click('#tag-choice button[value=""]')
+    else await page.locator('#tag-choice button', { hasText: name }).click()
+  }
   const openSheet = async (description) => {
     await rowOf(description).locator('button').click()
     await visible('#sheet-title', description)
@@ -675,7 +704,7 @@ try {
     const before = await page.textContent('#list-summary')
     const toggle = async (isExcluded) => {
       await openSheet('Supermercado')
-      await page.locator('#month-count input[value=' + (isExcluded ? 'ignore' : 'count') + ']').check()
+      await chooseCount(isExcluded ? 'ignore' : 'count')
       await page
         .locator('.transaction.excluded', { hasText: 'Supermercado' })
         .waitFor({ state: isExcluded ? 'attached' : 'detached' })
@@ -696,7 +725,7 @@ try {
     const before = await page.innerText('#list-summary')
     expect(!(await page.locator('#hidden-transactions').count()), 'já havia escondidas')
     await openSheet('Supermercado')
-    await page.locator('#month-count input[value=ignore]').check()
+    await chooseCount('ignore')
     await market.waitFor({ state: 'detached' })
     await visible('#sheet-title', 'Supermercado')
     await closeSheet()
@@ -726,7 +755,7 @@ try {
     await page.goto(BASE + '/transactions?q=supermercado')
     await page.click('#hidden-transactions a')
     await openSheet('Supermercado')
-    await page.locator('#month-count input[value=count]').check()
+    await chooseCount('count')
     await page.locator('.transaction.excluded').waitFor({ state: 'detached' })
     await page.goto(BASE + '/transactions')
     expect((await page.innerText('#list-summary')) === before, 'não voltou ao que era')
@@ -743,10 +772,11 @@ try {
     expect(before.hidden === '', 'já havia escondidas')
     await page.goto(BASE + '/transactions')
     await openSheet('Supermercado')
-    await page.check('#month-count input[value=hide]')
+    await chooseCount('hide')
     await market.waitFor({ state: 'detached' })
-    expect(await page.isChecked('#month-count input[value=hide]'), 'a ficha não mostra a escolha')
-    if (screenshots) await page.locator('#month-count').scrollIntoViewIfNeeded()
+    await visible('#count-row > button', 'Só esconder')
+    if (screenshots) await openMore()
+    if (screenshots) await openRow('#count-row')
     if (screenshots) await page.screenshot({ path: join(screenshots, 'hide-only.png') })
     await closeSheet()
     const after = await readBudget()
@@ -756,7 +786,7 @@ try {
     await page.click('#hidden-total a')
     await visible('.transaction.excluded', 'Só escondida')
     await openSheet('Supermercado')
-    await page.check('#month-count input[value=ignore]')
+    await chooseCount('ignore')
     await visible('#active-filters', 'Só escondidas')
     await market.waitFor({ state: 'detached' })
     await closeSheet()
@@ -764,7 +794,7 @@ try {
     expect(ignored.left !== before.left && ignored.hidden === '', JSON.stringify([before, ignored]))
     await page.goto(BASE + '/transactions?kind=outside')
     await openSheet('Supermercado')
-    await page.check('#month-count input[value=count]')
+    await chooseCount('count')
     await market.waitFor({ state: 'detached' })
     await closeSheet()
     expect(JSON.stringify(await readBudget()) === JSON.stringify(before), 'não voltou ao que era')
@@ -782,7 +812,7 @@ try {
     const tagged = []
     for (let left = missing; left > 0; left--) {
       await visible('#triage-left', String(left))
-      tagged.push(await page.textContent('#sheet-title'))
+      tagged.push((await page.textContent('#sheet-title')).replace('Transação: ', ''))
       await pickTag('Lazer')
     }
     await visible('#toast', 'Tudo tem tag')
@@ -914,8 +944,12 @@ try {
 
     await page.goto(BASE + '/transactions')
     await openSheet('Supermercado')
+    await openRow('#budget-row')
     await visible('#budget-choice', 'O da tag: Conforto')
-    await page.selectOption('#budget-choice select', { label: 'Metas' })
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'budget-row.png') })
+    await page.click('#budget-row-picker button:has-text("Fechar")')
+    await chooseInRow('#budget-row', 'button:has-text("Metas")')
     await visible('.own-budget', 'em Metas')
     if (screenshots) await page.screenshot({ path: join(screenshots, 'transaction-budget.png') })
     await closeSheet()
@@ -925,7 +959,7 @@ try {
     await visible('#budget-comfort', 'R$ 0,00')
     await page.goto(BASE + '/transactions')
     await openSheet('Supermercado')
-    await page.selectOption('#budget-choice select', { label: 'O da tag: Conforto' })
+    await chooseInRow('#budget-row', 'button:has-text("O da tag")')
     await page.locator('.own-budget').waitFor({ state: 'detached' })
     await closeSheet()
   })
@@ -947,13 +981,13 @@ try {
     await visible('#movement-reason', 'O mesmo valor entrou em Cartão Black')
     if (screenshots) await page.waitForTimeout(300)
     if (screenshots) await page.screenshot({ path: join(screenshots, 'own-movement.png') })
-    await page.locator('#month-count input[value=count]').check()
+    await chooseCount('count')
     await page.locator('.own-movement').first().waitFor({ state: 'detached' })
     await closeSheet()
     expect((await budgetText()) !== before, 'as duas pontas deveriam contar')
     await page.goto(BASE + '/transactions?outside=show')
     await openSheet('Débito programado')
-    await page.locator('#month-count input[value=ignore]').check()
+    await chooseCount('ignore')
     await visible('.own-movement', 'Pagamento de fatura')
     await closeSheet()
     expect((await budgetText()) === before, 'desfazer a correção não voltou ao que era')
@@ -1094,6 +1128,7 @@ try {
     await visible('#no-recurring', 'Nenhum gasto recorrente ainda')
     await page.goto(BASE + '/transactions?month=' + daysAgo(41).slice(0, 7))
     await openSheet('Assinatura de streaming')
+    await openMore()
     await page.check('#recurring-choice input[type=checkbox]')
     await visible('#toast', 'Entrou nos recorrentes')
     expect(await page.isChecked('#recurring-choice input[type=checkbox]'), 'a folha não mostra a escolha')
@@ -1105,9 +1140,9 @@ try {
   })
   await check('o dono troca o nome e o mês de uma transação, e o banco não desfaz', async () => {
     const rename = async (name) => {
-      expect(await page.isDisabled('#name-choice button:has-text("Guardar")'), 'deixaria guardar sem mudança')
-      await page.fill('#name-choice input[name=transactionName]', name)
-      await page.click('#name-choice button:has-text("Guardar")')
+      expect(await page.isDisabled('#details-choice button'), 'deixaria guardar sem mudança')
+      await page.fill('#sheet [name=transactionName]', name)
+      await page.click('#details-choice button')
       await visible('#sheet-title', name)
     }
     const total = async () => (await page.innerText('#spent')).replace(/[^\d,]/g, '')
@@ -1121,18 +1156,18 @@ try {
     await openSheet('Farmácia Central')
     if (screenshots) await page.waitForTimeout(300)
     if (screenshots) await page.screenshot({ path: join(screenshots, 'edit.png') })
-    await page.fill('#name-choice input[name=transactionName]', 'Pela metade')
+    await page.fill('#sheet [name=transactionName]', 'Pela metade')
     await pickTag('Lazer')
-    await page.locator('#tag-choice [aria-pressed=true]', { hasText: 'Lazer' }).waitFor()
-    const typed = await page.inputValue('#name-choice input[name=transactionName]')
+    await visible('#tag-row > button', 'Lazer')
+    const typed = await page.inputValue('#sheet [name=transactionName]')
     expect(typed === 'Pela metade', 'dar a tag apagou o nome digitado: ' + typed)
-    await page.fill('#name-choice input[name=transactionName]', 'Farmácia Central')
+    await page.fill('#sheet [name=transactionName]', 'Farmácia Central')
     await pickTag('Saúde')
-    await page.locator('#tag-choice [aria-pressed=true]', { hasText: 'Saúde' }).waitFor()
+    await visible('#tag-row > button', 'Saúde')
     await rename('Remédio da Ana')
     await visible('#bank-description', 'Farmácia Central')
     await visible('.transaction', 'Remédio da Ana')
-    await page.selectOption('#reference-month select', nextOf(itsMonth))
+    await chooseMonth(nextOf(itsMonth))
     await rowOf('Remédio da Ana').locator('.moved', { hasText: 'Conta em' }).waitFor()
     await closeSheet()
     if (screenshots) await page.screenshot({ path: join(screenshots, 'moved.png') })
@@ -1151,9 +1186,9 @@ try {
     await sync()
     await page.goto(BASE + '/transactions?outside=show&month=' + itsMonth)
     await openSheet('Remédio da Ana')
-    await page.selectOption('#reference-month select', '')
+    await chooseMonth('')
     await page.locator('.moved').waitFor({ state: 'detached' })
-    await page.click('text=Voltar ao nome do banco')
+    await page.click('#restore-name')
     await visible('#sheet-title', 'Farmácia Central')
     await closeSheet()
     await page.goto(BASE + '/?month=' + itsMonth)
@@ -1172,21 +1207,29 @@ try {
     }
     const save = async (amount, note) => {
       await openSheet('Farmácia Central')
-      await page.fill('#details-choice [name=amount]', amount)
-      await page.fill('#details-choice [name=note]', note)
+      await page.fill('#sheet [name=countedAmount]', amount)
+      await page.fill('#sheet [name=note]', note)
       await page.click('#details-choice button')
     }
     expect((await spent()).includes('48,00'), 'não partiu do valor todo')
     await openSheet('Farmácia Central')
     expect(await page.isDisabled('#details-choice button'), 'deixaria guardar sem mudança')
-    await page.fill('#details-choice [name=amount]', '48.01')
+    expect((await page.inputValue('#sheet-amount')) === '48.00', 'não partiu do valor do banco')
+    expect(await page.isHidden('#real-amount'), 'repetiu o mesmo valor embaixo')
+    expect(await page.isHidden('#restore-amount'), 'ofereceu desfazer o que não mudou')
+    expect(await page.isHidden('#restore-name'), 'ofereceu desfazer o nome que não mudou')
+    await page.fill('#sheet [name=countedAmount]', '20')
+    await visible('#real-amount', 'de R$ 48,00')
+    expect(await page.isVisible('#restore-amount'), 'não ofereceu voltar ao valor do banco')
+    await page.fill('#sheet [name=countedAmount]', '48.01')
     expect(await page.isDisabled('#details-choice button'), 'deixaria contar mais do que o valor')
     await closeSheet()
     await save('20.5', 'Recebi o resto em <b>dinheiro</b>')
     const row = page.locator('.transaction', { has: page.locator('.bank-amount') })
     await visible('.bank-amount', '48,00')
     expect((await row.innerText()).includes('20,50'), 'a lista não mostrou o valor que conta')
-    if (screenshots) await page.locator('#details-choice').scrollIntoViewIfNeeded()
+    await visible('#real-amount', 'de R$ 48,00')
+    if (screenshots) await page.locator('#sheet').evaluate((el) => el.scrollTo(0, 0))
     if (screenshots) await page.screenshot({ path: join(screenshots, 'details.png') })
     await closeSheet()
     expect((await spent()).includes('20,50'), 'a soma não usou só a parte')
@@ -1194,20 +1237,35 @@ try {
     await sync()
     await page.goto(BASE + '/transactions?month=' + month + '&q=dinheiro')
     await openSheet('Farmácia Central')
-    expect((await page.inputValue('#details-choice [name=note]')).includes('<b>'), 'perdeu a descrição')
+    expect((await page.inputValue('#sheet [name=note]')).includes('<b>'), 'perdeu a descrição')
     await closeSheet()
     await save('', '')
     await page.locator('.bank-amount').waitFor({ state: 'detached' })
+    // O botão de voltar guarda sozinho. A lista de antes era a busca pela descrição, que acabou de sair.
+    await spent()
+    await openSheet('Farmácia Central')
+    await page.fill('#sheet [name=countedAmount]', '20.5')
+    await page.click('#details-choice button')
+    await visible('.bank-amount', '48,00')
+    await page.click('#restore-amount')
+    await page.locator('.bank-amount').waitFor({ state: 'detached' })
+    expect((await page.inputValue('#sheet-amount')) === '48.00', await page.inputValue('#sheet-amount'))
+    expect(await page.isHidden('#restore-amount'), 'o botão continuou depois de voltar')
     await closeSheet()
     expect((await spent()).includes('48,00'), 'em branco não voltou ao valor todo')
   })
   const checkingName = bank.accounts.find(({ id }) => id === 'checking').name
+  const pickField = async (id, name) => {
+    await openRow(id)
+    await page.locator(id + '-picker button[aria-pressed]', { hasText: name }).click()
+    await visible(id + ' > button', name)
+  }
   /** Preenche a ficha de criar ou de corrigir, guarda e espera ela se fechar. */
   const saveManual = async ({ flow, account, tag, ...texts }) => {
-    if (flow) await page.locator('#manual-form label', { hasText: flow }).click()
-    if (account) await page.selectOption('#manual-form [name=accountId]', { label: account })
-    if (tag) await page.selectOption('#manual-form [name=tagId]', { label: tag })
-    for (const [name, text] of Object.entries(texts)) await page.fill(`#manual-form [name=${name}]`, text)
+    if (flow) await page.locator('#sheet label', { hasText: flow }).click()
+    if (account) await pickField('#account-row', account)
+    if (tag) await pickField('#tag-row', tag)
+    for (const [name, text] of Object.entries(texts)) await page.fill(`#sheet [name=${name}]`, text)
     await page.click('#manual-form button')
     await page.locator('#sheet').waitFor({ state: 'hidden' })
   }
@@ -1263,11 +1321,14 @@ try {
     await page.goto(listOf(day))
     await openSheet('Feira livre')
     expect(await page.isDisabled('#manual-form button'), 'deixaria guardar sem mudança')
-    await saveManual({ amount: '12.34', account: checkingName })
+    await saveManual({ amount: '12.34', account: checkingName, note: 'Paguei a parte da Ana' })
     await sync()
     await expectTotals({ ...before, spent: before.spent + 1234 }, 'o banco desfez a correção do valor')
     await page.goto(listOf(day))
     await visible('.transaction:has-text("Feira livre")', checkingName)
+    await openSheet('Feira livre')
+    expect((await page.inputValue('#sheet [name=note]')) === 'Paguei a parte da Ana', 'perdeu a descrição')
+    await closeSheet()
 
     await openSheet('Feira livre')
     await saveManual({ day: otherDay })
@@ -1367,6 +1428,110 @@ try {
     await visible('#empty-month', 'Nenhuma transação em janeiro de 2001')
     expect((await page.locator('#income, #spent-by-day, #budgets').count()) === 0, 'mostrou somas zeradas')
     await visible('.total', '4.321,09')
+  })
+  await check('o seletor mostra os meses, marca o escolhido e o atual, e leva a qualquer um', async () => {
+    const thisMonth = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(0, 7)
+    const list = page.locator('#month-list')
+    for (const path of ['/', '/transactions', '/budget', '/budget/plan']) {
+      await page.goto(BASE + path)
+      await page.click('#month button')
+      await list.waitFor()
+      const [chosen, now] = await Promise.all(
+        ['[aria-current=true]', '[data-now]'].map((mark) => list.locator(mark).getAttribute('href')),
+      )
+      expect(chosen === now && now.endsWith('month=' + thisMonth), path + ': ' + chosen + ' e ' + now)
+      expect(!(await page.locator('#current-month').count()), path + ' oferece ir para onde já está')
+      await list.locator(`a[href$="month=${lastMonth}"]`).click()
+      await page.waitForURL((url) => url.searchParams.get('month') === lastMonth)
+      await page.click('#month button')
+      expect((await list.locator('[aria-current=true]').getAttribute('href')).endsWith(lastMonth), path)
+      await page.click('#current-month')
+      await page.waitForURL((url) => url.searchParams.get('month') === thisMonth)
+    }
+    // Uma mudança que chega pela conexão ao vivo não fecha a lista.
+    await page.goto(BASE + '/transactions?q=farmacia')
+    await page.click('#month button')
+    await list.waitFor()
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'month-list.png') })
+    const pharmacy = bank.transactions.find((t) => t.id === 'c2')
+    const { description } = pharmacy
+    pharmacy.description = 'Farmácia Trocada'
+    await page.evaluate(() => fetch('/sync', { method: 'POST' }).then((r) => r.text()))
+    await page.locator('.transaction', { hasText: 'Farmácia Trocada' }).waitFor({ state: 'attached' })
+    pharmacy.description = description
+    expect(await list.isVisible(), 'a lista se fechou sozinha')
+    expect(
+      (await list.locator(`a[href*="${lastMonth}"]`).getAttribute('href')).includes('q=farmacia'),
+      'perdeu o filtro',
+    )
+    await page.keyboard.press('Escape')
+    await list.waitFor({ state: 'hidden' })
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.click('#month button')
+    await list.waitFor()
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'month-list-wide.png') })
+    const [button, box] = [await page.locator('#month button').boundingBox(), await list.boundingBox()]
+    expect(box.y >= button.y + button.height && box.y < button.y + button.height + 40, 'longe do botão')
+    expect(box.x >= 0 && box.x + box.width <= 1280, 'saiu da tela')
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await sync()
+  })
+  await check('a ficha cabe no celular, e o botão de guardar fica à vista', async () => {
+    await page.goto(BASE + '/transactions')
+    await openSheet('Supermercado')
+    await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'sheet.png') })
+    expect(await page.isHidden('#count-row'), 'as outras opções já vêm abertas')
+    const [note, more] = await Promise.all(
+      ['#sheet [name=note]', '#more-options'].map((selector) => page.locator(selector).boundingBox()),
+    )
+    expect(note.y + note.height <= more.y, 'a descrição não vem antes de "Mais opções"')
+    await visible('#bank-data', 'Supermercado')
+    expect(
+      !(await page.locator('#bank-data').locator('input, select, button').count()),
+      'ofereceu mudar o que é do banco',
+    )
+    const save = await page.locator('#details-choice button').boundingBox()
+    expect(save.y + save.height <= 844, 'o botão de guardar saiu da tela')
+    await openMore()
+    const extra = await page.locator('#sheet').evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect(extra <= 0, 'a ficha sobra ' + extra + ' px')
+    if (screenshots) await page.locator('#sheet').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'sheet-more.png') })
+    for (const id of ['#tag-row', '#budget-row', '#month-row', '#count-row', '#similar-row']) {
+      await openRow(id)
+      if (screenshots) await page.waitForTimeout(300)
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'picker-' + id.slice(1) + '.png') })
+      const picker = page.locator(id + '-picker')
+      expect(await picker.evaluate((el) => el.scrollWidth <= el.clientWidth), id + ': sobra para o lado')
+      expect((await picker.locator('[aria-pressed=true], [aria-current=true]').count()) === 1, id + ': sem a escolhida')
+      // Fora do seletor, o toque fecha só ele. O Esc também.
+      if (id === '#tag-row') await page.mouse.click(195, 20)
+      else if (id === '#budget-row') await page.keyboard.press('Escape')
+      else await picker.locator('button:has-text("Fechar")').click()
+      await picker.waitFor({ state: 'hidden' })
+      expect(await page.isVisible('#sheet-title'), id + ': a ficha se fechou junto')
+    }
+    await closeSheet()
+  })
+  await check('dá para criar a tag de dentro da ficha, e a transação já fica com ela', async () => {
+    await page.goto(BASE + '/transactions')
+    const before = await shownTag('Supermercado')
+    await openSheet('Supermercado')
+    await openRow('#tag-row')
+    await page.click('#create-tag')
+    await page.fill('#tag-form [name=name]', 'Da ficha')
+    await page.selectOption('#tag-form [name=budgetId]', { label: 'Prazeres' })
+    await page.click('#tag-form .button')
+    await visible('#toast', 'Tag criada')
+    await visible('#sheet-title', 'Supermercado')
+    await visible('#tag-row > button', 'Da ficha')
+    await closeSheet()
+    await waitTag('Supermercado', 'Da ficha')
+    await chooseTag('Supermercado', before)
   })
   await check('service worker encerrado no meio do comando não grava duas vezes', async () => {
     await page.goto(BASE + '/transactions')
@@ -1696,10 +1861,11 @@ try {
 
       // Uma só pode contar, sem desfazer a regra das outras.
       await openSheet('RESGATE 01')
-      expect((await page.inputValue('#ignored-name select')) === 'hide', 'a ficha não mostra a regra')
-      if (screenshots) await page.locator('#ignored-name').scrollIntoViewIfNeeded()
+      expect((await page.textContent('#similar-row-shown')) === 'Só esconder', 'a ficha não mostra a regra')
+      if (screenshots) await openMore()
+      if (screenshots) await page.locator('#similar-row').scrollIntoViewIfNeeded()
       if (screenshots) await page.screenshot({ path: join(screenshots, 'ignored-name.png') })
-      await page.check('#month-count input[value=count]')
+      await chooseCount('count')
       await counting('RESGATE 01').waitFor()
       await closeSheet()
       bank.transactions.push(
@@ -1721,8 +1887,9 @@ try {
       await counting('RESGATE 01').waitFor()
       // Desfeita aqui, a regra se desfaz lá, e o app não volta a perguntar.
       await openSheet('APLICAÇÃO 02')
-      await visible('#ignored-name', 'As 2 e as próximas')
-      await page.selectOption('#ignored-name select', 'count')
+      await openMore()
+      expect((await page.textContent('#ignored-name')).includes('As 2 e as próximas'), 'contou errado as parecidas')
+      await chooseInRow('#similar-row', 'button[value=count]')
       await counting('APLICAÇÃO 01').waitFor()
       await counting('APLICAÇÃO 02').waitFor()
       await closeSheet()
@@ -1759,8 +1926,13 @@ try {
 
     const before = google.files.length
     await chooseTag('Supermercado', 'Contas')
-    await chooseTag('Salário', 'Educação')
-    await chooseTag('Salário', 'Investimento')
+    // As três têm de caber nos 3 segundos que o app espera para enviar: as duas últimas, na mesma ficha.
+    await openSheet('Salário')
+    for (const name of ['Educação', 'Investimento']) {
+      await pickTag(name)
+      await visible('#tag-row > button', name)
+    }
+    await closeSheet()
     for (let i = 0; i < 80 && google.files.length === before; i++) await page.waitForTimeout(100)
     expect(google.files.length === before + 1, google.files.length - before + ' arquivos para três escolhas')
 
@@ -2559,16 +2731,17 @@ try {
       await listOf(nextMonth)
       await openSheet('Supermercado')
       expect(
-        /, o da fatura$/.test(await page.innerText('#reference-month option:checked')),
+        /, o da fatura$/.test(await page.textContent('#reference-month > button:last-child')),
         'não disse que é o da fatura',
       )
-      if (screenshots) await page.locator('#reference-month').scrollIntoViewIfNeeded()
+      if (screenshots) await openRow('#month-row')
       if (screenshots) await page.screenshot({ path: join(screenshots, 'bill-month.png') })
-      await page.selectOption('#reference-month select', thisMonth)
+      if (screenshots) await page.click('#month-row-picker button:has-text("Fechar")')
+      await chooseMonth(thisMonth)
       await market.waitFor({ state: 'detached' })
       await listOf(thisMonth)
       await openSheet('Supermercado')
-      await page.selectOption('#reference-month select', '')
+      await chooseMonth('')
       await market.waitFor({ state: 'detached' })
       await page.goto(BASE + '/bills?card=card')
       await page.click('#open-bill')
@@ -2740,6 +2913,8 @@ try {
     // Pela folha, a conexão ao vivo refaz a lista por baixo.
     await row('Academia Inventada').locator('button').click()
     await visible('#sheet-title', 'Academia Inventada')
+    await visible('#more-options > summary', 'Recorrente')
+    await openMore()
     await page.uncheck('#recurring-choice input[type=checkbox]')
     await visible('#toast', 'Saiu dos recorrentes')
     await row('Academia Inventada').waitFor({ state: 'detached' })

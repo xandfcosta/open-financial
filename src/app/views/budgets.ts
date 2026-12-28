@@ -11,14 +11,14 @@ import {
   stateOf,
   WHOLE,
 } from '../../domain/budgets.ts'
-import { daysIn, shiftMonth } from '../../domain/day.ts'
+import { daysIn } from '../../domain/day.ts'
 import { type Carry, CLOSING_DAY, surplusOf } from '../../domain/month-summary.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { money, monthLabel, monthName, movement } from '../format.ts'
 import type { Fragment } from '../stream.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
-import { lineIcon } from './icons.ts'
 import { mainClass } from './layout.ts'
+import { monthPicker } from './month-picker.ts'
 import { sheet } from './sheet.ts'
 
 const LOOKS: Record<BudgetId, { square: string; bar: string }> = {
@@ -36,14 +36,14 @@ export const budgetSquare = ({ id }: Budget) =>
 export const reais = (cents: number) => money(cents, BUDGET_CURRENCY)
 export const percent = (share: number) => (share / 100).toLocaleString('pt-BR') + '%'
 
-/** As setas que trocam o mês. Orçamento só existe até o mês atual. */
-export function monthNav(path: string, month: string, currentMonth: string) {
-  const arrow = (delta: number, label: string, icon: string) =>
-    html`<a class="button-quiet border-0 px-3" href="${path}?month=${shiftMonth(month, delta)}" aria-label="${label}">${lineIcon(icon)}</a>`
-  return html`<div class="-mx-3 flex items-center md:mx-0">${arrow(-1, 'Mês anterior', 'm14 6-6 6 6 6')}
-<h2 id="month" class="min-w-36 text-center text-base font-medium [font-stretch:100%]">${monthLabel(month)}</h2>
-${month < currentMonth ? arrow(1, 'Próximo mês', 'm10 6 6 6-6 6') : html`<span class="w-11"></span>`}</div>`
-}
+/** `firstMonth` é o primeiro com transações. */
+export type ShownMonth = { month: string; firstMonth: string; currentMonth: string }
+/** O seletor das telas que só vão até o mês atual: o orçamento de um que não começou ainda não existe. */
+export const monthNav = (path: string, { month, firstMonth, currentMonth }: ShownMonth) =>
+  monthPicker({
+    choices: { selected: month, current: currentMonth, first: firstMonth, last: currentMonth },
+    hrefOf: (each) => `${path}?month=${each}`,
+  })
 
 function resultLabel(left: number, month: string, today: string) {
   if (today.startsWith(month)) return `${left < 0 ? 'Faltam' : 'Sobram'} até o dia ${daysIn(month)}`
@@ -196,12 +196,12 @@ export const foreignNote = (count: number) =>
     ? html`<p class="mt-4 px-4 text-sm text-muted">${count === 1 ? '1 transação em outra moeda fica' : `${count} transações em outra moeda ficam`} fora desta conta.</p>`
     : ''
 
-export function budgetPage(data: BudgetData) {
+export function budgetPage(data: BudgetData & ShownMonth) {
   const { month, today, budget } = data
   const { lines, foreign } = budget
   const elapsed = today.startsWith(month) ? Number(today.slice(8)) / daysIn(month) : undefined
   return html`<main id="budget" class="${mainClass}">
-<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Orçamento</h1>${monthNav('/budget', month, today.slice(0, 7))}</div>
+<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Orçamento</h1>${monthNav('/budget', data)}</div>
 ${monthResult(data)}
 ${outsidePanels(budget, month)}
 <section class="panel mt-4"><div class="flex items-center justify-between gap-4"><h2>Uso dos orçamentos</h2><a id="adjust-budget" class="button-quiet" href="/budget/plan?month=${month}">Ajustar</a></div>

@@ -21,7 +21,7 @@ import { dayOf, isDay, isMonth, shiftMonth } from '../domain/day.ts'
 import {
   isMoved,
   listedIn,
-  monthOf,
+  monthRange,
   renameTransaction,
   setNote,
   setReferenceMonth,
@@ -145,6 +145,18 @@ const sentence = (error: unknown) => capitalize((error as Error).message) + '.'
 
 /** "30,5" ou "30.5" em centésimos inteiros. Vazio não é zero. */
 const hundredths = (text = '') => (text.trim() ? Math.round(Number(text.replace(',', '.')) * 100) : Number.NaN)
+
+/** O que o dono digitou na ficha. O campo que ela não mostrou vem ausente, e a escolha dele continua como estava. */
+function typedDetails(transaction: Transaction | undefined, fields: Record<string, string | undefined>): Fact[] {
+  const { transactionName, countedAmount, note = '' } = fields
+  return [
+    ...(transactionName === undefined ? [] : renameTransaction(transaction, transactionName)),
+    ...(countedAmount === undefined
+      ? []
+      : setCountedAmount(transaction, countedAmount.trim() ? hundredths(countedAmount) : null)),
+    ...setNote(transaction, note),
+  ]
+}
 
 function readPlan(fields: Record<string, string | undefined>): MonthPlan | undefined {
   const shares = Object.fromEntries(BUDGETS.map(({ id }) => [id, hundredths(fields['share-' + id])])) as Shares
@@ -307,6 +319,8 @@ export function createApp(deps: Deps) {
     const carry = carryInto(budgets, transactions, accounts, { month, today })
     return overview({
       month,
+      firstMonth: monthRange(transactions, thisMonth()).first,
+      currentMonth: thisMonth(),
       today,
       budget: monthBudget(budgets, inMonth, month, surplusOf(carry)),
       carry,
@@ -337,8 +351,11 @@ export function createApp(deps: Deps) {
     const card = accounts.find(({ accountId, kind }) => kind === 'credit' && accountId === query.account)
     if (!card || !isMonth(month)) return
     const days = billDaysOf(card)
+    const bills = cardBills(card, all, dayOf(now()))
+    const dueMonths = [thisMonth(), ...bills.map((bill) => bill.month)].sort()
     return {
-      bill: cardBills(card, all, dayOf(now())).find((bill) => bill.month === month) ?? { month },
+      bill: bills.find((bill) => bill.month === month) ?? { month },
+      months: { first: dueMonths[0], last: dueMonths[dueMonths.length - 1] },
       transactions: all.filter(
         (transaction) => transaction.accountId === card.accountId && billMonthOf(transaction, days) === month,
       ),
@@ -353,6 +370,7 @@ export function createApp(deps: Deps) {
     return {
       month,
       bill: bill?.bill,
+      months: bill?.months ?? monthRange(all, thisMonth()),
       today: dayOf(now()),
       filter: readFilter(c.req.query(), bill ? '' : month),
       order: isOrder(order) ? order : ORDERS[0],
@@ -385,14 +403,15 @@ export function createApp(deps: Deps) {
     const today = dayOf(now())
     const carry = carryInto(budgets, transactions, accounts, { month, today })
     const budget = monthBudget(budgets, transactionsIn(transactions, month), month, surplusOf(carry))
-    return { month, today, budget, carry }
+    const { first: firstMonth } = monthRange(transactions, thisMonth())
+    return { month, firstMonth, currentMonth: thisMonth(), today, budget, carry }
   }
   const renderBudget = async (asked: string | undefined) => budgetPage(await readBudget(startedMonth(asked)))
   async function renderPlan(asked: string | undefined) {
     const month = startedMonth(asked)
-    const { budget, carry } = await readBudget(month)
+    const { budget, carry, firstMonth, currentMonth } = await readBudget(month)
     const { plan, income } = budget
-    return planPage({ month, currentMonth: thisMonth(), plan, income, surplus: surplusOf(carry) })
+    return planPage({ month, firstMonth, currentMonth, plan, income, surplus: surplusOf(carry) })
   }
   const readAccounts = async () => {
     const [accounts, names] = await Promise.all([ledger.accounts(), ledger.bankNames()])
@@ -471,6 +490,7 @@ export function createApp(deps: Deps) {
       similar: countSimilar(transactions, transaction),
       isOpening,
       triage,
+      currentMonth: thisMonth(),
     })
   }
   /** A primeira sem tag do mês ou, com `after`, a que vem depois dela, voltando ao começo no fim. */
@@ -508,7 +528,7 @@ export function createApp(deps: Deps) {
   /** Os meses em que a sobra pode começar, do primeiro com transações até o atual. */
   async function readCarryStart() {
     const [{ carryStart }, transactions] = await Promise.all([ledger.budgets(), ledger.transactions()])
-    const first = transactions.map(monthOf).sort()[0] ?? thisMonth()
+    const { first } = monthRange(transactions, thisMonth())
     const months: string[] = []
     for (let month = thisMonth(); month >= first; month = shiftMonth(month, -1)) months.push(month)
     return { months, chosen: carryStart ?? first }
@@ -613,7 +633,8 @@ export function createApp(deps: Deps) {
     return c.html(await newTransactionSheet({ accounts, tags, today: dayOf(now()) }))
   })
   app.post('/transactions/manual', async (c) => {
-    const { commandId, transactionId, accountId, flow, amount, day = '', description = '', tagId } = await readFields(c)
+    const fields = await readFields(c)
+    const { commandId, transactionId, accountId, flow, amount, day = '', description = '', tagId } = fields
     if (!commandId || !accountId) return c.text('Pedido incompleto.', 400)
     const size = hundredths(amount)
     if (!(size > 0) || !isDay(day) || !description.trim())
@@ -624,8 +645,9 @@ export function createApp(deps: Deps) {
     const saved = await ledger.perform({ commandId, transactionId: id }, ({ transaction, accounts, tags }) => {
       const account = accounts.find((each) => each.accountId === accountId)
       const facts = saveManual({ transaction, account }, id, entry)
-      // Só ao criar: depois, a tag se troca na folha.
-      const tag = transaction ? undefined : tags.find((each) => each.tagId === tagId)
+      if (transaction) return [...facts, ...typedDetails({ ...transaction, accountId, cents: entry.cents }, fields)]
+      // Só ao criar: depois, a tag se troca na ficha.
+      const tag = tags.find((each) => each.tagId === tagId)
       if (!facts.length || !tag) return facts
       return [...facts, { type: 'TagSet', transactionId: id, accountId, tagId: tag.tagId }]
     })
@@ -649,20 +671,10 @@ export function createApp(deps: Deps) {
     return listChanged(c, isMerging ? 'Juntadas. Ficou a do banco.' : 'Certo, as duas continuam contando.')
   })
 
-  app.post('/transactions/name', async (c) => {
-    const fields = await readFields(c)
-    return changeTransaction(c, fields, ({ transaction }) =>
-      renameTransaction(transaction, fields.transactionName ?? ''),
-    )
-  })
+  /** O que o dono digita na ficha: o nome, quanto conta e a descrição. */
   app.post('/transactions/details', async (c) => {
     const fields = await readFields(c)
-    const { amount, note = '' } = fields
-    return changeTransaction(c, fields, ({ transaction }) => [
-      // A que está fora do mês não mostra o campo, e a escolha dela continua como estava.
-      ...(amount === undefined ? [] : setCountedAmount(transaction, amount.trim() ? hundredths(amount) : null)),
-      ...setNote(transaction, note),
-    ])
+    return changeTransaction(c, fields, ({ transaction }) => typedDetails(transaction, fields))
   })
   app.post('/transactions/reference-month', async (c) => {
     const fields = await readFields(c)
@@ -766,16 +778,22 @@ export function createApp(deps: Deps) {
     sendSoon(c)
     return c.html(html`${renderTags()}${closedSheet()}${toast('Orçamento da tag salvo.')}`)
   })
-  app.get('/tags/new', async (c) => c.html(await newTagSheet()))
+  app.get('/tags/new', async (c) => c.html(await newTagSheet(c.req.query('transaction'))))
   app.post('/tags', async (c) => {
-    const { commandId, name = '', color, budgetId = '' } = await readFields(c)
+    const { commandId, name = '', color, budgetId = '', transactionId } = await readFields(c)
     if (!commandId || !isTagColor(color) || !budgetWith(budgetId)) return c.text('Pedido incompleto.', 400)
-    const created = await ledger.perform({ commandId }, ({ tags }) =>
-      withBudget(createTag(tags, name, color), { budgetId, month: thisMonth() }),
-    )
+    const created = await ledger.perform({ commandId, transactionId }, ({ tags, transaction }) => {
+      const [tag, ...rest] = withBudget(createTag(tags, name, color), { budgetId, month: thisMonth() })
+      if (tag?.type !== 'TagCreated') return []
+      const { tagId } = tag
+      return [tag, ...rest, ...setTag([...tags, { tagId, name, color }], transaction, tagId)]
+    })
     if (!created) return c.html(await tagProblem('Escolha outro nome: este está vazio, é longo demais ou já existe.'))
     sendSoon(c)
-    return c.html(html`${renderTags()}${closedSheet()}${toast('Tag criada.')}`)
+    const transaction = transactionId && (await findTransaction(transactionId))
+    if (!transaction) return c.html(html`${renderTags()}${closedSheet()}${toast('Tag criada.')}`)
+    activity.report(activity.step())
+    return c.html(html`${renderSheet(transaction, { isOpening: true })}${toast('Tag criada.')}`)
   })
 
   app.post('/sync', (c) =>

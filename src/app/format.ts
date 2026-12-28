@@ -14,6 +14,9 @@ export const money = (cents: number, currency: string) =>
 export const movement = (cents: number, currency: string) =>
   withMinus(currencyFormatter(currency, 'exceptZero').format(cents / 100))
 
+/** O valor de um campo numérico, sempre com os centavos. É o navegador que o mostra com vírgula ou ponto, pelo idioma dele. */
+export const amountValue = (cents: number) => (Math.abs(cents) / 100).toFixed(2)
+
 const utcDay = (day: string) => new Date(day + 'T00:00:00Z')
 const dayFormatter = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'UTC',

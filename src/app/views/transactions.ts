@@ -1,7 +1,7 @@
 import { html } from 'hono/html'
 import { BUDGET_CURRENCY, BUDGETS, type Budgets, budgetWith, isSaved } from '../../domain/budgets.ts'
 import type { CardBill } from '../../domain/card-bills.ts'
-import { daysIn, shiftMonth } from '../../domain/day.ts'
+import { daysIn } from '../../domain/day.ts'
 import type { IgnoreSuggestion } from '../../domain/ignored-names.ts'
 import { monthTotals, needsTag } from '../../domain/month-count.ts'
 import type { Transaction } from '../../domain/projection.ts'
@@ -19,8 +19,8 @@ import { dayLabel, money, monthLabel } from '../format.ts'
 import { billState, billsAddress } from './bills.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { addressWith, column, filterChips, filterForm, labeled, option, select, sortableColumn } from './filters.ts'
-import { lineIcon } from './icons.ts'
 import { mainClass } from './layout.ts'
+import { monthPicker } from './month-picker.ts'
 import { transactionsHeading } from './recurring.ts'
 import { COLUMNS, type TransactionListData, transactionTable } from './transaction-list.ts'
 
@@ -36,6 +36,8 @@ export type TransactionsView = {
 export type TransactionsData = TransactionListData &
   TransactionsView & {
     today: string
+    /** Do primeiro ao último mês com transações ou, numa fatura, com faturas do cartão. */
+    months: { first: string; last: string }
     /** De todos os meses: é uma pergunta por conta, e ela some depois de respondida. */
     suggestions: IgnoreSuggestion[]
   }
@@ -74,14 +76,9 @@ function address({ month, bill, filter, order }: TransactionsView) {
   }
   return addressWith('/transactions', fields)
 }
-/** O mês ou a fatura vizinha. O dia escolhido é de um só, e não segue para outro. */
-const neighbor = ({ month, bill, filter, order }: TransactionsView, delta: number) =>
-  address({
-    month: shiftMonth(month, delta),
-    bill: bill && { month: shiftMonth(bill.month, delta) },
-    filter: { ...filter, day: '' },
-    order,
-  })
+/** Outro mês ou outra fatura, com os mesmos filtros. O dia escolhido é de um só, e não segue para outro. */
+const addressAt = ({ bill, filter, order }: TransactionsView, month: string) =>
+  address({ month, bill: bill && { month }, filter: { ...filter, day: '' }, order })
 
 /** A caixa desmarcada não vai no formulário. Quem leva a escolha é o campo escondido, ligado só sem ela. */
 const hideOutsideField = (showOutside: boolean) =>
@@ -215,21 +212,20 @@ function summary(transactions: Transaction[], budgets: Budgets) {
   )}</div>`
 }
 
-/** O que a tela mostra, com as setas para o vizinho. Numa fatura, também o total, que não muda com os filtros. */
+/** O que a tela mostra, com o seletor para trocar. Numa fatura, também o total, que não muda com os filtros. */
 function period(data: TransactionsData) {
-  const { month, bill, filter, accounts, today } = data
+  const { month, bill, filter, accounts, today, months } = data
   const card = accounts.find(({ accountId }) => accountId === filter.accountId)
-  const arrow = (delta: number, label: string, icon: string) =>
-    html`<a class="button-quiet" href="${neighbor(data, delta)}" aria-label="${label}">${lineIcon(icon)}</a>`
-  const title = bill ? 'Fatura de ' + monthLabel(bill.month).toLowerCase() : monthLabel(month)
+  const picker = monthPicker({
+    choices: { selected: bill?.month ?? month, current: today.slice(0, 7), ...months },
+    hrefOf: (each) => addressAt(data, each),
+    ...(bill && { title: 'Fatura de ' + monthLabel(bill.month).toLowerCase(), noun: 'fatura' }),
+  })
   const about =
     bill &&
     card &&
     html`<p id="bill-summary" class="mt-2 text-center text-sm text-muted">${'status' in bill ? html`<strong class="text-base font-semibold text-ink tabular-nums">${money(bill.cents, card.currency)}</strong><br>${billState(bill, today)}<br>` : ''}<a class="link" href="${billsAddress(card.accountId)}">Todas as faturas de ${card.name}</a></p>`
-  return html`<div class="mt-4 flex items-center justify-between gap-2">
-${arrow(-1, bill ? 'Fatura anterior' : 'Mês anterior', 'm14 6-6 6 6 6')}
-<h2 id="month" class="text-center">${title}</h2>
-${arrow(1, bill ? 'Próxima fatura' : 'Próximo mês', 'm10 6 6 6-6 6')}</div>${about ?? ''}`
+  return html`<div class="mt-4">${picker}</div>${about ?? ''}`
 }
 
 /** Quantas ficaram fora da lista, por não contarem no mês ou por escolha do dono, com o caminho para vê-las. */

@@ -9,6 +9,9 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 - **Sincronização** (`sync`): uma troca, a leitura dos bancos pelo Pluggy e outra troca. Sem
   Drive, é só a leitura dos bancos. Começa sozinha 15 minutos depois da anterior, com o app
   na tela.
+- **Folha** (`sheet`): o que se abre sobre a tela. No celular sobe de baixo; no computador abre ao lado. **Ficha** é a folha que mostra uma coisa só, como uma transação, e deixa mudá-la.
+- **Seletor** (`picker`): a folha com as opções de um campo, que se abre até sobre uma ficha. No computador abre junto do
+  botão. **Seletor de mês** (`monthPicker`) são as setas e o seletor com todos os meses, igual em toda tela que tem mês.
 - **Conexão ao vivo** (`live`): o SSE por onde o service worker manda à tela, a cada segundo, o
   que mudou. Dura 30 segundos, e a tela abre a próxima. Ao abrir, faz uma consulta; na hora
   certa, começa a sincronização.

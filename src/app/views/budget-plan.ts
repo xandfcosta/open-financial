@@ -9,7 +9,7 @@ import {
   WHOLE,
 } from '../../domain/budgets.ts'
 import { monthLabel } from '../format.ts'
-import { budgetSquare, monthNav, percent, reais } from './budgets.ts'
+import { budgetSquare, monthNav, percent, reais, type ShownMonth } from './budgets.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { donut } from './donut.ts'
 import { waiting } from './feedback.ts'
@@ -18,7 +18,7 @@ import { problemText } from './rows.ts'
 import { SEGMENTS, segment } from './segment.ts'
 
 /** `surplus` é a sobra que o mês recebeu. Ela soma no que entrou. */
-export type PlanData = { month: string; currentMonth: string; plan: MonthPlan; income: number; surplus: number }
+export type PlanData = ShownMonth & { plan: MonthPlan; income: number; surplus: number }
 
 const LOOKS: Record<BudgetId, { arc: string; range: string }> = {
   fixed: { arc: 'stroke-budget-fixed', range: 'text-budget-fixed' },
@@ -120,7 +120,7 @@ export function planPage(data: PlanData) {
     month < currentMonth ? `Vale só para ${name}.` : `Vale de ${name} em diante. Os meses anteriores ficam como estão.`
   return html`<main id="plan" class="${mainClass}">
 <p><a id="back-to-budget" class="link" href="/budget?month=${month}">Voltar ao orçamento</a></p>
-<div class="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Ajustar orçamento</h1>${monthNav('/budget/plan', month, currentMonth)}</div>
+<div class="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Ajustar orçamento</h1>${monthNav('/budget/plan', data)}</div>
 <form id="plan-form" autocomplete="off" data-signals="${signals(data)}" data-computed:_plan_total="${ALL_SHARES.join(' + ')}" data-computed:_plan_left="${WHOLE} - $_plan_total" data-computed:_plan_base="$_base === 'fixed' ? Math.round($_amount * 100) : ${income + surplus}" data-computed:_plan_has_base="$_base !== 'fixed' || $_plan_base > 0" data-computed:_plan_changed="${changed(plan)}" data-computed:_plan_ready="$_plan_changed && $_plan_has_base && $_plan_left === 0" data-effect="${keepDraft(month)}; $_plan_base || ($_unit = 'percent')" data-indicator:_saving_plan data-on:submit="${NEW_COMMAND}; @post('/budget', {contentType: 'form'})">${commandInput}<input type="hidden" name="month" value="${month}">
 ${basePanel(data)}
 <div class="mt-4 grid items-start gap-4 md:grid-cols-[1fr_1.35fr]">${divisionPanel(plan)}${sharesPanel(plan)}</div></form>
