@@ -2452,6 +2452,8 @@ try {
   const onceInDrive = async (description) => {
     for (let i = 0; i < 80 && !inDrive(description); i++) await page.waitForTimeout(100)
     expect(inDrive(description), description + ' não chegou ao Drive')
+    // O envio segue sozinho, e pode terminar antes de a página voltar do Google.
+    await page.waitForURL(({ pathname }) => pathname !== '/drive')
   }
   await check('abrir com o acesso vencido renova sem tela e sincroniza banco e Drive', async () => {
     await waitHours()
