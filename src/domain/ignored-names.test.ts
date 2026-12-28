@@ -120,6 +120,22 @@ test('sugere o que o banco aplica e resgata sozinho, e nunca a aplicação comum
     assert.equal(suggested(text), 0, text)
 })
 
+test('o tipo da operação completa o texto, e sozinho não sugere nada', () => {
+  const suggested = (operation: string, description: string) =>
+    suggestIgnored([transaction('t1', { description, operation })], [account('a1')]).length
+  // Há banco que manda a aplicação com o tipo do resgate.
+  for (const operation of ['APLICACAO_FINANCEIRA', 'RESGATE_APLIC_FINANCEIRA']) {
+    for (const text of ['MOV CDB AUT', 'Saldo remunerado', 'APLICAÇÃO AUTOMÁTICA'])
+      assert.equal(suggested(operation, text), 1, text)
+    for (const text of ['Aplicação RDB', 'Resgate RDB', 'CDB AUT REND', 'Conta remunerada - remuneração'])
+      assert.equal(suggested(operation, text), 0, text)
+  }
+  assert.equal(suggested('OUTROS', 'MOV CDB AUT'), 0)
+  assert.equal(suggested('OUTROS', 'INVEST FACIL'), 1)
+  assert.equal(suggested('PIX', 'INVEST FACIL'), 0)
+  assert.equal(suggested('RENDIMENTO_APLIC_FINANCEIRA', 'APLIC AUT MAIS'), 0)
+})
+
 test('pergunta uma vez por conta, com todos os nomes, e não volta a perguntar', () => {
   const redeemed = transaction('t2', { description: 'RESGATE AUTOMÁTICO', cents: 500 })
   const all = [transaction('t1'), redeemed, transaction('t3', { description: 'Aplicação automática 002' })]

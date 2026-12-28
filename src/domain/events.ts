@@ -34,6 +34,14 @@ export type Fact =
   | ({ type: 'CardBillRecorded'; accountId: string } & BankBill)
   /** A fatura que o banco deu à transação, pelo mês em que vence. */
   | { type: 'TransactionBillRecorded'; transactionId: string; accountId: string; month: string }
+  /** O tipo da operação e quem está na outra ponta. Nulo é o que o banco não disse. */
+  | {
+      type: 'TransactionOperationRecorded'
+      transactionId: string
+      accountId: string
+      operation: string | null
+      counterparty: string | null
+    }
   /** Os dias que o dono cadastrou, para o banco que não os informa. */
   | ({ type: 'CardBillDaysSet'; accountId: string } & BillDays)
   /** Todas as aplicações que o banco mostrou naquele dia. Substitui as que se conheciam da conexão. */

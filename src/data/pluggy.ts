@@ -3,6 +3,7 @@ import type { BankBill } from '../domain/card-bills.ts'
 import { dayOf, isMonth } from '../domain/day.ts'
 import type { TransactionDetails } from '../domain/events.ts'
 import type { BankInvestments, Investment, InvestmentKind } from '../domain/investments.ts'
+import { type Operation, withoutDocument } from '../domain/operation.ts'
 import type { Bank, BankCredential, BankKey, Secrets } from '../domain/ports.ts'
 import type { AccountSnapshot } from '../domain/reconcile.ts'
 import { type Brand, bankOf } from './bank-codes.ts'
@@ -56,6 +57,9 @@ export type PluggyTransaction = {
   date: string
   type?: 'DEBIT' | 'CREDIT'
   status?: 'POSTED' | 'PENDING'
+  operationType?: string | null
+  /** Traz também CPF, CNPJ, agência e conta, que o app não lê. */
+  paymentData?: { payer?: { name?: string | null } | null; receiver?: { name?: string | null } | null } | null
   creditCardMetadata?: {
     billId?: string | null
     /** AAAA-MM. Nos cartões conferidos, é sempre o mês do vencimento. */
@@ -167,6 +171,22 @@ export function toBillMonths(account: PluggyAccount, transactions: PluggyTransac
     transactions.flatMap(({ creditCardMetadata }, index) => {
       const month = months.get(creditCardMetadata?.billId ?? '') ?? creditCardMetadata?.billForecastDate
       return isMonth(month) ? [[ids[index], month] as const] : []
+    }),
+  )
+}
+
+/** O nome do próprio dono, quando vem, fica de fora: só interessa quem está na outra ponta. */
+export function toOperations(account: PluggyAccount, transactions: PluggyTransaction[]) {
+  const ids = transactionIds(account, transactions)
+  return new Map<string, Operation>(
+    transactions.map((transaction, index) => {
+      const { operationType, paymentData } = transaction
+      const isIncome = signedCents(transaction.amount, transaction, account) > 0
+      const other = isIncome ? paymentData?.payer : paymentData?.receiver
+      return [
+        ids[index],
+        { operation: operationType || undefined, counterparty: withoutDocument(other?.name ?? '') || undefined },
+      ]
     }),
   )
 }
@@ -375,6 +395,8 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
             transactions: toTransactions(account, transactions),
             bills: toBills(account, bills),
             billMonths: toBillMonths(account, transactions, bills),
+            // No cartão o tipo é "pagamento" para toda compra, e o nome não vem.
+            operations: kind === 'bank' ? toOperations(account, transactions) : undefined,
             complete: healthy,
           }
         }

@@ -26,6 +26,8 @@ const transaction = (id, accountId, days, amount, type, description, extra = {})
   status: 'POSTED',
   ...extra,
 })
+/** Uma ponta do pagamento, como o Pluggy a manda. */
+const party = (name) => ({ name, documentNumber: { type: 'CPF', value: '000.000.000-00' } })
 const investment = (id, balance, extra = {}) => ({
   id,
   name: 'CDB Banco Inventado',
@@ -101,8 +103,14 @@ const bank = {
     },
   ],
   transactions: [
-    transaction('t1', 'checking', 0, 5200, 'CREDIT', 'Salário'),
-    transaction('t2', 'checking', 0, -37.9, 'DEBIT', '<img src=x onerror=alert(1)>'),
+    transaction('t1', 'checking', 0, 5200, 'CREDIT', 'Salário', {
+      operationType: 'TED',
+      paymentData: { payer: party('Firma Inventada 00000000000'), receiver: party('Dona do App') },
+    }),
+    transaction('t2', 'checking', 0, -37.9, 'DEBIT', '<img src=x onerror=alert(1)>', {
+      operationType: 'PIX',
+      paymentData: { payer: party('Dona do App'), receiver: party('00.000.000 <b>Loja</b>') },
+    }),
     transaction('t3', 'checking', 1, -1450, 'DEBIT', 'Aluguel'),
     transaction('t4', 'checking', 40, -89.9, 'DEBIT', 'Internet'),
     transaction('c1', 'card', 0, 212.35, 'DEBIT', 'Supermercado', { status: 'PENDING' }),
@@ -381,7 +389,7 @@ try {
   })
   await check('sincronizar de novo não cria eventos nem pede outra chave', async () => {
     const before = (await events()).length
-    expect(before === 14, 'esperava 14 eventos, havia ' + before)
+    expect(before === 16, 'esperava 16 eventos, havia ' + before)
     await sync()
     expect((await events()).length === before, 'surgiram eventos repetidos')
     expect(bank.authCalls === 1, 'pediu a chave ' + bank.authCalls + ' vezes')
@@ -1479,6 +1487,30 @@ try {
     await page.setViewportSize({ width: 390, height: 844 })
     await sync()
   })
+  await check('a ficha diz quem pagou ou recebeu, e nenhum documento é guardado', async () => {
+    await page.goto(BASE + '/transactions')
+    await openSheet('Salário')
+    await visible('#bank-data', 'Quem pagou')
+    await visible('#bank-data', 'Firma Inventada')
+    await visible('#bank-data', 'TED')
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'operation.png') })
+    await closeSheet()
+    await openSheet('<img src=x')
+    await visible('#bank-data', 'Quem recebeu')
+    await visible('#bank-data', '<b>Loja</b>')
+    await visible('#bank-data', 'Pix')
+    await closeSheet()
+    const told = (await events()).filter(({ type }) => type === 'TransactionOperationRecorded')
+    const ids = told.map(({ transactionId }) => transactionId)
+    expect(told.length === new Set(ids).size, 'gravou de novo o que já sabia')
+    const saved = JSON.stringify(told)
+    expect(
+      !/\d{2}\.?\d{3}\.?\d{3}/.test(saved.replaceAll(/"(id|device|transactionId|accountId)":"[^"]*"/g, '')),
+      'guardou um documento',
+    )
+    expect(!saved.includes('Dona do App'), 'guardou o nome do dono')
+  })
   await check('a ficha cabe no celular, e o botão de guardar fica à vista', async () => {
     await page.goto(BASE + '/transactions')
     await openSheet('Supermercado')
@@ -1494,6 +1526,8 @@ try {
       !(await page.locator('#bank-data').locator('input, select, button').count()),
       'ofereceu mudar o que é do banco',
     )
+    // O cartão manda "pagamento" para toda compra: não diz nada.
+    expect(!(await page.textContent('#bank-data')).includes('Tipo de operação'), 'mostrou um tipo que não veio')
     const save = await page.locator('#details-choice button').boundingBox()
     expect(save.y + save.height <= 844, 'o botão de guardar saiu da tela')
     await openMore()

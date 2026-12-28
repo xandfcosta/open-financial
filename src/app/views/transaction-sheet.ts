@@ -16,6 +16,7 @@ import { commandInput, NEW_COMMAND } from './command.ts'
 import { lineIcon } from './icons.ts'
 import { deleteForm, MANUAL_FORM, manualHero, manualProblem, manualRows, twinPanel } from './manual.ts'
 import { monthGrid } from './month-picker.ts'
+import { operationLabel } from './operation.ts'
 import { optionLabel, savedOptions, savedRow } from './picker.ts'
 import { sheet } from './sheet.ts'
 import { fieldRow, ROW_FIELD, rows } from './sheet-rows.ts'
@@ -171,12 +172,19 @@ function countedRow(transaction: Transaction) {
   )
 }
 
-/** O que veio do banco e não se muda. */
-const bankPanel = ({ description, day, pending }: Transaction, account: Account | undefined) =>
-  html`<section id="bank-data" class="rounded-xl border border-line px-4 py-3"><h3 class="text-sm font-medium text-muted">Dados do banco</h3>
-<dl class="mt-2 space-y-2"><div><dt class="text-sm text-muted">Nome</dt><dd id="bank-description" class="break-words">${description}</dd></div>
-<div><dt class="text-sm text-muted">Dia</dt><dd>${dayLabel(day)}${pending ? ', ainda pendente' : ''}</dd></div>
-<div><dt class="text-sm text-muted">Conta</dt><dd>${accountOrigin(account)}</dd></div></dl></section>`
+const bankRow = (label: string, value: Fragment | string) =>
+  value ? html`<div><dt class="text-sm text-muted">${label}</dt><dd class="break-words">${value}</dd></div>` : ''
+
+/** O que veio do banco e não se muda. O que ele não informou não aparece. */
+function bankPanel(transaction: Transaction, account: Account | undefined) {
+  const { description, day, pending, cents, counterparty = '' } = transaction
+  return html`<section id="bank-data" class="rounded-xl border border-line px-4 py-3"><h3 class="text-sm font-medium text-muted">Dados do banco</h3>
+<dl class="mt-2 space-y-2">${bankRow('Nome', html`<span id="bank-description">${description}</span>`)}
+${bankRow(cents < 0 ? 'Quem recebeu' : 'Quem pagou', counterparty)}
+${bankRow('Tipo de operação', operationLabel(transaction))}
+${bankRow('Dia', dayLabel(day) + (pending ? ', ainda pendente' : ''))}
+${bankRow('Conta', accountOrigin(account))}</dl></section>`
+}
 
 /** O que se muda pouco, fechado. A linha diz o que nela foge do comum, e continua aberta depois de uma escolha. */
 const moreOptions = (notable: string[], content: Fragment) =>

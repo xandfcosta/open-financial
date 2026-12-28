@@ -85,6 +85,12 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
     paid: isCents,
   },
   TransactionBillRecorded: { transactionId: isText, accountId: isText, month: isMonth },
+  TransactionOperationRecorded: {
+    transactionId: isText,
+    accountId: isText,
+    operation: (value) => value === null || isText(value),
+    counterparty: (value) => value === null || isText(value),
+  },
   CardBillDaysSet: { accountId: isText, closeDay: isMonthDay, dueDay: isMonthDay },
   InvestmentsRecorded: { connectionId: isText, institution: isText, day: isRealDay, investments: isInvestmentList },
   BankNamed: { connectionId: isText, name: (value) => value === null || isText(value) },

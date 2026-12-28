@@ -91,6 +91,13 @@ test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
       accountId: 'a1',
       month: '2026-12',
     },
+    TransactionOperationRecorded: {
+      type: 'TransactionOperationRecorded',
+      transactionId: 'a1:t1',
+      accountId: 'a1',
+      operation: 'PIX',
+      counterparty: null,
+    },
     CardBillDaysSet: { type: 'CardBillDaysSet', accountId: 'a1', closeDay: 31, dueDay: 7 },
     TransactionImported: { type: 'TransactionImported', ...transaction, description: 'Pão "doce"', pending: false },
     TransactionRemoved: { type: 'TransactionRemoved', transactionId: 'a1:t1', accountId: 'a1' },

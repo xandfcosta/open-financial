@@ -1,5 +1,6 @@
 import type { Fact } from './events.ts'
 import { type MonthChoice, setMonthChoice } from './month-count.ts'
+import { isInvestmentOperation, isVagueOperation } from './operation.ts'
 import type { Account, Transaction } from './projection.ts'
 import { comparable, nameKey } from './text.ts'
 
@@ -70,10 +71,16 @@ export const countSimilar = (transactions: Transaction[], { accountId, descripti
 /**
  * O banco aplica sozinho o dinheiro parado e o resgata quando há uma compra. Cada um chama isso de um jeito. O
  * rendimento é renda de verdade e não entra.
+ *
+ * O tipo da operação não basta: o dono que aplica e resgata à mão tem o mesmo. Ele só completa o texto. Se já diz que é
+ * investimento, basta o texto falar em automático. Se diz que é outra coisa, como um Pix, o texto engana.
  */
-function isAutomaticText(description: string) {
-  const text = comparable(description)
+function isAutomatic(transaction: Transaction) {
+  const text = comparable(transaction.description)
   if (/\b(rend(imentos?)?|remuneracao)\b/.test(text)) return false
+  const isInvestment = isInvestmentOperation(transaction)
+  if (!isInvestment && !isVagueOperation(transaction)) return false
+  if (isInvestment && /\b(aut(om(atic[ao])?)?|remunerad[ao]|facil)\b/.test(text)) return true
   return /\bconta remunerada\b|\b(aplicacao|aplic|resgate|resg)\b.*\baut(om(atic[ao])?)?\b|\b(rende|invest) facil\b/.test(
     text,
   )
@@ -90,7 +97,7 @@ export function suggestIgnored(transactions: Transaction[], accounts: Account[])
         transaction.accountId === accountId &&
         !transaction.excluded &&
         choiceForName(account, transaction) === undefined &&
-        isAutomaticText(transaction.description),
+        isAutomatic(transaction),
     )
     if (!found.length) return []
     const names = new Map(found.map(({ description }) => [nameKey(description), description]))
