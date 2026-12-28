@@ -1,4 +1,4 @@
-import { type DBSchema, deleteDB, openDB } from 'idb'
+import { type DBSchema, deleteDB, type IDBPDatabase, type IDBPTransaction, openDB, type StoreNames } from 'idb'
 import type { LedgerEvent } from '../domain/events.ts'
 import type { Account, Transaction } from '../domain/projection.ts'
 
@@ -11,15 +11,27 @@ interface Schema extends DBSchema {
 
 const NAME = 'open-financial'
 
+type FormatStep = (db: IDBPDatabase<Schema>, tx: IDBPTransaction<Schema, StoreNames<Schema>[], 'versionchange'>) => void
+
+/**
+ * O caminho até o formato atual. Passo publicado não muda: formato novo é um passo a mais, no fim.
+ * Cada aparelho dá só os que lhe faltam, sobre os dados que já tem.
+ */
+const FORMAT_STEPS: FormatStep[] = [
+  (db) => {
+    db.createObjectStore('values')
+    db.createObjectStore('events', { keyPath: 'id' })
+    db.createObjectStore('accounts', { keyPath: 'accountId' })
+    const transactions = db.createObjectStore('transactions', { keyPath: 'transactionId' })
+    transactions.createIndex('byAccount', 'accountId')
+    transactions.createIndex('byDay', ['day', 'transactionId'])
+  },
+]
+
 const openCurrent = () =>
-  openDB<Schema>(NAME, 1, {
-    upgrade(db) {
-      db.createObjectStore('values')
-      db.createObjectStore('events', { keyPath: 'id' })
-      db.createObjectStore('accounts', { keyPath: 'accountId' })
-      const transactions = db.createObjectStore('transactions', { keyPath: 'transactionId' })
-      transactions.createIndex('byAccount', 'accountId')
-      transactions.createIndex('byDay', ['day', 'transactionId'])
+  openDB<Schema>(NAME, FORMAT_STEPS.length, {
+    upgrade(db, stepsDone, _, tx) {
+      for (const step of FORMAT_STEPS.slice(stepsDone)) step(db, tx)
     },
     // O dono pode apagar o banco pelo navegador com o app vivo: solta a conexão, e a próxima leitura abre outra.
     blocking(_current, _blocked, event) {

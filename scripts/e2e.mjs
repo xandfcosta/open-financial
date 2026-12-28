@@ -6,7 +6,18 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { build } from 'vite'
 import { serve } from './serve.mjs'
+
+// O app gerado aqui só conversa com os servidores de mentira. Valem mais que o `.env`.
+Object.assign(process.env, {
+  VITE_PLUGGY_URL: 'http://localhost:4198',
+  VITE_LOGO_URL: 'http://localhost:4198/logos',
+  VITE_GOOGLE_CLIENT_ID: 'cliente-inventado',
+  VITE_GOOGLE_LOGIN_URL: 'http://localhost:4197/login',
+  VITE_GOOGLE_API_URL: 'http://localhost:4197',
+})
+await build({ logLevel: 'warn', build: { outDir: 'dist-e2e' } })
 
 const BASE = 'http://localhost:4199'
 const screenshots = process.argv[2]
@@ -3400,6 +3411,138 @@ try {
     for (let i = 0; i < 100 && bank.reads === reads; i++) await page.waitForTimeout(100)
     await visible('#sync-badge', 'Sincronizado agora')
     expect(bank.reads === reads + 1, 'leu o banco ' + (bank.reads - reads) + ' vezes')
+    await page.goto(BASE + '/')
+    await visible('.total', '4.321,09')
+  })
+  /** Publica uma versão nova do app, só com a identidade trocada, ou com o código em `code`. */
+  const publish = async (id, code = built['dist-e2e/sw.js']) => {
+    const current = JSON.parse(built['dist-e2e/version.json'])
+    const next = { ...current, id, commit: 'commit-' + id }
+    const changed = code.replaceAll(current.id, next.id).replaceAll(current.commit, next.commit)
+    expect(changed.includes(next.id) && changed.includes(next.commit), 'não achou a versão no service worker')
+    await writeFile('dist-e2e/sw.js', changed)
+    await writeFile('dist-e2e/version.json', JSON.stringify(next))
+    return next
+  }
+  const lookForUpdate = () =>
+    page.evaluate(async () => void (await (await navigator.serviceWorker.getRegistration()).update()))
+  const lastSync = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          indexedDB.open('open-financial').onsuccess = ({ target: { result: db } }) => {
+            db.transaction('values').objectStore('values').get('sync.last').onsuccess = (event) => {
+              db.close()
+              resolve(event.target.result)
+            }
+          }
+        }),
+    )
+  await check('uma versão nova espera a sincronização terminar', async () => {
+    await page.goto(BASE + '/settings')
+    const before = await lastSync()
+    bank.delay = 250
+    try {
+      await startSync()
+      await visible('#sync-badge', 'Sincronizando')
+      const next = await publish('durante-a-sincronizacao')
+      await lookForUpdate()
+      await page.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration()).waiting))
+      expect((await lastSync()).unfinished, 'a sincronização acabou antes da versão nova: o teste não provou nada')
+      await page.locator('#app-version', { hasText: next.commit }).waitFor({ timeout: 40_000 })
+      const after = await lastSync()
+      expect(after.finishedAt > before.finishedAt, 'a sincronização foi interrompida')
+      expect(after.appVersion === before.appVersion, 'quem terminou foi a versão nova')
+    } finally {
+      bank.delay = 0
+    }
+    await visible('#sync-badge', 'Sincronizado agora')
+  })
+  await check('uma versão nova espera o dono fechar a folha, e o que ele digitou se guarda', async () => {
+    await page.goto(BASE + '/transactions')
+    await openSheet('Salário')
+    const typed = 'Salário digitado antes'
+    await page.fill('#sheet-name', typed)
+    // Fora do campo, mas ainda com a folha aberta.
+    await page.focus('#sheet-title')
+    await page.evaluate(() => {
+      window.sameDocument = true
+      navigator.serviceWorker.addEventListener('controllerchange', () => (window.hasChanged = true))
+    })
+    const next = await publish('com-a-folha-aberta')
+    await lookForUpdate()
+    await page.waitForFunction(() => window.hasChanged, null, { timeout: 40_000 })
+    const answer = await page.evaluate(async () => (await fetch('/settings')).text())
+    expect(answer.includes(next.commit), 'a versão nova não assumiu')
+    await page.waitForTimeout(1200)
+    expect(await page.evaluate(() => window.sameDocument), 'recarregou com a folha aberta')
+    expect((await page.inputValue('#sheet-name')) === typed, 'perdeu o que foi digitado')
+    // A folha da versão antiga ainda se guarda pela nova. Fechada, a tela recarrega.
+    await page.click('#details-choice button')
+    await visible('#sheet-title', typed)
+    expect(await page.evaluate(() => window.sameDocument), 'recarregou antes de a folha se fechar')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !window.sameDocument)
+    await visible('.transaction', typed)
+  })
+  await check('a tela de outra versão não recebe o conteúdo desta, e recarrega', async () => {
+    await page.goto(BASE + '/settings')
+    await visible('#version-status', 'está na versão mais recente')
+    await page.evaluate(() => {
+      window.sameDocument = true
+      document.body.insertAdjacentHTML('beforeend', '<i data-signals="{version: \'outra\'}"></i>')
+    })
+    const answer = await page.evaluate(async () => {
+      const body = JSON.stringify({ version: 'outra' })
+      return (await fetch('/live/settings', { method: 'POST', body })).text()
+    })
+    expect(answer.includes('id="outdated"') && !answer.includes('sync-badge'), answer.slice(0, 200))
+    await page.evaluate(() => document.getElementById('live').dispatchEvent(new CustomEvent('live')))
+    await page.waitForFunction(() => !window.sameDocument)
+  })
+  await check('um formato novo do banco local preserva os dados', async () => {
+    await page.goto(BASE + '/settings')
+    const before = { events: await eventIds(), projection: await projection() }
+    // Gera de verdade a versão seguinte, com um passo a mais no caminho do formato.
+    const addStep = {
+      name: 'add-format-step',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.endsWith('/src/data/db.ts')) return
+        const start = code.indexOf('const FORMAT_STEPS')
+        const end = code.indexOf('\n]', start)
+        expect(start > 0 && end > start, 'não achou os passos do formato')
+        const step = `(db, tx) => {
+          db.createObjectStore('future')
+          tx.objectStore('transactions').createIndex('byName', 'description')
+        },`
+        return code.slice(0, end) + '\n' + step + code.slice(end)
+      },
+    }
+    const current = JSON.parse(built['dist-e2e/version.json'])
+    const { output } = await build({
+      logLevel: 'warn',
+      plugins: [addStep],
+      define: { APP_VERSION: JSON.stringify(current) },
+      build: { write: false },
+    })
+    const next = await publish('formato-novo', output.find(({ fileName }) => fileName === 'sw.js').code)
+    await lookForUpdate()
+    await page.locator('#app-version', { hasText: next.commit }).waitFor({ timeout: 40_000 })
+    const format = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          indexedDB.open('open-financial').onsuccess = ({ target: { result: db } }) => {
+            const indexes = [...db.transaction('transactions').objectStore('transactions').indexNames]
+            resolve({ version: db.version, stores: [...db.objectStoreNames], indexes })
+            db.close()
+          }
+        }),
+    )
+    expect(format.version === 2 && format.stores.includes('future'), JSON.stringify(format))
+    expect(format.indexes.includes('byName') && format.indexes.includes('byDay'), JSON.stringify(format))
+    expect((await eventIds()) === before.events, 'o histórico mudou')
+    expect((await projection()) === before.projection, 'as contas ou as transações mudaram')
     await page.goto(BASE + '/')
     await visible('.total', '4.321,09')
   })

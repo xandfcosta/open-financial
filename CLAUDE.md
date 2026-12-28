@@ -41,6 +41,9 @@ errada; não contorne a regra com `biome-ignore`.
 - A conexão ao vivo dura 30 segundos e é reaberta: o navegador encerra o worker que demora, e uma
   versão nova só assume quando a atual não tem resposta pendente. Com uma esperando, a tela só
   reconecta depois de `UPDATE_PAUSE_MS`: antes disso, a atual não para e a troca trava.
+- Versão nova espera a sincronização terminar. A tela antiga recarrega assim que não houver folha aberta nem campo em uso
+  (`reloadWhenIdle`), e até lá não recebe HTML da nova. A folha aberta ainda se guarda pela versão nova: rota que muda de
+  campos aceita também o envio da anterior.
 - O Datastar repete requisição interrompida. Todo comando que grava traz o próprio
   ID ([0011](adr/0011-todo-comando-traz-o-proprio-id.md)).
 
@@ -52,6 +55,7 @@ errada; não contorne a regra com `biome-ignore`.
 - Evento gravado não muda nem some. Formato novo é versão nova, e a antiga
   continua sendo lida.
 - Evento e projeção são gravados na mesma transação do IndexedDB.
+- Mudar o formato do banco local é acrescentar um passo ao fim de `FORMAT_STEPS`. Passo já publicado não muda.
 - Projeção é função pura: sem relógio, sorteio ou rede.
 - O arquivo exportado se importa pelo mesmo caminho do Drive (`receive`). Um só evento inválido recusa o arquivo inteiro
   ([0007](adr/0007-os-dados-locais-ficam-no-indexeddb.md)).

@@ -69,4 +69,3 @@ Os eventos são inventados e repetitivos, então dados reais devem comprimir men
 - iPhone.
 - Android com a tela bloqueada por muito tempo.
 - Firefox.
-- Troca de versão do service worker com o app aberto.
