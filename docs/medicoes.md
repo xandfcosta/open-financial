@@ -39,6 +39,15 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Nome da outra ponta nas mesmas contas | em 236 de 514; em parte deles, com CPF ou CNPJ junto |
 | Cheque especial e aplicação automática em contas reais | informados, inclusive como zero |
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
+| `providerId` em quatro contas reais, pelo Meu Pluggy | ausente nas 794 transações |
+| ID do Pluggy no fechamento da fatura de um cartão real | não mudou em 3 fechamentos: as 52 compras lidas antes deles continuam com o mesmo |
+| As mesmas contas reais lidas por dois aparelhos | 794 transações, todas com o mesmo ID nos dois |
+| Frequência de atualização de duas conexões do Meu Pluggy | uma vez por dia, 24 horas depois da anterior; a hora escorrega alguns minutos por dia |
+| Demora entre a compra no cartão e ela aparecer | até 3 dias, nas mesmas 52 compras |
+| Transações reais cujo dia em UTC não é o de Brasília | 92 de 794, todas feitas à noite |
+| Página do `/v2/transactions` | sempre de 500, sem como mudar; a maior conta real tem 464 e cabe numa só |
+| Continuar a lista real a partir do meio, com o cursor | sem falta nem repetição, em 9 pontos de duas contas |
+| `/transactions` por página | já desligado: responde 410 |
 | Login e gravação no Google Drive de verdade | passou, em teste manual |
 | Arquivo gravado num aparelho e lido em outro | passou, no Drive de verdade |
 | Renovar o acesso com `prompt=none`, com várias contas abertas | recusado: `interaction_required` |
@@ -61,9 +70,9 @@ Os eventos são inventados e repetitivos, então dados reais devem comprimir men
 
 ## O que falta provar
 
-- Pluggy com bancos reais: frequência de atualização no uso pessoal, horário das
-  datas e presença do `providerId`.
-- Paginação com muitas transações contra a API de verdade.
+- Uma transação real recriada com outro ID, e a ligação automática dela
+  ([0009](../adr/0009-a-identidade-da-transacao-e-previsivel.md)).
+- Uma conta real com mais de 500 transações, em que o próprio Pluggy manda o cursor.
 - Renovação do acesso ao Drive depois de dias sem uso.
 - Renovação na página escondida no Android e no Firefox.
 - iPhone.

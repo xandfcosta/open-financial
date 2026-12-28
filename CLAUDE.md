@@ -130,8 +130,9 @@ errada; não contorne a regra com `biome-ignore`.
 - O ID do Pluggy não é permanente
   ([0009](adr/0009-a-identidade-da-transacao-e-previsivel.md)). A que volta igual com outro ID é ligada à antiga
   (`relinkArrived`) e fica com as escolhas do dono. Na dúvida, quem liga é ele (`findLost`).
-- Lista longa usa os endpoints `/v2`, com cursor. O `/transactions` por página está
-  sendo removido.
+- Lista longa usa os endpoints `/v2`, com cursor. O `/transactions` por página já foi
+  desligado.
+- O banco muda uma vez por dia. Ler mais vezes não traz novidade antes disso.
 - O campo `type` diz se o dinheiro entrou (`CREDIT`) ou saiu (`DEBIT`). O sinal do
   valor não serve: no cartão ele vem invertido. Normalize na entrada.
 - Transação só é dada como removida quando o banco terminou de atualizar e ela está

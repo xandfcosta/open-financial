@@ -1,6 +1,6 @@
 # 0009 — A identidade da transação é previsível
 
-- **Status:** Proposta — falta confirmar com bancos reais
+- **Status:** Aceita — conferida com contas reais em 2026-12-28
 - **Data:** 2026-12-22
 
 ## Contexto
@@ -28,6 +28,16 @@ mais de uma candidata, o app não adivinha: pergunta ao dono.
   conta com o mesmo valor ou o mesmo nome, até 10 dias distantes, ou diz que ela não voltou
   (`TransactionLossAccepted`). Sem escolhas do dono, nada se perde e o app não pergunta.
 - A citação da antiga leva à nova.
+
+## O que as contas reais mostraram
+
+Quatro contas de dois bancos, pelo Meu Pluggy ([medições](../docs/medicoes.md)):
+
+- O `providerId` nunca veio. Na prática, o ID interno sai do ID do Pluggy.
+- Dois aparelhos chegaram aos mesmos IDs em todas as transações.
+- Em 3 fechamentos de fatura, nenhuma compra foi recriada: elas só mudaram de pendente para lançada.
+- A troca de ID ainda não foi vista. A ligação continua por precaução: a documentação do Pluggy avisa que ela acontece,
+  e sem ela as escolhas do dono se perderiam.
 
 ## Consequências
 
