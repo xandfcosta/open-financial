@@ -2984,7 +2984,7 @@ try {
       await page.locator('.credit-card', { hasText: 'Cartão Black' }).click()
       await page.locator('#account-detail').waitFor()
       await page.click('#sheet a:has-text("Ver faturas")')
-      await visible('#ask-days', 'Em que dia a fatura fecha?')
+      await visible('.ask-days', 'Em que dia a fatura fecha?')
       expect((await page.locator('.bill').count()) === 0, 'adivinhou uma fatura')
       if (screenshots) await page.screenshot({ path: join(screenshots, 'bills-ask.png'), fullPage: true })
       // Fecha hoje: a compra de hoje já é da próxima fatura, e a de ontem, da que fechou.
@@ -2992,7 +2992,7 @@ try {
       await page.fill('[name=dueDay]', '5')
       await page.click('.bill-days button')
       await visible('#toast', 'Dias da fatura salvos')
-      await visible('#own-days', 'vence no dia 5')
+      await visible('.own-days', 'vence no dia 5')
       // A compra conta no mês em que a fatura dela fecha, e o dono ainda pode escolher o do dia.
       const listOf = (month) => page.goto(BASE + '/transactions?month=' + month)
       const thisMonth = today.toISOString().slice(0, 7)
@@ -3017,7 +3017,7 @@ try {
       await chooseMonth('')
       await market.waitFor({ state: 'detached' })
       await page.goto(BASE + '/bills?card=card')
-      await page.click('#open-bill')
+      await page.click('.open-bill')
       await visible('#month', 'Fatura de')
       await visible('.transaction', 'Supermercado')
       expect((await page.locator('.transaction', { hasText: 'Farmácia' }).count()) === 0, 'misturou as faturas')
@@ -3037,6 +3037,31 @@ try {
       await visible('.limit-bar', 'Próximas')
     },
   )
+  await check('Faturas abre pelo menu com todos os cartões, e o filtro mostra um só', async () => {
+    await page.goto(BASE + '/')
+    await page.click('#more')
+    await page.locator('#more-menu a', { hasText: 'Faturas' }).click()
+    await page.waitForURL(BASE + '/bills')
+    const sections = page.locator('.card-bills')
+    await sections.filter({ hasText: 'Cartão Black' }).locator('.open-bill').waitFor()
+    // O outro cartão não tem os dias: pede só os dele, sem esconder o primeiro.
+    const other = sections.filter({ hasText: 'Cartão Novo' })
+    await other.locator('.ask-days').waitFor()
+    expect((await sections.count()) === 2, (await sections.count()) + ' cartões')
+    await other.locator('[name=closeDay]').fill('10')
+    await other.locator('[name=dueDay]').fill('17')
+    await other.locator('.bill-days button').click()
+    await visible('#toast', 'Dias da fatura salvos')
+    await other.locator('.own-days').waitFor()
+    expect((await sections.count()) === 2 && page.url() === BASE + '/bills', 'saiu da lista de todos')
+    await page.click('nav[aria-label=Cartões] a:has-text("Cartão Black")')
+    await page.waitForURL(BASE + '/bills?card=card')
+    expect((await sections.count()) === 1 && (await other.count()) === 0, 'o filtro não valeu')
+    await page.click('nav[aria-label=Cartões] a:has-text("Todos")')
+    await other.waitFor()
+    await page.locator('.open-bill').first().click()
+    await visible('#month', 'Fatura de')
+  })
   await check('quando o banco manda as faturas, valem as dele', async () => {
     const month = (delta) =>
       new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + delta, 1)).toISOString().slice(0, 7)
@@ -3286,6 +3311,7 @@ try {
       '/budget/plan',
       '/accounts',
       '/bills',
+      '/bills?card=card',
       '/investments',
       '/tags',
       '/settings',
@@ -3350,6 +3376,8 @@ try {
         ['mobile-accounts', 390, 844, '/accounts'],
         ['mobile-bills', 390, 844, '/bills?card=card'],
         ['desktop-bills', 1280, 860, '/bills?card=card'],
+        ['mobile-all-bills', 390, 844, '/bills'],
+        ['desktop-all-bills', 1280, 860, '/bills'],
         ['mobile-investments', 390, 844, '/investments'],
         ['desktop-investments', 1280, 860, '/investments'],
         ['desktop-accounts', 1280, 860, '/accounts'],

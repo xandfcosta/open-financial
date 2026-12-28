@@ -104,6 +104,7 @@ errada; não contorne a regra com `biome-ignore`.
 - A escolha vale para o nome, comparado sem números, e não para uma transação.
 
 **Faturas** ([0019](adr/0019-a-fatura-e-a-do-banco-e-o-dia-e-so-previsao.md))
+- `/bills` mostra todos os cartões, com poucas faturas de cada grupo. `?card=` mostra um só, com todas.
 - O mês da fatura é o do vencimento. O que o banco diz vale mais que a conta feita pelo dia.
 - Sem o banco, a compra do dia do fechamento entra na fatura seguinte.
 - A compra e a parcela contam no mês em que a fatura delas **fecha** (`markClosingMonths`), e não no do dia nem no do

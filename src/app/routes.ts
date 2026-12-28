@@ -478,13 +478,19 @@ export function createApp(deps: Deps) {
     const today = dayOf(now())
     return (card: Account) => ({ bills: cardBills(card, transactions, today), today })
   }
+  /** Sem `asked`, as de todos os cartões. */
   async function renderBills(asked: string | undefined) {
-    const [accounts, billsOf] = await Promise.all([readAccounts(), readBills()])
-    const cards = accounts.filter(({ kind }) => kind === 'credit')
-    const card = cards.find(({ accountId }) => accountId === asked) ?? cards[0]
-    if (!card) return billsPage({ cards, bills: [], today: dayOf(now()) })
-    const isUnread = (await unreadBanks()).includes(card.connectionId)
-    return billsPage({ cards, card, days: billDaysOf(card), isUnread, ...billsOf(card) })
+    const [accounts, billsOf, unread] = await Promise.all([readAccounts(), readBills(), unreadBanks()])
+    const cards = accounts
+      .filter(({ kind }) => kind === 'credit')
+      .map((card) => ({
+        card,
+        bills: billsOf(card).bills,
+        days: billDaysOf(card),
+        isUnread: unread.includes(card.connectionId),
+      }))
+    const chosen = cards.find(({ card }) => card.accountId === asked)
+    return billsPage({ cards, chosen, today: dayOf(now()) })
   }
   async function renderTags() {
     const month = thisMonth()
@@ -771,7 +777,7 @@ export function createApp(deps: Deps) {
     return c.html(await accountSheet(account, billsOf(account), bank))
   })
   app.get('/bills', async (c) =>
-    page(c, { title: 'Faturas', section: 'accounts' }, () => renderBills(c.req.query('card'))),
+    page(c, { title: 'Faturas', section: 'bills' }, () => renderBills(c.req.query('card'))),
   )
   app.post('/bills/days', async (c) => {
     const { commandId, accountId, closeDay, dueDay } = await readFields(c)
@@ -783,7 +789,7 @@ export function createApp(deps: Deps) {
       ),
     )
     sendSoon(c)
-    return c.html(html`${renderBills(accountId)}${toast('Dias da fatura salvos.')}`)
+    return c.html(html`${renderBills(c.req.query('card'))}${toast('Dias da fatura salvos.')}`)
   })
   app.get('/investments', async (c) => page(c, { title: 'Investimentos', section: 'investments' }, renderInvestments))
   app.get('/investments/list', async (c) => c.html(await investmentResults(await readInvestmentsView(c))))
