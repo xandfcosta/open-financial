@@ -304,7 +304,7 @@ export function createApp(deps: Deps) {
     const { accounts, budgets } = context
     const inMonth = transactionsIn(transactions, month)
     const today = dayOf(now())
-    const carry = carryInto(budgets, transactions, { month, today })
+    const carry = carryInto(budgets, transactions, accounts, { month, today })
     return overview({
       month,
       today,
@@ -313,7 +313,7 @@ export function createApp(deps: Deps) {
       hasTransactions: inMonth.length > 0,
       byDay: spentByDay(budgets, inMonth),
       byTag: spentByTag(budgets, inMonth),
-      history: monthHistory(budgets, transactions, { month, count: HISTORY_MONTHS, today }),
+      history: monthHistory(budgets, transactions, accounts, { month, count: HISTORY_MONTHS, today }),
       accounts,
       investments,
       worth: netWorth(
@@ -377,9 +377,13 @@ export function createApp(deps: Deps) {
     return isMonth(asked) && asked < currentMonth ? asked : currentMonth
   }
   async function readBudget(month: string) {
-    const [budgets, transactions] = await Promise.all([ledger.budgets(), ledger.transactions()])
+    const [budgets, transactions, accounts] = await Promise.all([
+      ledger.budgets(),
+      ledger.transactions(),
+      ledger.accounts(),
+    ])
     const today = dayOf(now())
-    const carry = carryInto(budgets, transactions, { month, today })
+    const carry = carryInto(budgets, transactions, accounts, { month, today })
     const budget = monthBudget(budgets, transactionsIn(transactions, month), month, surplusOf(carry))
     return { month, today, budget, carry }
   }

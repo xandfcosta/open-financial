@@ -30,7 +30,7 @@ export const connectionSettings = ({ drive, banks }: ConnectionsData) =>
 export const carrySettings = ({ months, chosen }: CarryStartData) =>
   html`<form id="carry-start" autocomplete="off" class="panel mt-4" data-on:change="${NEW_COMMAND}; @post('/carry-start', {contentType: 'form'})">${commandInput}
 <h2>Sobra do mês</h2>
-<p class="text-sm text-muted">O que sobra num mês passa para o seguinte. Antes do mês escolhido, nada é somado.</p>
+<p class="text-sm text-muted">O que sobra num mês passa para o seguinte. O mês escolhido começa com o que havia nas contas, menos a fatura fechada que ainda não estava paga.</p>
 <label class="mt-3 block text-sm font-medium sm:max-w-xs">Começar em <select class="field min-h-11" name="month">${months.map((month) => option(month, monthLabel(month), chosen))}</select></label></form>`
 
 const LOOK_LABELS: Record<Look, string> = { system: 'Igual ao sistema', light: 'Clara', dark: 'Escura' }

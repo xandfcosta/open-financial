@@ -12,6 +12,7 @@ cada mês. Só que os bancos atrasam, e uma tag pode mudar depois: ele decidiu q
 
 - A sobra que um mês recebe é tudo o que restou nos meses antes dele (`carryInto`).
   Conta do mês que o dono escolhe nos Ajustes ou, sem escolha, do primeiro com transações. Antes dele, nada soma.
+  Ela começava em zero, e isso mudou no [ADR 0030](0030-a-sobra-comeca-com-o-saldo-real-das-contas.md).
   Restar é entrar menos gastar e guardar, em real, sem o que não conta no mês.
 - O mês que termina no vermelho passa a falta adiante.
 - Um mês fecha no dia 5 do seguinte. Até lá, o mês novo não recebe sobra nenhuma, e a tela diz quando ela entra.

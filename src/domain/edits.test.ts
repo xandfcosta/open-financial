@@ -96,7 +96,7 @@ test('a transação movida conta só no mês de referência, ao centavo', () => 
   const spent = (month: string) => monthBudget(NO_BUDGETS, transactionsIn(all, month), month).spent
   assert.deepEqual([spent('2026-12'), spent('2027-01')], [501, 1000])
   assert.deepEqual(
-    monthHistory(NO_BUDGETS, all, { month: '2027-01', count: 3 }).map((each) => [each.month, each.spent]),
+    monthHistory(NO_BUDGETS, all, [], { month: '2027-01', count: 3 }).map((each) => [each.month, each.spent]),
     [
       ['2026-12', 501],
       ['2027-01', 1000],

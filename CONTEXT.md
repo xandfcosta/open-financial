@@ -28,6 +28,7 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   entrou no mês, com a sobra do anterior, ou um valor fixo. As fatias somam sempre 100%.
 - **Sobra** (`carry`): o que restou de todos os meses anteriores e entra no mês. Negativa, é a
   **falta**. Um mês **fecha** no dia 5 do seguinte, e só então a sobra dele passa adiante.
+- **Saldo do começo** (`opening`): o que havia nas contas quando a sobra começou, menos as faturas fechadas e não pagas.
 - **Conexão** (`connection`): um banco que o dono ligou no Pluggy, com um Item ID. O nome vem do
   Pluggy, ou do código do banco quando ela passa pelo Meu Pluggy. O dono pode dar outro
   (`BankNamed`), que vale em todos os aparelhos.

@@ -69,7 +69,7 @@ test('a tag que passa a guardar sai dos gastos', () => {
 test('o histórico começa no primeiro mês com transação e mantém o mês vazio do meio', () => {
   const transactions = [...december, move('2026-10-20', -100, { tagId: 'food' }), move('2027-01-05', -900)]
   const today = '2026-12-27'
-  const months = monthHistory(NO_BUDGETS, transactions, { month: '2026-12', count: 12, today })
+  const months = monthHistory(NO_BUDGETS, transactions, [], { month: '2026-12', count: 12, today })
   assert.deepEqual(
     months.map(({ month, spent }) => [month, spent]),
     [
@@ -87,8 +87,8 @@ test('o histórico começa no primeiro mês com transação e mantém o mês vaz
     left: 339985,
     carry: { from: '2026-11', cents: -100 },
   })
-  assert.equal(monthHistory(NO_BUDGETS, transactions, { month: '2026-12', count: 2, today }).length, 2)
-  assert.deepEqual(monthHistory(NO_BUDGETS, [], { month: '2026-12', count: 12, today }), [])
+  assert.equal(monthHistory(NO_BUDGETS, transactions, [], { month: '2026-12', count: 2, today }).length, 2)
+  assert.deepEqual(monthHistory(NO_BUDGETS, [], [], { month: '2026-12', count: 12, today }), [])
 })
 
 test('a sobra é a soma do que restou em cada mês anterior, desde o primeiro', () => {
@@ -100,18 +100,18 @@ test('a sobra é a soma do que restou em cada mês anterior, desde o primeiro', 
   ]
   const leftOf = (month: string) => monthBudget(NO_BUDGETS, transactionsIn(transactions, month), month).left
   const all = ['2026-10', '2026-11', '2026-12'].map(leftOf)
-  assert.deepEqual(carryInto(NO_BUDGETS, transactions, { month: '2027-01', today: '2027-01-20' }), {
+  assert.deepEqual(carryInto(NO_BUDGETS, transactions, [], { month: '2027-01', today: '2027-01-20' }), {
     from: '2026-12',
     cents: sum(all),
   })
-  assert.equal(carryInto(NO_BUDGETS, transactions, { month: '2026-11', today: '2027-01-20' })?.cents, -100)
-  assert.equal(carryInto(NO_BUDGETS, transactions, { month: '2026-10', today: '2027-01-20' }), undefined)
-  assert.equal(carryInto(NO_BUDGETS, [], { month: '2027-01', today: '2027-01-20' }), undefined)
+  assert.equal(carryInto(NO_BUDGETS, transactions, [], { month: '2026-11', today: '2027-01-20' })?.cents, -100)
+  assert.equal(carryInto(NO_BUDGETS, transactions, [], { month: '2026-10', today: '2027-01-20' }), undefined)
+  assert.equal(carryInto(NO_BUDGETS, [], [], { month: '2027-01', today: '2027-01-20' }), undefined)
 })
 
 test('a sobra só entra no dia 5 do mês seguinte, e a falta também passa adiante', () => {
   const transactions = [move('2026-11-10', -5000), move('2026-12-10', 2000)]
-  const into = (month: string, today: string) => carryInto(NO_BUDGETS, transactions, { month, today })
+  const into = (month: string, today: string) => carryInto(NO_BUDGETS, transactions, [], { month, today })
   assert.deepEqual(into('2027-01', '2027-01-04'), { from: '2026-12' })
   assert.deepEqual(into('2027-01', '2027-01-05'), { from: '2026-12', cents: -3000 })
   // Enquanto dezembro não fecha, o que já fechou continua valendo nele.
@@ -120,10 +120,10 @@ test('a sobra só entra no dia 5 do mês seguinte, e a falta também passa adian
   assert.deepEqual(into('2027-04', '2027-04-05'), { from: '2027-03', cents: -3000 })
 })
 
-test('a sobra parte do zero no mês que o dono escolheu', () => {
+test('a sobra parte do mês que o dono escolheu, e do zero se nenhuma conta diz o saldo', () => {
   const transactions = [move('2026-07-10', -5000), move('2026-08-10', 2000), move('2026-09-10', -500)]
   const budgets = applyToBudgets(NO_BUDGETS, { type: 'CarryStartSet', month: '2026-08' })
-  const into = (month: string) => carryInto(budgets, transactions, { month, today: '2026-12-27' })
+  const into = (month: string) => carryInto(budgets, transactions, [], { month, today: '2026-12-27' })
   assert.equal(into('2026-07'), undefined)
   assert.equal(into('2026-08'), undefined)
   assert.equal(into('2026-09')?.cents, 2000)
@@ -134,7 +134,7 @@ test('a transação que chega depois do fechamento corrige a sobra, em qualquer 
   const late = move('2026-11-29', -300)
   const known = [move('2026-11-10', 1000)]
   const cents = (transactions: Transaction[]) =>
-    carryInto(NO_BUDGETS, transactions, { month: '2026-12', today: '2026-12-27' })?.cents
+    carryInto(NO_BUDGETS, transactions, [], { month: '2026-12', today: '2026-12-27' })?.cents
   assert.equal(cents(known), 1000)
   assert.equal(cents([...known, late]), 700)
   assert.equal(cents([late, ...known]), 700)

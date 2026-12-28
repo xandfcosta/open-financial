@@ -60,6 +60,8 @@ errada; não contorne a regra com `biome-ignore`.
 
 **Sobra do mês** ([0026](adr/0026-a-sobra-do-mes-e-calculada-e-passa-adiante.md))
 - É calculada na leitura (`carryInto`) e nunca gravada. O dono escolhe o mês em que ela começa (`CarryStartSet`).
+- Começa com o saldo das contas menos a fatura fechada e não paga (`openingBalance`), e não em zero
+  ([0030](adr/0030-a-sobra-comeca-com-o-saldo-real-das-contas.md)).
 - Soma em "Entrou" (a falta, em "Gastou") só no resultado do mês, com o valor dela embaixo. A sobra aumenta a base
   dos orçamentos (`surplusOf`). Não entra nos gastos por dia e por tag nem nas barras do mês a mês.
 
