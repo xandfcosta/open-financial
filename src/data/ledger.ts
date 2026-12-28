@@ -154,6 +154,8 @@ export const ledger: Ledger = {
   budgets: async () => (await readValue<Budgets>(BUDGETS)) ?? NO_BUDGETS,
   recurring: async () => (await readValue<RecurringChoices>(RECURRING)) ?? {},
 
+  storedTransactions: async () => (await database()).getAll('transactions'),
+
   async transactions() {
     const db = await database()
     const [found, accounts] = await Promise.all([db.getAllFromIndex('transactions', 'byDay'), db.getAll('accounts')])

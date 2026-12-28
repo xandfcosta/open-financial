@@ -42,6 +42,8 @@ export interface Ledger {
   investments(): Promise<Investments>
   /** Todas as que o banco ainda mostra, da mais nova para a mais antiga, com `ownMovement` e `twin`. */
   transactions(): Promise<Transaction[]>
+  /** Todas como estão gravadas, também as que o banco tirou ou o dono apagou. */
+  storedTransactions(): Promise<Transaction[]>
   events(): Promise<LedgerEvent[]>
   /** Quantos eventos há. O histórico só cresce, então o mesmo número é o mesmo estado. */
   size(): Promise<number>
