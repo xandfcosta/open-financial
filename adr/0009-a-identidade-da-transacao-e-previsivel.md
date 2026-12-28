@@ -21,11 +21,20 @@ Quando uma transação some e outra surge na mesma conta com data, valor e descr
 iguais, um evento liga a nova à antiga, e categoria e notas a acompanham. Havendo
 mais de uma candidata, o app não adivinha: pergunta ao dono.
 
+- O evento é `TransactionRelinked`, na nova. As escolhas do dono são gravadas de novo nela (`carryChoices`), sem
+  trocar o que ele já tinha escolhido ali.
+- A ligação automática só olha a que acabou de chegar. A que já estava na lista e é igual pode ser outra compra.
+- Se a antiga tinha escolhas do dono e não foi ligada, a tela de Transações avisa. Ele escolhe a nova entre as da mesma
+  conta com o mesmo valor ou o mesmo nome, até 10 dias distantes, ou diz que ela não voltou
+  (`TransactionLossAccepted`). Sem escolhas do dono, nada se perde e o app não pergunta.
+- A citação da antiga leva à nova.
+
 ## Consequências
 
 - A mesma compra vira uma só, sem coordenação.
-- Mudança de descrição ou valor junto com a troca de ID ainda escapa, e o dono
-  precisa poder ligar as duas à mão.
+- Mudança de descrição, dia ou valor junto com a troca de ID escapa da ligação automática,
+  e o dono liga as duas à mão. Se descrição e valor mudarem juntos, a nova não é oferecida.
+- O que o dono mudar na antiga em outro aparelho, depois de ela ser ligada aqui, não passa para a nova.
 
 ## Caminhos não tomados
 

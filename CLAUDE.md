@@ -122,7 +122,8 @@ errada; não contorne a regra com `biome-ignore`.
 
 **Pluggy**
 - O ID do Pluggy não é permanente
-  ([0009](adr/0009-a-identidade-da-transacao-e-previsivel.md)).
+  ([0009](adr/0009-a-identidade-da-transacao-e-previsivel.md)). A que volta igual com outro ID é ligada à antiga
+  (`relinkArrived`) e fica com as escolhas do dono. Na dúvida, quem liga é ele (`findLost`).
 - Lista longa usa os endpoints `/v2`, com cursor. O `/transactions` por página está
   sendo removido.
 - O campo `type` diz se o dinheiro entrou (`CREDIT`) ou saiu (`DEBIT`). O sinal do

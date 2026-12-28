@@ -127,6 +127,8 @@ test('o que se escreve é aceito na leitura, para todo tipo de evento', () => {
       manualId: 'manual-1',
     },
     TwinDismissed: { type: 'TwinDismissed', transactionId: 'manual-1', accountId: 'a1', otherId: 'a1:t1' },
+    TransactionRelinked: { type: 'TransactionRelinked', transactionId: 'a1:t2', accountId: 'a1', previousId: 'a1:t1' },
+    TransactionLossAccepted: { type: 'TransactionLossAccepted', transactionId: 'a1:t1', accountId: 'a1' },
     CarryStartSet: { type: 'CarryStartSet', month: '2026-08' },
     IgnoredNameSet: { type: 'IgnoredNameSet', accountId: 'a1', description: 'Aplicação automática', ignored: true },
     NameHidden: { type: 'NameHidden', accountId: 'a1', description: 'Tarifa' },

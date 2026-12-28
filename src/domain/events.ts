@@ -78,6 +78,10 @@ export type Fact =
   | { type: 'TransactionsMerged'; transactionId: string; accountId: string; manualId: string }
   /** A do dono e `otherId`, do banco, são compras diferentes. */
   | { type: 'TwinDismissed'; transactionId: string; accountId: string; otherId: string }
+  /** O banco apagou `previousId` e a mandou de novo com este ID. */
+  | { type: 'TransactionRelinked'; transactionId: string; accountId: string; previousId: string }
+  /** O dono disse que a que o banco apagou não voltou com outro ID. */
+  | { type: 'TransactionLossAccepted'; transactionId: string; accountId: string }
   /** O nome que o dono deu a ela. Nulo volta ao que veio do banco. */
   | { type: 'TransactionRenamed'; transactionId: string; accountId: string; name: string | null }
   /** O mês (AAAA-MM) em que ela conta. Nulo volta ao do dia dela, que não muda. */

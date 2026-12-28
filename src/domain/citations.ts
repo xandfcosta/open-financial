@@ -31,13 +31,25 @@ export const codeOf = ({ transactionId }: Transaction) =>
     .padStart(CODE_LENGTH, '0')
     .slice(-CODE_LENGTH)
 
+/** A que ficou no lugar da que saiu, por o dono as ter juntado ou por o banco a ter mandado de novo. */
+function replacementOf(gone: Transaction, all: Transaction[]) {
+  const passed = new Set<string>()
+  let current: Transaction | undefined = gone
+  while (current?.removed && !passed.has(current.transactionId)) {
+    const { transactionId }: Transaction = current
+    passed.add(transactionId)
+    current = all.find(({ mergedWith, previousId }) => mergedWith === transactionId || previousId === transactionId)
+  }
+  return current?.removed ? undefined : current
+}
+
 /** `all` tem também as removidas. A juntada leva à que ficou, e a que o banco tirou continua dizendo qual era. */
 function transactionWith(code: string, all: Transaction[]) {
   const found = all.filter((transaction) => codeOf(transaction) === code)
   const present = found.filter(({ removed }) => !removed)
   if (!present.length) {
     const [gone] = found
-    return gone && (all.find(({ removed, mergedWith }) => !removed && mergedWith === gone.transactionId) ?? gone)
+    return gone && (replacementOf(gone, all) ?? gone)
   }
   // Com o banco reconectado, a mesma pode estar nas duas contas. Se são outras, o app não adivinha.
   if (present.some(({ cents }) => cents !== present[0].cents)) return

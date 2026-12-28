@@ -53,6 +53,7 @@ import {
 import { LOOKS } from '../domain/ports.ts'
 import type { Account, Transaction } from '../domain/projection.ts'
 import { findRecurring, isConfirmed, setRecurring } from '../domain/recurring.ts'
+import { acceptLoss, findLost, relink } from '../domain/relinks.ts'
 import { createTag, isTagColor, setTag, type Tag } from '../domain/tags.ts'
 import { isKind, isOrder, ORDERS, type TransactionFilter } from '../domain/transaction-filter.ts'
 import { createActivity } from './activity.ts'
@@ -96,6 +97,7 @@ import { toast } from './views/feedback.ts'
 import { hiddenRenewal } from './views/hidden-renewal.ts'
 import { findGroup, investmentResults, investmentSheet, investmentsPage } from './views/investments.ts'
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
+import { lostSheet } from './views/lost.ts'
 import { manualProblem, newTransactionSheet } from './views/manual.ts'
 import { HISTORY_MONTHS } from './views/month-panels.ts'
 import { accountNameField } from './views/names-form.ts'
@@ -388,7 +390,11 @@ export function createApp(deps: Deps) {
   async function readTransactions(c: Context) {
     const asked = c.req.query('month') ?? ''
     const month = isMonth(asked) ? asked : thisMonth()
-    const [all, context] = await Promise.all([ledger.transactions(), readRowContext()])
+    const [all, stored, context] = await Promise.all([
+      ledger.transactions(),
+      ledger.storedTransactions(),
+      readRowContext(),
+    ])
     const order = c.req.query('order')
     const bill = findBill(all, context.accounts, c.req.query())
     return {
@@ -400,6 +406,7 @@ export function createApp(deps: Deps) {
       order: isOrder(order) ? order : ORDERS[0],
       transactions: bill?.transactions ?? listedIn(all, month),
       suggestions: suggestIgnored(all, context.accounts),
+      lost: findLost(stored).length,
       ...context,
     }
   }
@@ -717,6 +724,23 @@ export function createApp(deps: Deps) {
       decide(transaction, otherTransaction),
     )
     return listChanged(c, isMerging ? 'Juntadas. Ficou a do banco.' : 'Certo, as duas continuam contando.')
+  })
+
+  app.get('/transactions/lost', async (c) => {
+    const [stored, tags] = await Promise.all([ledger.storedTransactions(), ledger.tags()])
+    return c.html(await lostSheet(findLost(stored), tags))
+  })
+  app.post('/transactions/lost', async (c) => {
+    const { commandId, transactionId, nextId } = await readFields(c)
+    if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)
+    await ledger.perform(
+      { commandId, transactionId, otherTransactionId: nextId || undefined },
+      ({ transaction, otherTransaction }) => (nextId ? relink(transaction, otherTransaction) : acceptLoss(transaction)),
+    )
+    return listChanged(
+      c,
+      nextId ? 'Pronto, a nova ficou com as suas escolhas.' : 'Certo, o app não pergunta mais dela.',
+    )
   })
 
   /** O que o dono digita na ficha: o nome, quanto conta e a descrição. */

@@ -1512,6 +1512,53 @@ try {
     // Fica uma, para o teste do outro aparelho.
     await createManual({ amount: '7', day: daysAgo(40).slice(0, 10), description: 'Pão de queijo', tag: 'Alimentação' })
   })
+  await check('a que o banco manda de novo com outro ID continua com a tag, e na dúvida o dono escolhe', async () => {
+    const list = BASE + '/transactions?month=' + daysAgo(1).slice(0, 7)
+    const replace = async (from, to) => {
+      bank.transactions = bank.transactions.filter(({ id }) => id !== from)
+      if (to) bank.transactions.push(to)
+      await sync()
+      await page.goto(list)
+    }
+    // Testes anteriores tiraram do banco transações com escolhas.
+    await page.goto(list)
+    for (let left = await page.locator('#lost').count(); left; left = await page.locator('#lost').count()) {
+      const before = await page.textContent('#lost')
+      await page.click('#lost button')
+      await page.locator('.lost').first().getByText('Ela não voltou').click()
+      await page.waitForFunction((text) => document.querySelector('#lost')?.textContent !== text, before)
+    }
+    await replace('', transaction('t60', 'checking', 1, -41.17, 'DEBIT', 'Livro usado'))
+    await chooseTag('Livro usado', 'Lazer')
+    await replace('t60', transaction('t61', 'checking', 1, -41.17, 'DEBIT', 'Livro usado'))
+    await waitTag('Livro usado', 'Lazer')
+    expect((await page.locator('.transaction', { hasText: 'Livro usado' }).count()) === 1, 'apareceu duas vezes')
+    expect((await page.locator('#lost').count()) === 0, 'perguntou sem precisar')
+
+    // O nome mudou junto: pode ser outra compra.
+    await replace('t61', transaction('t62', 'checking', 1, -41.17, 'DEBIT', 'SEBO CENTRAL'))
+    await visible('#lost', '1 transação sumiu')
+    await page.click('#lost button')
+    await visible('.lost', 'Tag: Lazer')
+    await visible('.candidate', 'SEBO CENTRAL')
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'lost.png') })
+    if (screenshots) await page.setViewportSize({ width: 1280, height: 860 })
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'desktop-lost.png') })
+    if (screenshots) await page.setViewportSize({ width: 390, height: 844 })
+    await page.click('.candidate')
+    await page.locator('#lost').waitFor({ state: 'detached' })
+    await waitTag('SEBO CENTRAL', 'Lazer')
+
+    await replace('t62')
+    await page.click('#lost button')
+    await visible('.lost', 'Ainda não chegou nenhuma parecida')
+    await page.click('text=Ela não voltou')
+    await page.locator('#lost').waitFor({ state: 'detached' })
+    await page.reload()
+    await visible('#transactions', '')
+    expect((await page.locator('#lost').count()) === 0, 'perguntou de novo')
+  })
   await check('o mês sem transações diz o que fazer, e as setas trocam o mês', async () => {
     await page.goto(BASE + '/')
     await page.click('[aria-label="Mês anterior"]')
