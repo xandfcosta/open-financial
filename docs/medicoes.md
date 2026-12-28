@@ -34,6 +34,9 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Valor da aplicação (`balance`) | líquido nas 39 em aberto: o bruto menos os impostos |
 | Compras de CDB contra as aplicações que saem da conta | 26 e 26, nos mesmos 18 dias |
 | Rendimento dos CDBs pelo valor aplicado (`amountOriginal`) | de 13,5% a 14,5% ao ano, como o CDI |
+| `operationType` em três contas correntes reais | em todas as 514 transações; no cartão, sempre "pagamento" nas compras |
+| Aplicação feita à mão contra a automática | os mesmos tipos; num banco, a aplicação vem com o tipo do resgate |
+| Nome da outra ponta nas mesmas contas | em 236 de 514; em parte deles, com CPF ou CNPJ junto |
 | Cheque especial e aplicação automática em contas reais | informados, inclusive como zero |
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
 | Login e gravação no Google Drive de verdade | passou, em teste manual |

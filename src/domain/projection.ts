@@ -5,6 +5,7 @@ import { applyToBankNames, type BankNames } from './chosen-names.ts'
 import { type AccountDetails, byClock, type Fact, type LedgerEvent, type TransactionDetails } from './events.ts'
 import { applyToIgnoredNames, type IgnoredNames } from './ignored-names.ts'
 import { applyToInvestments, type Investments } from './investments.ts'
+import type { Operation } from './operation.ts'
 import type { OwnMovement } from './own-movements.ts'
 import { applyToRecurring, type RecurringChoices } from './recurring.ts'
 import type { CreatedTag } from './tags.ts'
@@ -22,7 +23,8 @@ export type Account = AccountDetails & {
   /** Os nomes que o dono mandou esconder, nunca contar no mês, ou contar. Leia por `choiceForName`. */
   ignoredNames?: IgnoredNames
 }
-export type Transaction = TransactionDetails & {
+type FromBank = TransactionDetails & Operation
+export type Transaction = FromBank & {
   removed: boolean
   /** A fatura em que o banco a pôs, pelo mês do vencimento. */
   billMonth?: string
@@ -95,6 +97,8 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
     return { ...current, notSameAs: [...new Set([...(current.notSameAs ?? []), fact.otherId])] }
   if (fact.type === 'TransactionRemoved' && current) return { ...current, removed: true }
   if (fact.type === 'TransactionBillRecorded' && current) return { ...current, billMonth: fact.month }
+  if (fact.type === 'TransactionOperationRecorded' && current)
+    return { ...current, operation: fact.operation ?? undefined, counterparty: fact.counterparty ?? undefined }
   if (fact.type === 'TransactionRenamed' && current) return { ...current, name: fact.name ?? undefined }
   if (fact.type === 'CountedAmountSet' && current) return { ...current, partialCents: fact.cents ?? undefined }
   if (fact.type === 'TransactionNoteSet' && current) return { ...current, note: fact.note ?? undefined }

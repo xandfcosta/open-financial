@@ -68,6 +68,9 @@ errada; não contorne a regra com `biome-ignore`.
 **Fora do mês** ([0017](adr/0017-dinheiro-que-so-muda-de-lugar-e-reconhecido-na-leitura.md))
 - Transferência entre contas do dono e pagamento de fatura saem das somas, e nunca do histórico.
 - O reconhecimento é calculado na leitura (`markOwnMovements`). A escolha do dono sempre vale mais.
+- O tipo de operação (`operation`) só completa o texto na sugestão: a aplicação à mão tem o mesmo tipo da automática. CPF e
+  CNPJ nunca são guardados, nem dentro do nome
+  ([0033](adr/0033-o-tipo-de-operacao-completa-o-texto-e-o-documento-nunca-e-guardado.md)).
 - Aplicação e resgate nunca saem sozinhos: quem diz o que são é o dono. Ele pode mandar nunca contar as de mesmo nome
   numa conta (`markIgnoredNames`), e o app só sugere ([0028](adr/0028-o-dono-manda-nunca-contar-as-de-mesmo-nome.md)).
 - A escondida (`hidden`) também tem `excluded`: fica fora de tudo, menos do que sobra. O que sobra soma `carriedCents`

@@ -10,6 +10,7 @@ import {
   toBills,
   toDetail,
   toInvestments,
+  toOperations,
   toTransactions,
 } from './pluggy.ts'
 
@@ -137,6 +138,26 @@ test('a fatura vale pelo mês do vencimento, e a previsão só para a compra que
     [
       ['a2:t1', '2026-12'],
       ['a2:t2', '2027-01'],
+    ],
+  )
+})
+
+test('da operação ficam o tipo e o nome da outra ponta, sem o documento e sem o nome do dono', () => {
+  const side = (name: string | null) => ({ name, documentNumber: { type: 'CPF', value: '000.000.000-00' } })
+  const paymentData = { payer: side('Dona do App'), receiver: side('Maria Inventada 00000000000') }
+  const operations = toOperations(bank, [
+    raw({ id: 't1', type: 'DEBIT', operationType: 'PIX', paymentData }),
+    raw({ id: 't2', type: 'CREDIT', operationType: 'TED', paymentData: { payer: side('Loja'), receiver: side('Eu') } }),
+    raw({ id: 't3', type: 'DEBIT', operationType: null, paymentData: { payer: side('Eu'), receiver: side(null) } }),
+    raw({ id: 't4' }),
+  ])
+  assert.deepEqual(
+    [...operations],
+    [
+      ['a1:t1', { operation: 'PIX', counterparty: 'Maria Inventada' }],
+      ['a1:t2', { operation: 'TED', counterparty: 'Loja' }],
+      ['a1:t3', { operation: undefined, counterparty: undefined }],
+      ['a1:t4', { operation: undefined, counterparty: undefined }],
     ],
   )
 })
