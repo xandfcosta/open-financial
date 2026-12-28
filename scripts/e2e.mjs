@@ -3298,6 +3298,60 @@ try {
     const text = await readFile(await download.path(), 'utf8')
     expect(JSON.parse(text).events.length > 10 && !/segredo-inventado|chave-inventada/.test(text), 'exportação errada')
   })
+  await check('o arquivo exportado se importa num aparelho vazio, e o inválido ou repetido não muda nada', async () => {
+    const exported = () => page.evaluate(() => fetch('/export').then((response) => response.json()))
+    const choose = async (text) => {
+      await page.goto(BASE + '/settings')
+      await page.click('#import')
+      await visible('#sheet-title', 'Importar um arquivo')
+      await page.setInputFiles('#import-form [name=file]', {
+        name: 'historico.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(text),
+      })
+    }
+    const history = await exported()
+    await choose(JSON.stringify(history))
+    await visible('#import-count', 'já está aqui')
+    expect((await page.locator('#import-form button').count()) === 0, 'ofereceu importar o que já tem')
+
+    const main = { context, page }
+    const emptyProfile = await mkdtemp(join(tmpdir(), 'of-e2e-vazio-'))
+    try {
+      await openBrowser(emptyProfile)
+      await page.goto(BASE + '/settings')
+      await page.waitForFunction(() => navigator.serviceWorker.controller)
+      for (const [text, problem] of [
+        ['isto não é um arquivo do app', 'não é uma exportação'],
+        [JSON.stringify({ ...history, events: [{ ...history.events[0], id: 'outro' }] }), 'não é uma exportação'],
+        [JSON.stringify({ ...history, version: 2 }), 'versão mais nova'],
+      ]) {
+        await choose(text)
+        await visible('#import-problem', problem)
+        expect((await page.locator('#import-form button').count()) === 0, 'ofereceu importar o recusado')
+      }
+      expect((await exported()).events.length === 0, 'gravou algo do arquivo recusado')
+
+      await choose(JSON.stringify(history))
+      await visible('#import-count', 'são novos aqui')
+      if (screenshots) await page.waitForTimeout(300)
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'import.png') })
+      if (screenshots) await page.setViewportSize({ width: 1280, height: 860 })
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'desktop-import.png') })
+      if (screenshots) await page.setViewportSize({ width: 390, height: 844 })
+      await page.click('#import-form button')
+      await visible('#toast', 'Arquivo importado')
+      expect(JSON.stringify(await exported()) === JSON.stringify(history), 'a volta não trouxe os mesmos eventos')
+      await page.goto(BASE + '/')
+      await visible('.total', '4.321,09')
+      await choose(JSON.stringify(history))
+      await visible('#import-count', 'já está aqui')
+    } finally {
+      if (context !== main.context) await context.close()
+      ;({ context, page } = main)
+      await rm(emptyProfile, { recursive: true, force: true })
+    }
+  })
   await check('os Ajustes dizem se a versão é a mais recente, e um toque atualiza sem perder dados', async () => {
     const versionFile = 'dist-e2e/version.json'
     const current = JSON.parse(built[versionFile])

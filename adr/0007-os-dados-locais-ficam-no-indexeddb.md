@@ -15,6 +15,10 @@ acontecem na mesma transação.
 
 A exportação oferece JSON, com todos os eventos, e CSV, com o estado atual.
 
+O JSON exportado pode ser importado. Ele entra pelo mesmo caminho do que vem do Drive: evento já conhecido é ignorado, e
+a projeção é refeita. Um só evento inválido, ou de versão desconhecida, recusa o arquivo inteiro. O arquivo diz também os
+trechos que cobre de cada aparelho (`held`), porque os números dos eventos pulam e um buraco não apareceria.
+
 ## Consequências
 
 - O service worker acessa os dados diretamente, sem outro worker no meio.

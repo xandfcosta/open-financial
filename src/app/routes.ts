@@ -29,6 +29,7 @@ import {
   transactionsIn,
 } from '../domain/edits.ts'
 import type { Fact } from '../domain/events.ts'
+import { parseExport, writeExport } from '../domain/export-file.ts'
 import { answerSuggestion, countSimilar, setNameChoice, suggestIgnored } from '../domain/ignored-names.ts'
 import {
   filterInvestments,
@@ -95,6 +96,7 @@ import {
 } from './views/drive.ts'
 import { toast } from './views/feedback.ts'
 import { hiddenRenewal } from './views/hidden-renewal.ts'
+import { importProblem, importSheet, importSummary } from './views/import.ts'
 import { findGroup, investmentResults, investmentSheet, investmentsPage } from './views/investments.ts'
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
 import { lostSheet } from './views/lost.ts'
@@ -1140,7 +1142,32 @@ export function createApp(deps: Deps) {
   app.get('/export', async (c) => {
     c.header('Content-Disposition', `attachment; filename="open-financial-${dayOf(now())}.json"`)
     c.header('Cache-Control', 'no-store')
-    return c.json({ format: 'open-financial', version: 1, events: await ledger.events() })
+    // Os trechos antes: o evento gravado entre as duas leituras fica fora, em vez de parecer que falta.
+    const held = await ledger.heldSpans()
+    return c.json(writeExport(await ledger.events(), held))
+  })
+  app.get('/import', async (c) => c.html(await importSheet()))
+  /** O arquivo escolhido, já conferido, e quantos eventos dele não estão aqui. */
+  async function readImport(c: Context) {
+    const chosen = (await c.req.formData()).get('file')
+    if (!(chosen instanceof File)) return { problem: 'Escolha um arquivo.' }
+    const parsed = parseExport(await chosen.text())
+    if ('problem' in parsed) return parsed
+    const known = new Set((await ledger.events()).map(({ id }) => id))
+    const ids = new Set(parsed.files.flatMap(({ events }) => events.map(({ id }) => id)))
+    return { files: parsed.files, total: ids.size, fresh: [...ids].filter((id) => !known.has(id)).length }
+  }
+  app.post('/import/check', async (c) => {
+    const found = await readImport(c)
+    return c.html(await ('problem' in found ? importProblem(found.problem) : importSummary(found)))
+  })
+  app.post('/import', async (c) => {
+    const found = await readImport(c)
+    if ('problem' in found) return c.html(await importProblem(found.problem))
+    await ledger.receive(found.files)
+    sendSoon(c)
+    activity.report(activity.step())
+    return c.html(html`${carrySettings(await readCarryStart())}${closedSheet()}${toast('Arquivo importado.')}`)
   })
 
   if (readDevCredential) {

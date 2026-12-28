@@ -72,6 +72,7 @@ ${carrySettings(carryStart)}
 ${lookSettings(look)}
 <section class="panel mt-4"><h2>Este aparelho</h2>
 <ul class="divide-y divide-line"><li><a id="export" class="${row}" href="/export"><span class="min-w-0 flex-1">Exportar tudo<span class="block text-sm text-muted">Um arquivo com o histórico completo, sem as chaves</span></span>${chevron}</a></li>
+<li><button type="button" id="import" class="${row}" data-on:click="@get('/import')"><span class="min-w-0 flex-1">Importar um arquivo<span class="block text-sm text-muted">Junta ao que está aqui o histórico que você exportou</span></span>${chevron}</button></li>
 <li class="space-y-2 py-3">${versionSettings(version)}</li>
 <li class="py-3"><p id="storage-status" class="text-sm ${persistent ? 'text-muted' : 'text-bad'}">${persistent ? 'O navegador protege estes dados contra limpeza automática.' : 'O navegador pode apagar estes dados se faltar espaço. Instalar o app costuma evitar isso; exporte de vez em quando.'}</p></li>
 <li><button type="button" id="erase" class="${row}" data-on:click="@get('/erase')"><span class="min-w-0 flex-1"><span class="font-medium text-bad">Apagar os dados deste aparelho</span><span class="block text-sm text-muted">O que já está no Drive continua lá</span></span>${chevron}</button></li></ul></section>

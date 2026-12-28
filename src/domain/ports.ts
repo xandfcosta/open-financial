@@ -51,7 +51,7 @@ export interface Ledger {
   heldSpans(): Promise<Map<string, Span[]>>
   /** Eventos que o aparelho `device` criou dentro do trecho, em ordem. */
   eventsOf(device: string, span: Span, limit: number): Promise<LedgerEvent[]>
-  /** Junta ao histórico os eventos de outros aparelhos e refaz o que eles mudam. Repetidos são ignorados. */
+  /** Junta ao histórico os eventos do Drive ou de um arquivo importado e refaz o que eles mudam. Repetidos são ignorados. */
   receive(files: EventFile[]): Promise<void>
 }
 
