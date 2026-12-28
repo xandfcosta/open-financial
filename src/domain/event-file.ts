@@ -136,6 +136,8 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
   ManualTransactionDeleted: { transactionId: isText, accountId: isText },
   TransactionsMerged: { transactionId: isText, accountId: isText, manualId: isText },
   TwinDismissed: { transactionId: isText, accountId: isText, otherId: isText },
+  TransactionRelinked: { transactionId: isText, accountId: isText, previousId: isText },
+  TransactionLossAccepted: { transactionId: isText, accountId: isText },
   CarryStartSet: { month: isMonth },
   IgnoredNameSet: { accountId: isText, description: isText, ignored: (value) => typeof value === 'boolean' },
   NameHidden: { accountId: isText, description: isText },

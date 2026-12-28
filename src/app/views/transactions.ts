@@ -20,6 +20,7 @@ import { billState, billsAddress } from './bills.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { addressWith, column, filterChips, filterForm, labeled, option, select, sortableColumn } from './filters.ts'
 import { mainClass } from './layout.ts'
+import { lostNotice } from './lost.ts'
 import { monthPicker } from './month-picker.ts'
 import { transactionsHeading } from './recurring.ts'
 import { COLUMNS, type TransactionListData, transactionTable } from './transaction-list.ts'
@@ -36,6 +37,8 @@ export type TransactionsView = {
 export type TransactionsData = TransactionListData &
   TransactionsView & {
     today: string
+    /** Quantas o banco apagou com escolhas do dono, à espera de ele dizer qual é a nova. */
+    lost: number
     /** Do primeiro ao último mês com transações ou, numa fatura, com faturas do cartão. */
     months: { first: string; last: string }
     /** De todos os meses: é uma pergunta por conta, e ela some depois de respondida. */
@@ -237,7 +240,7 @@ export function transactionResults(data: TransactionsData) {
   return html`<div id="transaction-results">
 ${chips(data)}
 ${period(data)}
-${bill ? '' : html`${automatic(data)}${repeated(transactions)}`}
+${bill ? '' : html`${automatic(data)}${lostNotice(data.lost)}${repeated(transactions)}`}
 ${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10 text-center text-muted">${transactions.length ? 'Nenhuma transação com esses filtros.' : nothing}</p>`}
 ${hidden(data, found.length)}</div>`
 }

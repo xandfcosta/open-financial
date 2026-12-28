@@ -1,8 +1,8 @@
 import { daysApart } from './day.ts'
-import { cleanName, renameTransaction, setNote, setReferenceMonth } from './edits.ts'
+import { cleanName } from './edits.ts'
 import type { Fact } from './events.ts'
-import { monthChoiceOf, setCountedAmount, setMonthChoice } from './month-count.ts'
 import type { Account, Transaction } from './projection.ts'
+import { carryChoices } from './relinks.ts'
 
 /** O que o dono informa numa transação criada à mão. */
 export type ManualEntry = { day: string; cents: number; description: string }
@@ -39,7 +39,8 @@ const canBeTwins = (manual: Transaction, fromBank: Transaction) =>
   Boolean(manual.manual) &&
   !fromBank.manual &&
   !fromBank.mergedWith &&
-  !manual.notSameAs?.includes(fromBank.transactionId) &&
+  // O banco pode ter trocado o ID dela depois da resposta do dono.
+  !manual.notSameAs?.some((id) => id === fromBank.transactionId || id === fromBank.previousId) &&
   manual.accountId === fromBank.accountId &&
   manual.currency === fromBank.currency &&
   manual.cents === fromBank.cents
@@ -51,20 +52,11 @@ const canBeTwins = (manual: Transaction, fromBank: Transaction) =>
 export function mergeManual(manual: Transaction | undefined, fromBank: Transaction | undefined): Fact[] {
   if (!manual || !fromBank || manual.removed || fromBank.removed || !canBeTwins(manual, fromBank)) return []
   const { transactionId, accountId } = fromBank
-  const { tagId, budgetId, excluded, referenceMonth, partialCents, note } = manual
-  const facts: Fact[] = [
+  return [
     ...deleteManual(manual),
     { type: 'TransactionsMerged', transactionId, accountId, manualId: manual.transactionId },
+    ...carryChoices({ ...manual, name: manual.description }, fromBank),
   ]
-  if (tagId && !fromBank.tagId) facts.push({ type: 'TagSet', transactionId, accountId, tagId })
-  if (budgetId && !fromBank.budgetId) facts.push({ type: 'TransactionBudgetSet', transactionId, accountId, budgetId })
-  if (excluded !== undefined && fromBank.excluded === undefined)
-    facts.push(...setMonthChoice(fromBank, monthChoiceOf(manual)))
-  if (!fromBank.name) facts.push(...renameTransaction(fromBank, manual.description))
-  if (referenceMonth && !fromBank.referenceMonth) facts.push(...setReferenceMonth(fromBank, referenceMonth))
-  if (partialCents && !fromBank.partialCents) facts.push(...setCountedAmount(fromBank, Math.abs(partialCents)))
-  if (note && !fromBank.note) facts.push(...setNote(fromBank, note))
-  return facts
 }
 
 /** O dono disse que são duas compras. O app não pergunta mais deste par. */

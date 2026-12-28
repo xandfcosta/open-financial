@@ -56,6 +56,10 @@ export type Transaction = FromBank & {
   manual?: true
   /** A do dono que esta, do banco, substituiu. */
   mergedWith?: string
+  /** A que o banco apagou e mandou de novo como esta, com outro ID. */
+  previousId?: string
+  /** O banco a apagou, e o dono disse que ela não voltou. */
+  lossAccepted?: true
   /** As do banco que o dono disse serem outra compra. */
   notSameAs?: string[]
   /** A que parece ser esta mesma: uma é do dono e a outra, do banco. Calculada na leitura, nunca gravada. */
@@ -93,6 +97,8 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
   }
   if (fact.type === 'ManualTransactionDeleted' && current) return { ...current, removed: true }
   if (fact.type === 'TransactionsMerged' && current) return { ...current, mergedWith: fact.manualId }
+  if (fact.type === 'TransactionRelinked' && current) return { ...current, previousId: fact.previousId }
+  if (fact.type === 'TransactionLossAccepted' && current) return { ...current, lossAccepted: true }
   if (fact.type === 'TwinDismissed' && current)
     return { ...current, notSameAs: [...new Set([...(current.notSameAs ?? []), fact.otherId])] }
   if (fact.type === 'TransactionRemoved' && current) return { ...current, removed: true }

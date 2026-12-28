@@ -3,6 +3,7 @@ import { type BankBill, newBills } from './card-bills.ts'
 import type { AccountDetails, Fact, TransactionDetails } from './events.ts'
 import { newOperation, type Operation } from './operation.ts'
 import type { Account, Transaction } from './projection.ts'
+import { relinkArrived } from './relinks.ts'
 
 /** O que o banco mostra de uma conta agora. */
 export type AccountSnapshot = {
@@ -64,11 +65,12 @@ export function reconcile(current: AccountState, snapshot: AccountSnapshot): Fac
 
   // O banco só mostra um período. O que é do primeiro dia dele, ou de antes, saiu da
   // janela, e não da conta.
-  if (snapshot.complete && oldestDay) {
-    for (const { transactionId, day, removed, manual } of current.transactions) {
-      if (!removed && !manual && day > oldestDay && !seen.has(transactionId))
-        facts.push({ type: 'TransactionRemoved', transactionId, accountId })
-    }
-  }
-  return facts
+  const isGone = ({ transactionId, day, removed, manual }: Transaction) =>
+    snapshot.complete && oldestDay && !removed && !manual && day > oldestDay && !seen.has(transactionId)
+  const gone = new Set(current.transactions.filter(isGone))
+  for (const { transactionId } of gone) facts.push({ type: 'TransactionRemoved', transactionId, accountId })
+
+  const arrived = snapshot.transactions.filter(({ transactionId }) => !local.has(transactionId))
+  const after = current.transactions.map((each) => (gone.has(each) ? { ...each, removed: true } : each))
+  return [...facts, ...relinkArrived(after, arrived)]
 }

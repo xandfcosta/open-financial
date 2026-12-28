@@ -90,6 +90,7 @@ export function createPending({ ledger, driveReports, secrets, isSending, now }:
       if (change.type === 'ManualTransactionDeleted') return 'Apagada'
       if (change.type === 'TransactionsMerged') return 'Juntada com a que você criou'
       if (change.type === 'TwinDismissed') return 'Não é repetida'
+      if (change.type === 'TransactionLossAccepted') return 'Não voltou do banco'
       const tag = tags.find(({ tagId }) => tagId === change.tagId)
       return tag ? 'Tag: ' + tag.name : 'Sem tag'
     }
