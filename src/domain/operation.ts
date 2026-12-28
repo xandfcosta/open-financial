@@ -17,6 +17,27 @@ export function withoutDocument(name: string) {
     .trim()
 }
 
+/** Com pontuação, inteiro, só o começo do CNPJ ou escondido em parte, como o banco escreve. */
+const WRITTEN_DOCUMENT =
+  /(?<![\d*.])([\d*]{3}\.[\d*]{3}\.[\d*]{3}-[\d*]{2}|[\d*]{2}\.\d{3}\.\d{3}(\/\d{4}-\d{2})?)(?![\d*,.])/
+
+/** Os dois últimos algarismos do CPF e do CNPJ saem dos outros. Num contrato ou num horário, quase nunca batem. */
+function isBareDocument(number: string) {
+  if (/^(\d)\1*$/.test(number)) return false
+  const digits = [...number].map(Number)
+  // No CNPJ, os pesos recomeçam depois do 9.
+  const cycle = digits.length === 14 ? 8 : 10
+  const isRight = (at: number) => {
+    const sum = digits.slice(0, at).reduce((all, digit, index) => all + digit * (((at - 1 - index) % cycle) + 2), 0)
+    return digits[at] === ((sum * 10) % 11) % 10
+  }
+  return isRight(digits.length - 2) && isRight(digits.length - 1)
+}
+
+/** O texto traz um CPF ou um CNPJ. Data, valor e outros números não contam. */
+export const hasDocument = (text: string) =>
+  WRITTEN_DOCUMENT.test(text) || (text.match(/(?<!\d)(\d{11}|\d{14})(?!\d)/g) ?? []).some(isBareDocument)
+
 /** O que o banco diz agora e o app ainda não sabia. O que ele deixou de dizer continua valendo. */
 export function newOperation(known: Operation | undefined, told: Operation | undefined): Operation | undefined {
   const operation = told?.operation ?? known?.operation

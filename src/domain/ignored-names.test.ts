@@ -136,6 +136,15 @@ test('o tipo da operação completa o texto, e sozinho não sugere nada', () => 
   assert.equal(suggested('RENDIMENTO_APLIC_FINANCEIRA', 'APLIC AUT MAIS'), 0)
 })
 
+test('com CPF ou CNPJ na descrição nunca é sugerida, com qualquer tipo; com data ou contrato, é', () => {
+  const suggested = (description: string, operation?: string) =>
+    suggestIgnored([transaction('t1', { description, operation })], [account('a1')]).length
+  for (const operation of [undefined, 'OUTROS', 'APLICACAO_FINANCEIRA'])
+    for (const text of ['INVEST FACIL 11.222.333', 'RESGATE AUT 12345678909'])
+      assert.equal(suggested(text, operation), 0, text)
+  for (const text of ['INVEST FACIL 28/12/2026', 'RESGATE AUT 12345678900']) assert.equal(suggested(text), 1, text)
+})
+
 test('pergunta uma vez por conta, com todos os nomes, e não volta a perguntar', () => {
   const redeemed = transaction('t2', { description: 'RESGATE AUTOMÁTICO', cents: 500 })
   const all = [transaction('t1'), redeemed, transaction('t3', { description: 'Aplicação automática 002' })]
