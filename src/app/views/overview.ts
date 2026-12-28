@@ -4,29 +4,30 @@ import type { MonthSummary, NetWorth, TagSpent } from '../../domain/month-summar
 import type { Account } from '../../domain/projection.ts'
 import { money, monthLabel } from '../format.ts'
 import type { Fragment } from '../stream.ts'
-import { type BudgetData, foreignNote, monthNav, monthResult, outsidePanels } from './budgets.ts'
+import { type BudgetData, foreignNote, monthNav, monthResult, outsidePanels, type ShownMonth } from './budgets.ts'
 import { googleLink, waiting } from './feedback.ts'
 import { investmentCount } from './investments.ts'
 import { mainClass } from './layout.ts'
 import { budgetPanel, historyPanel, spendingCalendar, tagPanel } from './month-panels.ts'
 import { type TransactionListData, transactionTable } from './transaction-list.ts'
 
-export type OverviewData = BudgetData & {
-  accounts: Account[]
-  investments: InvestmentGroup[]
-  worth: NetWorth[]
-  /** Falso no mês em que o banco não mostrou nenhuma transação. */
-  hasTransactions: boolean
-  byDay: Map<string, number>
-  byTag: TagSpent[]
-  history: MonthSummary[]
-  recent: TransactionListData
-  hasBanks: boolean
-  hasDrive: boolean
-  /** O Google não renova o acesso ao Drive sem um toque do dono. */
-  needsConfirmation: boolean
-  syncOnOpen: boolean
-}
+export type OverviewData = BudgetData &
+  ShownMonth & {
+    accounts: Account[]
+    investments: InvestmentGroup[]
+    worth: NetWorth[]
+    /** Falso no mês em que o banco não mostrou nenhuma transação. */
+    hasTransactions: boolean
+    byDay: Map<string, number>
+    byTag: TagSpent[]
+    history: MonthSummary[]
+    recent: TransactionListData
+    hasBanks: boolean
+    hasDrive: boolean
+    /** O Google não renova o acesso ao Drive sem um toque do dono. */
+    needsConfirmation: boolean
+    syncOnOpen: boolean
+  }
 
 /** As ações da sincronização. O estado dela fica no badge do menu. */
 function syncActions({ hasBanks, hasDrive, needsConfirmation, syncOnOpen }: OverviewData) {
@@ -113,7 +114,7 @@ ${foreignNote(budget.foreign)}`
 function emptyMonth(data: OverviewData) {
   const { month, accounts, hasBanks } = data
   const next = hasBanks
-    ? 'Sincronize para buscar o que há de novo, ou veja outro mês pelas setas.'
+    ? 'Sincronize para buscar o que há de novo, ou escolha outro mês.'
     : 'Conecte ao Pluggy para trazer suas contas e transações.'
   const title = accounts.length
     ? `Nenhuma transação em ${monthLabel(month).toLowerCase()}`
@@ -123,9 +124,9 @@ ${syncActions(data)}`
 }
 
 export function overview(data: OverviewData) {
-  const { month, today, accounts, investments, history, recent, hasTransactions } = data
+  const { accounts, investments, history, recent, hasTransactions } = data
   return html`<main id="overview" class="${mainClass}">
-<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Início</h1>${accounts.length ? monthNav('/', month, today.slice(0, 7)) : ''}</div>
+<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Início</h1>${accounts.length ? monthNav('/', data) : ''}</div>
 ${hasTransactions ? monthSections(data) : emptyMonth(data)}
 ${historyPanel(history)}
 ${accounts.length || investments.length ? worthPanel(data) : ''}

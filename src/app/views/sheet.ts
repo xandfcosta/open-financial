@@ -2,8 +2,8 @@ import { html } from 'hono/html'
 import type { Fragment } from '../stream.ts'
 import { lineIcon } from './icons.ts'
 
-/** A folha que se abre sobre qualquer tela. Fica fora do que a conexão ao vivo redesenha, para nada se fechar sozinho. */
-export const sheetPlace = html`<dialog id="sheet" class="sheet" aria-labelledby="sheet-title" data-on:click="evt.target === el && el.close()" data-on:close="document.getElementById('sheet-content').replaceChildren()"><div id="sheet-content"></div></dialog>`
+/** A folha que se abre sobre qualquer tela. Fica fora do que a conexão ao vivo redesenha, para nada se fechar sozinho. O toque fora fecha uma por vez: com um seletor aberto, só ele. */
+export const sheetPlace = html`<dialog id="sheet" class="sheet" aria-labelledby="sheet-title" data-on:pointerdown="$_picker_open = Boolean(document.querySelector('.picker:popover-open'))" data-on:click="evt.target === el && !$_picker_open && el.close()" data-on:close="document.getElementById('sheet-content').replaceChildren()"><div id="sheet-content"></div></dialog>`
 
 /** `key` diz de quem é a folha: com outra chave, ela começa do zero. Só `isOpening` a abre. */
 export const sheet = ({
@@ -13,7 +13,7 @@ export const sheet = ({
   content,
 }: {
   key: string
-  title: string
+  title: Fragment | string
   isOpening: boolean
   content: Fragment
 }) => html`<div id="sheet-content"><div id="sheet-${key}" class="space-y-4" ${isOpening ? html`data-init="document.getElementById('sheet').open || document.getElementById('sheet').showModal(); document.getElementById('sheet-title').focus()"` : ''}>

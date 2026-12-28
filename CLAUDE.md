@@ -135,6 +135,7 @@ errada; não contorne a regra com `biome-ignore`.
   Não guarde uma fila à parte: ela poderia discordar dos eventos.
 
 **Mês na tela**
+- Quem troca o mês da tela é o `monthPicker`. O `monthGrid` são os meses dentro de um seletor.
 - O menu leva o mês que o dono está vendo (`src/client.ts`, no `sessionStorage` da aba). Toda tela com `#month` lê
   `?month=`; sem ele, mostra o atual.
 
@@ -151,6 +152,10 @@ errada; não contorne a regra com `biome-ignore`.
   curto (`toast`); o que falhou fica ao lado de quem pediu, com o texto digitado no lugar.
 - A folha (`sheet`) fica fora do que a conexão ao vivo redesenha. O que o dono digita mora nela ou
   num formulário com `data-ignore-morph`.
+- Na ficha, campo com opções é uma linha que abre um seletor (`picker.ts`), e nunca um `select`. Na da transação a escolha
+  se grava ao tocar (`savedRow`); na de criar, vai com o resto (`fieldPickerRow`).
+- O que se digita na ficha se guarda junto, num botão só (`typed-form.ts`): o campo diz de qual formulário é com
+  `form="…"`. O que se muda pouco fica em "Mais opções", e a linha dela diz o que foge do comum. O que veio do banco e não muda fica à parte, em "Dados do banco".
 - `style="…"` no HTML é barrado pela CSP. Isso inclui o `display:none` que o
   `data-show` costuma pedir.
 

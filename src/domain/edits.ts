@@ -25,6 +25,12 @@ export const isMoved = (transaction: Transaction) => monthOf(transaction) !== da
 export const transactionsIn = (transactions: Transaction[], month: string) =>
   transactions.filter((transaction) => monthOf(transaction) === month)
 
+/** Do primeiro ao último mês com transações. O atual sempre entra. */
+export function monthRange(transactions: Transaction[], currentMonth: string) {
+  const months = [currentMonth, ...transactions.map(monthOf)].sort()
+  return { first: months[0], last: months[months.length - 1] }
+}
+
 /**
  * O que a lista do mês mostra: além das dele, as de um dia dele que contam em outro. Estas vêm fora das somas,
  * com o mês em `movedTo`.
@@ -45,7 +51,7 @@ export function renameTransaction(transaction: Transaction | undefined, typed: s
   if (!transaction || transaction.manual) return []
   const { transactionId, accountId, description } = transaction
   const clean = cleanName(typed)
-  const name = clean && clean !== description ? clean : null
+  const name = clean && clean !== cleanName(description) ? clean : null
   if ((transaction.name ?? null) === name) return []
   return [{ type: 'TransactionRenamed', transactionId, accountId, name }]
 }
