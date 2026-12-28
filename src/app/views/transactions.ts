@@ -3,7 +3,7 @@ import { BUDGET_CURRENCY, BUDGETS, type Budgets, budgetWith, isSaved } from '../
 import type { CardBill } from '../../domain/card-bills.ts'
 import { daysIn } from '../../domain/day.ts'
 import type { IgnoreSuggestion } from '../../domain/ignored-names.ts'
-import { monthTotals, needsTag } from '../../domain/month-count.ts'
+import { monthTotals } from '../../domain/month-count.ts'
 import type { Transaction } from '../../domain/projection.ts'
 import {
   filterTransactions,
@@ -162,18 +162,6 @@ function tableHeader(data: TransactionsData) {
   return html`<div role="rowgroup" class="max-lg:hidden"><div role="row" class="mx-4 grid items-center py-2.5 text-sm font-medium text-muted ${COLUMNS}">${byDay}${column('Tag')}${column('Orçamento')}${column('Conta')}${byAmount}</div></div>`
 }
 
-const amounts = (totals: { currency: string; cents: number }[]) =>
-  totals.map(({ currency, cents }) => money(cents, currency)).join(' + ')
-
-/** Quanto do mês ainda está sem tag, com ou sem filtro na tela. */
-function untagged(month: string, transactions: Transaction[]) {
-  const missing = transactions.filter(needsTag)
-  if (!missing.length) return ''
-  const total = amounts(monthTotals(missing).map(({ currency, out }) => ({ currency, cents: out })))
-  return html`<section id="untagged" class="panel mt-4 flex items-center justify-between gap-4 py-3"><p><strong class="font-semibold">${missing.length} sem tag</strong>, somando ${total}</p>
-<button type="button" id="triage" class="button shrink-0" data-on:click="@get('/transactions/sheet?triage=${month}')">Dar tags</button></section>`
-}
-
 /** Quantas o dono criou e o banco parece ter mandado também. */
 function repeated(transactions: Transaction[]) {
   const found = transactions.filter(({ twin }) => twin)
@@ -239,7 +227,7 @@ function hidden(data: TransactionsData, shown: number) {
 
 /** O que muda com os filtros. */
 export function transactionResults(data: TransactionsData) {
-  const { month, bill, filter, order, transactions, budgets } = data
+  const { bill, filter, order, transactions, budgets } = data
   const found = filterTransactions(transactions, data, filter)
   const nothing = bill ? 'Nenhuma transação nesta fatura.' : 'Nenhuma transação neste mês.'
   const table = transactionTable(
@@ -249,7 +237,7 @@ export function transactionResults(data: TransactionsData) {
   return html`<div id="transaction-results">
 ${chips(data)}
 ${period(data)}
-${bill ? '' : html`${automatic(data)}${repeated(transactions)}${untagged(month, transactions)}`}
+${bill ? '' : html`${automatic(data)}${repeated(transactions)}`}
 ${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10 text-center text-muted">${transactions.length ? 'Nenhuma transação com esses filtros.' : nothing}</p>`}
 ${hidden(data, found.length)}</div>`
 }

@@ -61,8 +61,10 @@ export function filterTransactions(
 ) {
   const wanted = comparable(text)
   const tagNames = new Map(tags.map((tag) => [tag.tagId, tag.name]))
+  // A entrada não precisa de tag, e só aparece aqui quando o dono pede justamente as entradas.
+  const lacksTag = (transaction: Transaction) => (kind === 'income' ? !transaction.tagId : needsTag(transaction))
   const hasTag = (transaction: Transaction) =>
-    tagId === NO_TAG ? needsTag(transaction) : !tagId || transaction.tagId === tagId
+    tagId === NO_TAG ? lacksTag(transaction) : !tagId || transaction.tagId === tagId
   const hasText = (transaction: Transaction) =>
     [
       transaction.name ?? '',

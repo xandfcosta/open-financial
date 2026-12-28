@@ -42,6 +42,7 @@ import { deleteManual, keepBoth, mergeManual, saveManual } from '../domain/manua
 import { isMonthChoice, needsTag, setCountedAmount, setMonthChoice } from '../domain/month-count.ts'
 import {
   carryInto,
+  incomeByTag,
   latestTransactions,
   monthHistory,
   netWorth,
@@ -348,10 +349,13 @@ export function createApp(deps: Deps) {
       carry,
       hasTransactions: inMonth.length > 0,
       byDay: spentByDay(budgets, inMonth),
-      byTag: spentByTag(budgets, inMonth),
+      byTag: {
+        spent: spentByTag(budgets, inMonth),
+        income: incomeByTag(inMonth),
+        untagged: inMonth.filter(needsTag).length,
+      },
       history: monthHistory(budgets, transactions, accounts, { month, count: HISTORY_MONTHS, today }),
       accounts,
-      investments,
       worth: netWorth(
         accounts,
         investments.flatMap((group) => group.investments),

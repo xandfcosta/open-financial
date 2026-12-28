@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applyToBudgets, type Budgets, monthBudget, NO_BUDGETS } from './budgets.ts'
 import { transactionsIn } from './edits.ts'
-import { carryInto, latestTransactions, monthHistory, netWorth, spentByDay, spentByTag } from './month-summary.ts'
+import {
+  carryInto,
+  incomeByTag,
+  latestTransactions,
+  monthHistory,
+  netWorth,
+  spentByDay,
+  spentByTag,
+} from './month-summary.ts'
 import type { Account, Transaction } from './projection.ts'
 
 const move = (day: string, cents: number, more: Partial<Transaction> = {}): Transaction => ({
@@ -56,6 +64,22 @@ test('gastos por dia e por tag somam o mesmo que o orçamento do mês', () => {
   const { spent } = monthBudget(NO_BUDGETS, december, '2026-12')
   assert.equal(sum(byDay.values()), spent)
   assert.equal(sum(byTag.map(({ cents }) => cents)), spent)
+})
+
+test('as receitas por tag somam o que entrou no mês, sem o que não conta nem outra moeda', () => {
+  const month = [
+    ...december,
+    move('2026-12-06', 700, { tagId: 'food' }),
+    move('2026-12-07', 90000, { tagId: 'food', partialCents: 300 }),
+    move('2026-12-07', 80000, { excluded: true }),
+    move('2026-12-08', 60000, { currency: 'USD' }),
+  ]
+  const byTag = incomeByTag(month)
+  assert.deepEqual(byTag, [
+    { tagId: 'food', cents: 1000 },
+    { tagId: undefined, cents: 500000 },
+  ])
+  assert.equal(sum(byTag.map(({ cents }) => cents)), monthBudget(NO_BUDGETS, month, '2026-12').income)
 })
 
 test('a tag que passa a guardar sai dos gastos', () => {

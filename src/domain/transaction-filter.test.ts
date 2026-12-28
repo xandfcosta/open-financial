@@ -5,7 +5,14 @@ import { isDay } from './day.ts'
 import { monthTotals } from './month-count.ts'
 import type { Transaction } from './projection.ts'
 import { allTags } from './tags.ts'
-import { filterTransactions, KINDS, NO_FILTER, sortTransactions, type TransactionFilter } from './transaction-filter.ts'
+import {
+  filterTransactions,
+  KINDS,
+  NO_FILTER,
+  NO_TAG,
+  sortTransactions,
+  type TransactionFilter,
+} from './transaction-filter.ts'
 
 const move = (id: string, day: string, cents: number, more: Partial<Transaction> = {}): Transaction => ({
   transactionId: id,
@@ -44,6 +51,12 @@ test('cada filtro novo sozinho', () => {
   assert.equal(ids(find({ max: 5001 })), 'cf')
   assert.equal(ids(find({ min: 5001, max: 10000 })), 'bc')
   assert.equal(ids(find({ min: 2, max: 1 })), '')
+})
+
+test('"sem tag" é o gasto que falta marcar, a não ser que o dono peça as entradas', () => {
+  assert.equal(ids(find({ tagId: NO_TAG })), 'f')
+  assert.equal(ids(find({ tagId: NO_TAG, kind: 'spent' })), 'f')
+  assert.equal(ids(find({ tagId: NO_TAG, kind: 'income' })), 'a')
 })
 
 test('o que não conta no mês só aparece quando o dono pede', () => {

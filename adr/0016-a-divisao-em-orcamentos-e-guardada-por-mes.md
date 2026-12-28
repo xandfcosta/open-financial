@@ -21,7 +21,7 @@ passaram, e o mês novo não deve começar vazio.
 - Toda tag cai num orçamento. Trocar o orçamento da tag (`TagBudgetSet`) vale do mês atual em
   diante.
 - Uma transação pode ir para outro orçamento sem mudar de tag (`TransactionBudgetSet`).
-- Gasto sem tag fica fora dos seis e aparece à parte.
+- Gasto sem tag fica fora dos seis e aparece no Início, no cartão "Por tag".
 - Um orçamento de gasto está perto do limite a partir de 80% dele, e passou só acima de 100%.
 - Uma fatia digitada em R$ vira a porcentagem mais próxima, em centésimos. A última digitada fica com a
   sobra dos arredondamentos, para a soma poder dar 100%.

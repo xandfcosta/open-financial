@@ -1,6 +1,5 @@
 import { html } from 'hono/html'
 import {
-  type Amount,
   BUDGET_CURRENCY,
   BUDGETS,
   type Budget,
@@ -165,15 +164,12 @@ ${track(line, state)}
 
 const purchases = (count: number) => (count === 1 ? '1 gasto' : `${count} gastos`)
 
-const outsidePanel = (id: string, title: string, { count, cents }: Amount, action: Fragment) =>
-  html`<section id="${id}" class="panel mt-4 flex items-center justify-between gap-4 py-3"><p><strong class="font-semibold">${title}</strong><span class="block text-sm text-muted tabular-nums">${purchases(count)}, ${reais(cents)} fora dos orçamentos</span></p>
-${action}</section>`
-
-export function outsidePanels({ untagged, unassigned }: MonthBudget, month: string) {
-  const giveTags = html`<button type="button" class="button shrink-0" data-on:click="@get('/transactions/sheet?triage=${month}')">Dar tags</button>`
-  const chooseBudget = html`<a class="button-quiet shrink-0" href="/tags">Escolher</a>`
-  return html`${untagged.count ? outsidePanel('budget-untagged', 'Sem tag', untagged, giveTags) : ''}${unassigned.count ? outsidePanel('budget-unassigned', 'Tag sem orçamento', unassigned, chooseBudget) : ''}`
-}
+/** Gastos cuja tag não tem orçamento. O que está sem tag só é lembrado no Início, no cartão "Por tag". */
+export const unassignedPanel = ({ unassigned: { count, cents } }: MonthBudget) =>
+  count
+    ? html`<section id="budget-unassigned" class="panel mt-4 flex items-center justify-between gap-4 py-3"><p><strong class="font-semibold">Tag sem orçamento</strong><span class="block text-sm text-muted tabular-nums">${purchases(count)}, ${reais(cents)} fora dos orçamentos</span></p>
+<a class="button-quiet shrink-0" href="/tags">Escolher</a></section>`
+    : ''
 
 /** `today` é o dia em Brasília: diz se o mês ainda corre e quanto dele já passou. */
 export type BudgetData = {
@@ -203,7 +199,7 @@ export function budgetPage(data: BudgetData & ShownMonth) {
   return html`<main id="budget" class="${mainClass}">
 <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><h1>Orçamento</h1>${monthNav('/budget', data)}</div>
 ${monthResult(data)}
-${outsidePanels(budget, month)}
+${unassignedPanel(budget)}
 <section class="panel mt-4"><div class="flex items-center justify-between gap-4"><h2>Uso dos orçamentos</h2><a id="adjust-budget" class="button-quiet" href="/budget/plan?month=${month}">Ajustar</a></div>
 <p id="budget-base" class="mt-1 text-sm text-muted tabular-nums">${baseText(data)}</p>
 ${CHART_SIZES.map((size) => chart(lines, elapsed, size))}
