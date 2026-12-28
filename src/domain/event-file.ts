@@ -146,11 +146,11 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
   TagSet: { transactionId: isText, accountId: isText, tagId: (value) => value === null || isText(value) },
 }
 
-function isEvent(value: unknown, device: string, { after, through }: Span): value is LedgerEvent {
+export function isEvent(value: unknown, device: string, { after, through }: Span): value is LedgerEvent {
   const event = (value ?? {}) as Record<string, unknown>
   const clock = event.clock as number
   if (!Number.isSafeInteger(clock) || clock <= after || clock > through) return false
-  if (event.device !== device || event.id !== `${device}:${clock}`) return false
+  if (event.version !== 1 || event.device !== device || event.id !== `${device}:${clock}`) return false
   const type = event.type as Fact['type']
   return Object.hasOwn(FIELDS, type) && Object.entries(FIELDS[type]).every(([field, check]) => check(event[field]))
 }
@@ -161,25 +161,35 @@ export const writeEventFile = ({ device, span, events }: EventFile) => ({
   content: JSON.stringify({ format: 'open-financial', version: 1, device, ...span, events }),
 })
 
+type RawEvent = Record<string, unknown> | null
+/** O que há no texto, ainda sem conferir cada evento. Ausente se não é um arquivo do app. */
+export function readContent(content: string) {
+  try {
+    const file = JSON.parse(content) as (Record<string, unknown> & { events: RawEvent[] }) | null
+    return file?.format === 'open-financial' && Array.isArray(file.events) ? file : undefined
+  } catch {
+    return
+  }
+}
+/** Um tipo que este app não conhece só pode ter vindo de um app mais novo. */
+export const isFromNewerApp = (file: { version?: unknown; events: RawEvent[] }) =>
+  Number(file.version) > 1 ||
+  file.events.some(
+    (event) => Number(event?.version) > 1 || (typeof event?.type === 'string' && !Object.hasOwn(FIELDS, event.type)),
+  )
+
 /** Confere o arquivo inteiro antes de aceitar qualquer evento: ele pode ter sido alterado fora do app. */
 export function parseEventFile(name: string, content: string): EventFile | { problem: string } {
   const invalid = { problem: `O arquivo ${name} do Drive está inválido e foi ignorado.` }
   const expected = parseEventFileName(name)
-  if (!expected) return invalid
+  const file = readContent(content)
+  if (!expected || !file) return invalid
   const { device, span } = expected
-  let file: Record<string, unknown> | null
-  try {
-    file = JSON.parse(content)
-  } catch {
-    return invalid
-  }
-  if (file?.format !== 'open-financial' || !Array.isArray(file.events)) return invalid
-  const isNewer = (part: Record<string, unknown>) =>
-    Number(part?.version) > 1 || (typeof part?.type === 'string' && !Object.hasOwn(FIELDS, part.type))
-  if ([file, ...file.events].some(isNewer))
+  if (isFromNewerApp(file))
     return { problem: `O arquivo ${name} do Drive veio de uma versão mais nova do app. Atualize este aparelho.` }
-  const { version, after, through, events } = file
+  const { version, after, through } = file
+  const events: unknown[] = file.events
   if (version !== 1 || file.device !== device || after !== span.after || through !== span.through) return invalid
-  if (!events.every((event) => event?.version === 1 && isEvent(event, device, span))) return invalid
-  return { device, span, events }
+  const isValid = (event: unknown): event is LedgerEvent => isEvent(event, device, span)
+  return events.every(isValid) ? { device, span, events } : invalid
 }

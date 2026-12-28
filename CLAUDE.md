@@ -53,6 +53,8 @@ errada; não contorne a regra com `biome-ignore`.
   continua sendo lida.
 - Evento e projeção são gravados na mesma transação do IndexedDB.
 - Projeção é função pura: sem relógio, sorteio ou rede.
+- O arquivo exportado se importa pelo mesmo caminho do Drive (`receive`). Um só evento inválido recusa o arquivo inteiro
+  ([0007](adr/0007-os-dados-locais-ficam-no-indexeddb.md)).
 - O tipo diz o que aconteceu, no particípio: `TagSet`, não `SetTag`.
 
 **Orçamentos** ([0016](adr/0016-a-divisao-em-orcamentos-e-guardada-por-mes.md))
