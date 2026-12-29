@@ -8,17 +8,17 @@
 O Pluggy lê os investimentos à parte das contas. Alguns bancos também aplicam sozinhos o dinheiro parado na conta
 e o informam no saldo dela. Somar os dois poderia contar o mesmo dinheiro duas vezes.
 
-Em duas conexões reais, pelo Meu Pluggy, o saldo da conta é igual ao que está aplicado sozinho, e esse valor não
-aparece na lista de investimentos. Numa delas, as 26 compras de CDB do período lido caem nos mesmos 18 dias das 26
-aplicações que saíram da conta: o CDB é dinheiro que já saiu do saldo. Na outra, a lista só tem Tesouro Direto e
-renda variável, que nenhuma conta aplica sozinha.
+Em conexões reais, pelo Meu Pluggy, o saldo da conta é igual ao que está aplicado sozinho, e esse valor não
+aparece na lista de investimentos. As compras de CDB do período lido caem, uma para uma, nos mesmos dias das
+aplicações que saíram da conta: o CDB é dinheiro que já saiu do saldo. O resto da lista são tipos de investimento
+que nenhuma conta aplica sozinha.
 
 O valor de cada aplicação muda todo dia, e um CDB comprado aos poucos chega como dezenas de aplicações de mesmo nome.
 
 ## Decisão
 
 - O patrimônio é contas mais investimentos menos cartões. "Livre hoje", em Contas, continua sem os investimentos.
-- O valor é o líquido (`balance`), o que se receberia hoje. Nas 39 aplicações reais em aberto, ele é o bruto menos os impostos.
+- O valor é o líquido (`balance`), o que se receberia hoje. Nas aplicações reais em aberto, ele é o bruto menos os impostos.
 - Cada leitura que mudou algo grava **um** evento por conexão, com a lista inteira (`InvestmentsRecorded`). Ela substitui
   a anterior.
 - O já resgatado, que o banco continua mandando zerado, não entra.

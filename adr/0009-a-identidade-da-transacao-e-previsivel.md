@@ -31,7 +31,7 @@ mais de uma candidata, o app não adivinha: pergunta ao dono.
 
 ## O que as contas reais mostraram
 
-Quatro contas de dois bancos, pelo Meu Pluggy ([medições](../docs/medicoes.md)):
+Contas de mais de um banco, pelo Meu Pluggy ([medições](../docs/medicoes.md)):
 
 - O `providerId` nunca veio. Na prática, o ID interno sai do ID do Pluggy.
 - Dois aparelhos chegaram aos mesmos IDs em todas as transações.
