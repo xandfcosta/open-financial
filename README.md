@@ -15,6 +15,20 @@ Estes limites são esperados e conhecidos:
 - **Latência:** é relativamente alta. Uma mudança leva cerca de meio minuto para chegar ao outro
   aparelho, com os dois abertos, e o Pluggy lê o banco cerca de uma vez por dia.
 
+## Usar
+
+O app está em <https://open-financial.github.io>. Ele começa vazio, e o que você puser nele fica no
+seu aparelho.
+
+Mergear não publica. Para pôr a `main` no ar:
+
+```sh
+gh workflow run publish.yml -R Open-Financial/open-financial.github.io
+```
+
+O porquê do endereço separado está no
+[ADR 0038](adr/0038-o-app-e-publicado-num-endereco-so-dele.md).
+
 ## Rodar
 
 ```sh
@@ -32,8 +46,8 @@ novo.
 É opcional. No Google Cloud, com a Google Drive API ativada, crie um Client ID do tipo
 **Aplicativo da Web** com:
 
-- origem autorizada: `http://localhost:4173`
-- endereço de redirecionamento: `http://localhost:4173/drive`
+- origens autorizadas: `http://localhost:4173` e `https://open-financial.github.io`
+- endereços de redirecionamento: `http://localhost:4173/drive` e `https://open-financial.github.io/drive`
 
 Ponha o Client ID em `VITE_GOOGLE_CLIENT_ID`, no `.env`. O Client Secret não é usado:
 não o coloque em lugar nenhum. Enquanto o app estiver em teste no Google, sua conta
