@@ -20,7 +20,7 @@ Estes limites são esperados e conhecidos:
 O app está em <https://open-financial.github.io>. Ele começa vazio, e o que você puser nele fica no
 seu aparelho.
 
-Mergear não publica. Para pôr a `main` no ar:
+A `main` vai ao ar sozinha quando a CI passa nela. Para publicar de novo, à mão:
 
 ```sh
 gh workflow run publish.yml -R Open-Financial/open-financial.github.io

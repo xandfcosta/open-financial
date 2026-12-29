@@ -30,3 +30,26 @@ jobs:
       - run: pnpm verify
         env:
           CHROMIUM_PATH: /usr/bin/google-chrome
+
+  # Só grava qual commit deve ir ao ar. Quem gera e publica o app é o outro repositório (ADR 0038).
+  publish:
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A chave só existe neste ambiente, que só aceita a main.
+    environment: publish
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Open-Financial/open-financial.github.io
+          ref: main
+          ssh-key: ${{ secrets.PUBLISH_KEY }}
+      - run: |
+          echo "$GITHUB_SHA" > published
+          git add published
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit --quiet -m "ci: publicar ${GITHUB_SHA::7}"
+          git push --quiet
