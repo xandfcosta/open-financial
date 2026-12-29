@@ -26,16 +26,20 @@ export const billsAddress = (accountId: string) => '/bills?' + new URLSearchPara
 const purchasesAddress = (accountId: string, month: string) =>
   '/transactions?' + new URLSearchParams({ account: accountId, bill: month })
 
+/** "Dezembro de 2026", o mês em que ela fecha. Sem saber quando, o do vencimento. */
+export const billName = ({ month, closingMonth }: Pick<CardBill, 'month' | 'closingMonth'>) =>
+  monthLabel(closingMonth ?? month)
+
 /** O que se sabe da fatura, em palavras. */
 export function billState(bill: CardBill, today: string) {
-  const { status, dueDay, closeDay, isFromBank } = bill
+  const { status, dueDay, closeDay, isFromBank, isAwaited } = bill
   const due = dueDay && shortDayLabel(dueDay)
   if (status === 'paid') return `Paga, venceu em ${due}`
   // Sem os dias, não há data nenhuma. O fechamento é previsto: ele muda alguns dias de um mês para outro.
   if (status === 'open') return closeDay ? `Fecha por volta de ${shortDayLabel(closeDay)}, vence em ${due}` : ''
   if (status === 'next') return due ? `Incompleta, vence em ${due}` : 'Incompleta'
   if (!dueDay) return 'Fechada'
-  if (dueDay >= today) return `Fechada, vence em ${due}`
+  if (dueDay >= today) return `Fechada, ${isAwaited ? 'aguardando o banco confirmar, ' : ''}vence em ${due}`
   return isFromBank ? `Venceu em ${due}, sem pagamento informado` : `Venceu em ${due}`
 }
 
@@ -66,7 +70,7 @@ function cardBillsSection(view: CardView, today: string, isAlone: boolean) {
   const limit = isAlone ? Number.POSITIVE_INFINITY : FEW
   const amount = (bill: CardBill) => money(bill.cents, currency)
   const row = (bill: CardBill) =>
-    html`<li class="border-b border-line last:border-0"><a class="bill flex items-center justify-between gap-4 px-4 py-3 hover:bg-surface" href="${purchasesAddress(accountId, bill.month)}"><span class="min-w-0"><span class="block font-medium">${monthLabel(bill.month)}</span><span class="block text-sm text-muted">${billState(bill, today)}</span></span><span class="shrink-0 font-semibold tabular-nums">${amount(bill)}</span></a></li>`
+    html`<li class="border-b border-line last:border-0"><a class="bill flex items-center justify-between gap-4 px-4 py-3 hover:bg-surface" href="${purchasesAddress(accountId, bill.month)}"><span class="min-w-0"><span class="block font-medium">${billName(bill)}</span><span class="block text-sm text-muted">${billState(bill, today)}</span></span><span class="shrink-0 font-semibold tabular-nums">${amount(bill)}</span></a></li>`
   const group = (title: string, wanted: CardBill[], note: Fragment | '' = '') =>
     wanted.length
       ? html`<h3 class="mt-5 font-semibold">${title}</h3>${note}<ul class="panel mt-2 overflow-hidden p-0">${wanted.slice(0, limit).map(row)}</ul>`
@@ -81,7 +85,7 @@ function cardBillsSection(view: CardView, today: string, isAlone: boolean) {
 ${daysSection(view)}
 ${
   open
-    ? html`<a class="open-bill bill panel mt-3 block hover:border-ink" href="${purchasesAddress(accountId, open.month)}"><h3 class="font-semibold">Fatura aberta, ${monthLabel(open.month).toLowerCase()}</h3><strong class="mt-1 block text-3xl font-semibold tabular-nums [font-stretch:120%]">${amount(open)}</strong><span class="mt-1 block text-sm text-muted">${billState(open, today)}</span><span class="link mt-3 inline-block text-sm">Ver compras</span></a>`
+    ? html`<a class="open-bill bill panel mt-3 block hover:border-ink" href="${purchasesAddress(accountId, open.month)}"><h3 class="font-semibold">Fatura aberta, ${billName(open).toLowerCase()}</h3><strong class="mt-1 block text-3xl font-semibold tabular-nums [font-stretch:120%]">${amount(open)}</strong><span class="mt-1 block text-sm text-muted">${billState(open, today)}</span><span class="link mt-3 inline-block text-sm">Ver compras</span></a>`
     : ''
 }
 ${group('Próximas', next, html`<p class="text-sm text-muted">Só com o que o banco já lançou. Muitos mandam cada parcela só no mês dela.</p>`)}

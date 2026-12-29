@@ -15,7 +15,7 @@ import {
   setTransactionBudget,
   withBudget,
 } from '../domain/budgets.ts'
-import { billDaysOf, billMonthOf, cardBills, setBillDays } from '../domain/card-bills.ts'
+import { billDaysOf, billMonthOf, cardBills, closingMonthOf, setBillDays } from '../domain/card-bills.ts'
 import { nameAccount, nameBank, withChosenNames } from '../domain/chosen-names.ts'
 import { citing, findCitable, parseCitedNames, readNote, storedNote } from '../domain/citations.ts'
 import { dayOf, isDay, isMonth, shiftMonth } from '../domain/day.ts'
@@ -382,7 +382,7 @@ export function createApp(deps: Deps) {
     const bills = cardBills(card, all, dayOf(now()))
     const dueMonths = [thisMonth(), ...bills.map((bill) => bill.month)].sort()
     return {
-      bill: bills.find((bill) => bill.month === month) ?? { month },
+      bill: bills.find((bill) => bill.month === month) ?? { month, closingMonth: closingMonthOf(card, month) },
       months: { first: dueMonths[0], last: dueMonths[dueMonths.length - 1] },
       transactions: all.filter(
         (transaction) => transaction.accountId === card.accountId && billMonthOf(transaction, days) === month,

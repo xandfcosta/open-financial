@@ -17,8 +17,10 @@ export type BillDays = { closeDay: number; dueDay: number }
 /** `closed` já fechou e não se sabe se foi paga. `next` ainda recebe as parcelas que o banco for mandando. */
 export type BillStatus = 'open' | 'next' | 'closed' | 'paid'
 export type CardBill = {
-  /** AAAA-MM do vencimento. */
+  /** AAAA-MM do vencimento. Identifica a fatura. */
   month: string
+  /** AAAA-MM em que ela fecha, que é o nome dela na tela. Ausente se não se sabe quando. */
+  closingMonth?: string
   status: BillStatus
   /** O que se paga, positivo. */
   cents: number
@@ -26,6 +28,8 @@ export type CardBill = {
   closeDay?: string
   /** Total e datas são os do banco. Senão, o total é a soma das compras, e as datas são previstas. */
   isFromBank: boolean
+  /** Passou do dia previsto para fechar, e o banco ainda não a mandou. */
+  isAwaited?: boolean
 }
 
 export const isMonthDay = (value: unknown): value is number =>
@@ -77,14 +81,15 @@ export function markClosingMonths(transactions: Transaction[], accounts: Account
   const cards = new Map(accounts.filter(({ kind }) => kind === 'credit').map((card) => [card.accountId, card]))
   return transactions.map((transaction) => {
     const card = cards.get(transaction.accountId)
-    const closingMonth = card && closingMonthOf(card, transaction)
+    const month = card && billMonthOf(transaction, billDaysOf(card))
+    const closingMonth = month && closingMonthOf(card, month)
     return closingMonth ? { ...transaction, closingMonth } : transaction
   })
 }
-function closingMonthOf(card: Account, transaction: Transaction) {
+
+/** O mês em que fecha a fatura que vence em `month`. */
+export function closingMonthOf(card: Account, month: string) {
   const days = billDaysOf(card)
-  const month = billMonthOf(transaction, days)
-  if (!month) return
   const closeDay = card.bills?.find((bill) => bill.month === month)?.closeDay
   return (closeDay ?? (days && expectedDays(month, days).closeDay))?.slice(0, 7)
 }
@@ -96,13 +101,10 @@ function openMonth(account: Account, today: string, known: string[]) {
   const days = billDaysOf(account)
   const latest = account.bills?.at(-1)?.month
   const thisMonth = monthOf(today)
-  // O fechamento muda alguns dias de um mês para outro: a fatura só deixa de estar aberta quando o banco
-  // manda a que fechou ou quando o vencimento dela passa.
-  if (latest) {
-    const isPastDue = days && expectedDays(thisMonth, days).dueDay < today
-    return laterOf(shiftMonth(latest, 1), isPastDue ? shiftMonth(thisMonth, 1) : thisMonth)
-  }
-  if (days) return billMonthOn(today, days)
+  // O banco demora a mandar a que fechou: passado o dia previsto, a aberta já é a seguinte.
+  const expected = days && billMonthOn(today, days)
+  if (latest) return laterOf(shiftMonth(latest, 1), expected ?? thisMonth)
+  if (expected) return expected
   return known.filter((month) => month >= thisMonth).sort()[0]
 }
 
@@ -118,6 +120,7 @@ export function cardBills(account: Account, transactions: Transaction[], today: 
     sums.set(month, (sums.get(month) ?? 0) - cents)
   }
   const fromBank = new Map(account.bills?.map((bill) => [bill.month, bill]))
+  const latest = account.bills?.at(-1)?.month
   const open = openMonth(account, today, [...sums.keys()])
   const months = new Set([...fromBank.keys(), ...sums.keys(), ...(open ? [open] : [])])
   return [...months]
@@ -125,10 +128,12 @@ export function cardBills(account: Account, transactions: Transaction[], today: 
     .reverse()
     .map((month) => {
       const bill = fromBank.get(month)
+      const closingMonth = closingMonthOf(account, month)
       if (bill) {
         const { dueDay, closeDay, cents, paid } = bill
         return {
           month,
+          closingMonth,
           status: paid >= cents ? 'paid' : 'closed',
           cents,
           dueDay,
@@ -136,12 +141,15 @@ export function cardBills(account: Account, transactions: Transaction[], today: 
           isFromBank: true,
         }
       }
+      const status = statusOf(month, open)
       return {
         month,
-        status: statusOf(month, open),
+        closingMonth,
+        status,
         cents: sums.get(month) || 0,
         ...(days && expectedDays(month, days)),
         isFromBank: false,
+        isAwaited: status === 'closed' && latest !== undefined && month > latest,
       }
     })
 }
