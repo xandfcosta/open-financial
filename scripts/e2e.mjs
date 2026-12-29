@@ -3677,6 +3677,9 @@ try {
       '/investments',
       '/tags',
       '/settings',
+      '/about.html',
+      '/privacy.html',
+      '/terms.html',
     ]) {
       await page.goto(BASE + path)
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
@@ -3713,6 +3716,23 @@ try {
     await page.setViewportSize({ width: 390, height: 844 })
     expect(badge.y > menu.height / 2 && content.x >= menu.x + menu.width, 'menu fora do lugar')
   })
+  await check('privacidade e termos abrem pelos Ajustes e também sem o app', async () => {
+    for (const [path, title] of [
+      ['/about.html', 'Open Financial'],
+      ['/privacy.html', 'Política de privacidade'],
+      ['/terms.html', 'Termos de serviço'],
+    ]) {
+      // Direto da hospedagem, como o Google lê: sem service worker e sem JavaScript.
+      const source = await (await fetch(BASE + path)).text()
+      expect(source.includes(`<h1>${title}</h1>`) && source.includes('href="/privacy.html"'), path + ' incompleta')
+      expect(!source.includes('<script'), path + ' depende de JavaScript')
+      await page.goto(BASE + '/settings')
+      await page.click(`#about a[href="${path}"]`)
+      await visible('h1', title)
+    }
+    await page.click('nav a[href="/"]')
+    await page.locator('#overview').waitFor()
+  })
   await check('CSP sem unsafe e página desconhecida', async () => {
     const [csp, status] = await page.evaluate(async () => [
       (await fetch('/')).headers.get('content-security-policy'),
@@ -3730,6 +3750,9 @@ try {
         ['desktop-recurring', 1280, 860, '/transactions/recurring'],
         ['desktop', 1280, 860, '/'],
         ['mobile-settings', 390, 844, '/settings'],
+        ['mobile-about', 390, 844, '/about.html'],
+        ['mobile-privacy', 390, 844, '/privacy.html'],
+        ['desktop-terms', 1280, 860, '/terms.html'],
         ['mobile-tags', 390, 844, '/tags'],
         ['mobile-budget', 390, 844, '/budget'],
         ['desktop-budget', 1280, 860, '/budget'],
@@ -3787,6 +3810,8 @@ try {
     await page.goto(BASE + '/settings')
     await visible('#app-version', 'Versão de')
     await visible('#version-status', 'Não deu para conferir')
+    await page.goto(BASE + '/privacy.html')
+    await visible('h1', 'Política de privacidade')
   })
 } finally {
   await context?.close().catch(() => {})

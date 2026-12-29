@@ -63,6 +63,13 @@ ${eraseProblem()}
 <button type="button" id="confirm-erase" class="button w-full bg-bad" data-on:click="@post('/erase')" data-indicator:_erasing ${waiting('_erasing', 'Apagar tudo deste aparelho', 'Apagando…')}>Apagar tudo deste aparelho</button>`,
   })
 
+/** Páginas estáticas de src/assets: abrem também para quem não tem o app, como o Google pede. */
+const ABOUT_PAGES = [
+  { href: '/about.html', label: 'O que é o Open Financial' },
+  { href: '/privacy.html', label: 'Política de privacidade' },
+  { href: '/terms.html', label: 'Termos de serviço' },
+]
+
 export const settings = ({ connections, carryStart, look, persistent, version }: SettingsData) => {
   const row = 'flex min-h-14 w-full cursor-pointer items-center gap-4 py-2 text-left hover:underline'
   return html`<main id="settings" class="${mainClass}">
@@ -76,5 +83,7 @@ ${lookSettings(look)}
 <li class="space-y-2 py-3">${versionSettings(version)}</li>
 <li class="py-3"><p id="storage-status" class="text-sm ${persistent ? 'text-muted' : 'text-bad'}">${persistent ? 'O navegador protege estes dados contra limpeza automática.' : 'O navegador pode apagar estes dados se faltar espaço. Instalar o app costuma evitar isso; exporte de vez em quando.'}</p></li>
 <li><button type="button" id="erase" class="${row}" data-on:click="@get('/erase')"><span class="min-w-0 flex-1"><span class="font-medium text-bad">Apagar os dados deste aparelho</span><span class="block text-sm text-muted">O que já está no Drive continua lá</span></span>${chevron}</button></li></ul></section>
+<section id="about" class="panel mt-4"><h2>Sobre o app</h2>
+<ul class="divide-y divide-line">${ABOUT_PAGES.map(({ href, label }) => html`<li><a class="${row}" href="${href}"><span class="min-w-0 flex-1">${label}</span>${chevron}</a></li>`)}</ul></section>
 </main>`
 }
