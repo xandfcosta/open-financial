@@ -188,6 +188,7 @@ errada; não contorne a regra com `biome-ignore`.
   fixture, commit ou conversa. Teste usa dado inventado.
 - Credencial não entra em signal do Datastar: signals vão em toda requisição.
 - Nenhum script de terceiros, `unsafe-eval` ou `unsafe-inline`.
+- Mudou o que o app guarda, envia ou apaga? Atualize `src/assets/privacy.html` e a data dela na mesma mudança.
 - Texto vindo do banco é entrada não confiável: sempre escapado, nunca dentro de
   uma expressão do Datastar.
 
