@@ -46,12 +46,4 @@ nenhum. Enquanto o app estiver em teste no Google, a sua conta precisa estar em 
 
 ## O site oficial
 
-Para quem mantém o projeto. A `main` vai ao ar sozinha em <https://open-financial.github.io> quando a CI passa nela.
-Para publicar de novo, à mão:
-
-```sh
-gh workflow run publish.yml -R Open-Financial/open-financial.github.io
-```
-
-No Google Cloud, o Client ID do site tem a origem `https://open-financial.github.io` e o redirecionamento
-`https://open-financial.github.io/drive`.
+A `main` vai ao ar sozinha em <https://open-financial.github.io> quando a CI passa nela.
