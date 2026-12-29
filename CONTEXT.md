@@ -8,7 +8,7 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   sem o dono pedir.
 - **Sincronização** (`sync`): uma troca, a leitura dos bancos pelo Pluggy e outra troca. Sem
   Drive, é só a leitura dos bancos. Começa sozinha 15 minutos depois da anterior, com o app
-  na tela.
+  na tela, e aí não lê o banco que não mudou.
 - **Folha** (`sheet`): o que se abre sobre a tela. No celular sobe de baixo; no computador abre ao lado.
   **Ficha** é a folha que mostra uma coisa só, como uma transação, e deixa mudá-la.
 - **Seletor** (`picker`): a folha com as opções de um campo, que se abre até sobre uma ficha. No computador abre junto do

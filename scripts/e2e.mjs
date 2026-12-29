@@ -57,6 +57,9 @@ const bank = {
   isKeyRefused: false,
   /** Quanto demora cada página de transações, em ms. */
   delay: 0,
+  /** Quando o Pluggy buscou os dados no banco pela última vez. Muda sozinho com eles, a não ser que `isQuiet`. */
+  updatedAt: Date.parse(daysAgo(0)),
+  isQuiet: false,
   /** Quantas vezes o app leu o banco. */
   reads: 0,
   authCalls: 0,
@@ -131,6 +134,17 @@ const bank = {
     transaction('c3', 'card', 41, 19.9, 'DEBIT', 'Assinatura de streaming'),
   ],
 }
+const bankData = () =>
+  JSON.stringify([bank.items, bank.accounts, bank.newAccounts, bank.transactions, bank.bills, bank.investments])
+let announcedData = bankData()
+function bankUpdatedAt() {
+  const current = bankData()
+  if (!bank.isQuiet && current !== announcedData) {
+    announcedData = current
+    bank.updatedAt++
+  }
+  return new Date(bank.updatedAt).toISOString()
+}
 const pluggy = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
   const send = (status, body) => {
@@ -155,7 +169,7 @@ const pluggy = createServer(async (req, res) => {
   if (url.pathname.startsWith('/items/')) {
     const item = bank.items[url.pathname.slice('/items/'.length)]
     if (!item) return send(404, { codeDescription: 'ITEM_NOT_FOUND' })
-    return send(200, { status: 'UPDATED', lastUpdatedAt: daysAgo(0), ...item })
+    return send(200, { status: 'UPDATED', lastUpdatedAt: bankUpdatedAt(), ...item })
   }
   if (url.pathname.startsWith('/logos/')) {
     const name = url.pathname.slice('/logos/'.length)
@@ -3362,6 +3376,47 @@ try {
       ;({ context, page } = main)
       await rm(emptyProfile, { recursive: true, force: true })
     }
+  })
+  await check('sozinho, o app só lê o banco que mudou; o botão lê sempre', async () => {
+    /** Abre o app como se o intervalo tivesse passado, e espera a sincronização que ele começa. */
+    const openLater = async () => {
+      await page.goto('about:blank')
+      const helper = await context.newPage()
+      await helper.goto(BASE + '/icon.svg')
+      await helper.evaluate(
+        () =>
+          new Promise((resolve) => {
+            indexedDB.open('open-financial').onsuccess = ({ target: { result: db } }) => {
+              const tx = db.transaction('values', 'readwrite')
+              const values = tx.objectStore('values')
+              values.get('sync.last').onsuccess = ({ target: { result: last } }) =>
+                values.put({ ...last, attemptedAt: 0, finishedAt: 0 }, 'sync.last')
+              tx.oncomplete = () => {
+                db.close()
+                resolve()
+              }
+            }
+          }),
+      )
+      await helper.close()
+      await page.goto(BASE + '/')
+      await visible('#sync-badge', 'Sincronizado agora')
+    }
+    await sync()
+    const { reads } = bank
+    bank.isQuiet = true
+    bank.transactions.push(transaction('t-nova', 'checking', 0, -4, 'DEBIT', 'Doceria'))
+    await openLater()
+    expect(bank.reads === reads, 'leu o banco sem ele ter mudado')
+    await page.goto(BASE + '/transactions')
+    expect((await page.locator('.transaction', { hasText: 'Doceria' }).count()) === 0, 'mostrou o que não leu')
+    bank.isQuiet = false
+    await openLater()
+    await page.goto(BASE + '/transactions')
+    await visible('.transaction', 'Doceria')
+    expect(bank.reads === reads + 1, 'leu o banco ' + (bank.reads - reads) + ' vezes')
+    await sync()
+    expect(bank.reads === reads + 2, 'o botão não leu o banco')
   })
   await check('os Ajustes dizem se a versão é a mais recente, e um toque atualiza sem perder dados', async () => {
     const versionFile = 'dist-e2e/version.json'

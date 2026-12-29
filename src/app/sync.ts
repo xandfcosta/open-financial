@@ -34,8 +34,11 @@ export type Sync = {
   /** Quando a próxima começa. No passado, se está na hora ou se a última não chegou ao fim. */
   nextAt(): Promise<number>
   isDue(): Promise<boolean>
-  /** Troca, banco, troca. Se já houver uma em andamento, só espera ela terminar. */
-  run(): Promise<void>
+  /**
+   * Troca, banco, troca. Se já houver uma em andamento, só espera ela terminar. O banco que não mudou desde a última
+   * leitura não é lido de novo, a não ser com `isFull`.
+   */
+  run(options?: { isFull?: boolean }): Promise<void>
   /** Faz a próxima abertura do app sincronizar, mesmo antes da hora. */
   resumeOnOpen(): Promise<void>
   /** Roda `work` sem deixar nenhuma sincronização começar. Se houver uma em andamento, não roda e devolve falso. */
@@ -53,11 +56,11 @@ export function createSync(deps: SyncDeps): Sync {
     isRunning: () => isHeld(LOCK),
     nextAt,
     isDue: async () => now() >= (await nextAt()),
-    async run() {
+    async run({ isFull = false } = {}) {
       const { activity } = deps
       const started = await unlessBusy(LOCK, () => {
         activity?.report()
-        return syncOnce(deps)
+        return syncOnce(deps, isFull)
       }).finally(() => activity?.report())
       if (!started) await whenFree(LOCK, async () => {})
     },
@@ -67,7 +70,7 @@ export function createSync(deps: SyncDeps): Sync {
   }
 }
 
-async function syncOnce(deps: SyncDeps) {
+async function syncOnce(deps: SyncDeps, isFull: boolean) {
   const { reports, exchange, now, version } = deps
   const previous = await reports.last()
   const attemptedAt = now()
@@ -75,11 +78,19 @@ async function syncOnce(deps: SyncDeps) {
   await reports.save({ problems: [], ...previous, attemptedAt, unfinished: true })
   // Primeiro o Drive: o que outro aparelho já leu do banco não vira evento de novo aqui.
   await exchange?.run()
-  const { finished, ...read } = await readBanks(deps, previous?.connections)
+  const { finished, ...read } = await readBanks(deps, {
+    previous: previous?.connections,
+    // A anterior parou no meio: não se sabe o que ela chegou a ler.
+    isFull: isFull || Boolean(previous?.unfinished),
+  })
   await exchange?.run()
   const finishedAt = finished ? now() : previous?.finishedAt
   await reports.save({ attemptedAt, finishedAt, appVersion: version.id, ...read })
 }
+
+/** Tudo o que o banco mostra hoje já foi lido, por esta versão do app e sem problema. */
+const isUpToDate = (last: ConnectionReport | undefined, updatedAt: number | undefined, version: string) =>
+  updatedAt !== undefined && last?.bankUpdatedAt === updatedAt && last.readBy === version && !last.problem
 
 /**
  * Traz as novidades de todas as conexões. Cada conta é gravada por inteiro antes da
@@ -87,7 +98,7 @@ async function syncOnce(deps: SyncDeps) {
  */
 async function readBanks(
   { bank, ledger, secrets, activity, now, version }: SyncDeps,
-  previous: SyncReport['connections'] = {},
+  { previous = {}, isFull }: { previous: SyncReport['connections']; isFull: boolean },
 ) {
   const credential = await readCredential(secrets)
   const problems: string[] = []
@@ -112,6 +123,10 @@ async function readBanks(
       institution = names[connectionId] ?? connection.institution
       report.authorizedUntil = connection.authorizedUntil
       if (!connection.healthy) warn('o banco não terminou a última atualização, então os dados podem estar incompletos')
+      if (!isFull && connection.healthy && isUpToDate(previous[connectionId], connection.updatedAt, version.id)) {
+        report.readAt = now()
+        continue
+      }
       activity?.report(`Lendo ${institution}…`)
       for await (const snapshot of connection.accounts) {
         let { name } = snapshot.account
@@ -125,6 +140,8 @@ async function readBanks(
       if (investments) await ledger.recordInvestments((known) => newInvestments(known, connectionId, investments))
       report.readAt = now()
       report.readBy = version.id
+      // Vista antes de ler: se o banco mudou durante a leitura, a próxima lê de novo.
+      report.bankUpdatedAt = connection.updatedAt
     } catch (error) {
       finished = false
       if (error instanceof BankKeyRefused) {
