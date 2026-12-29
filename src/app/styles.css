@@ -81,6 +81,29 @@
 }
 
 @layer components {
+  /* As páginas estáticas de src/assets, que o Tailwind não lê. */
+  .document {
+    @apply mx-auto max-w-2xl bg-surface px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-12 text-ink antialiased;
+    nav {
+      @apply mb-6 flex flex-wrap gap-x-5 border-b border-line;
+      a {
+        @apply inline-flex min-h-11 items-center;
+      }
+    }
+    h2 {
+      @apply mt-8;
+    }
+    p,
+    ul {
+      @apply mt-3;
+    }
+    ul {
+      @apply list-disc space-y-2 pl-5;
+    }
+    a:not(.button) {
+      @apply font-medium underline underline-offset-2;
+    }
+  }
   .panel {
     @apply rounded-xl border border-line bg-panel p-4;
   }

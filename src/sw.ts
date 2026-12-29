@@ -22,6 +22,9 @@ const SHELL_FILES = [
   '/datastar-rocket.js',
   '/icon.svg',
   '/manifest.webmanifest',
+  '/about.html',
+  '/privacy.html',
+  '/terms.html',
 ]
 
 async function readDevCredential() {

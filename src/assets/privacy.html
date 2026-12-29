@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="O que o Open Financial guarda, para onde envia e como apagar." />
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <title>Política de privacidade · Open Financial</title>
+  </head>
+  <body class="document">
+    <nav aria-label="Páginas">
+      <a href="/">Abrir o app</a>
+      <a href="/about.html">Sobre</a>
+      <a href="/privacy.html">Privacidade</a>
+      <a href="/terms.html">Termos</a>
+    </nav>
+    <main>
+      <h1>Política de privacidade</h1>
+      <p>Em vigor desde 29 de dezembro de 2026.</p>
+      <p>O Open Financial não tem servidor próprio. Os seus dados ficam no seu aparelho e, se você quiser, no seu Google Drive. Quem mantém o app não os recebe nem consegue vê-los.</p>
+
+      <h2>O que fica no seu aparelho</h2>
+      <ul>
+        <li>Contas, saldos, limites, faturas, investimentos e transações que os bancos informam pelo Pluggy. Isso inclui os quatro últimos números do cartão e o nome de quem pagou ou recebeu.</li>
+        <li>O que você cria no app: tags, orçamentos, nomes, anotações e transações à mão.</li>
+        <li>A chave da sua conta no Pluggy e o acesso temporário ao Google, cifrados.</li>
+        <li>O nome e o e-mail da conta Google conectada, também cifrados.</li>
+      </ul>
+      <p>As contas e as transações não têm cifra própria no aparelho: quem as protege é o bloqueio dele. O app não guarda CPF nem CNPJ das transações.</p>
+
+      <h2>Dados da sua conta Google</h2>
+      <p>Conectar o Google Drive é opcional. O app pede uma permissão só, a <code>drive.file</code>, que alcança apenas os arquivos criados por ele. Os seus outros arquivos continuam fora do alcance do app.</p>
+      <ul>
+        <li><strong>O que ele acessa:</strong> os arquivos que ele mesmo criou, e o nome e o e-mail da conta.</li>
+        <li><strong>Para que usa os arquivos:</strong> trocar o seu histórico financeiro entre os seus aparelhos.</li>
+        <li><strong>Para que usa o nome e o e-mail:</strong> mostrar em Ajustes qual conta está conectada e renovar o acesso nessa mesma conta.</li>
+        <li><strong>Onde guarda:</strong> o histórico fica na pasta <code>open-financial</code> do seu Drive e no seu aparelho. O nome, o e-mail e o acesso ficam só no aparelho.</li>
+        <li><strong>Com quem compartilha:</strong> com ninguém.</li>
+      </ul>
+      <p>Os arquivos no Drive não têm cifra do app: quem entrar na sua conta Google consegue lê-los. A chave do Pluggy nunca vai para o Drive.</p>
+      <p>O uso dos dados recebidos das APIs do Google segue a <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Política de Dados do Usuário dos Serviços de API do Google</a>, inclusive os requisitos de Uso Limitado. Os dados não são vendidos, não servem para publicidade e não treinam modelos de inteligência artificial.</p>
+
+      <h2>Com quem o app se comunica</h2>
+      <p>O app fala direto do seu aparelho com estes serviços. Cada um recebe também o seu endereço IP, como em qualquer acesso à internet, e segue a própria política.</p>
+      <ul>
+        <li><strong>Pluggy:</strong> recebe a sua chave e devolve os dados dos seus bancos. O app também baixa de lá o logo de cada banco. Veja o <a href="https://pluggy.ai" rel="noopener">site do Pluggy</a>.</li>
+        <li><strong>Google:</strong> só se você conectar o Drive. Veja a <a href="https://policies.google.com/privacy" rel="noopener">política do Google</a>.</li>
+        <li><strong>GitHub:</strong> hospeda os arquivos do app e pode registrar os acessos ao site. Não recebe os seus dados financeiros. Veja a <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">política do GitHub</a>.</li>
+      </ul>
+      <p>O app não usa anúncios, cookies nem ferramentas que medem o uso.</p>
+
+      <h2>Como apagar os dados</h2>
+      <p>Os dados ficam guardados até você apagá-los.</p>
+      <ul>
+        <li><strong>No aparelho:</strong> em Ajustes, toque em “Apagar os dados deste aparelho”.</li>
+        <li><strong>No Drive:</strong> desconecte o Drive em todos os seus aparelhos e depois apague a pasta <code>open-financial</code>. Um aparelho ainda conectado enviaria os arquivos de novo. Esvazie também a lixeira do Drive.</li>
+        <li><strong>A permissão do Google:</strong> desconectar no app não a retira. Retire-a nas <a href="https://myaccount.google.com/connections" rel="noopener">conexões da sua conta Google</a>.</li>
+        <li><strong>No Pluggy:</strong> o que está na sua conta de lá se apaga por lá.</li>
+      </ul>
+      <p>Em Ajustes você também pode exportar todo o histórico num arquivo.</p>
+
+      <h2>Mudanças nesta política</h2>
+      <p>Uma mudança aparece nesta página, com a data nova. Se o app passar a usar os dados do Google de outro jeito, ele avisará e pedirá o seu consentimento antes. As versões anteriores ficam no <a href="https://github.com/xandfcosta/open-financial/commits/main/src/assets/privacy.html" rel="noopener">histórico público do código</a>.</p>
+
+      <h2>Contato</h2>
+      <p>O app é mantido por <a href="https://github.com/xandfcosta" rel="noopener">xandfcosta</a>. Dúvidas e pedidos: <a href="https://github.com/xandfcosta/open-financial/issues" rel="noopener">github.com/xandfcosta/open-financial/issues</a>. Essa página é pública: não escreva nela dados pessoais nem bancários.</p>
+    </main>
+  </body>
+</html>
