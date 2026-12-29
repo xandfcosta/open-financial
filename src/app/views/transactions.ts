@@ -1,7 +1,7 @@
 import { html } from 'hono/html'
 import { BUDGET_CURRENCY, BUDGETS, type Budgets, budgetWith, isSaved } from '../../domain/budgets.ts'
 import type { CardBill } from '../../domain/card-bills.ts'
-import { daysIn } from '../../domain/day.ts'
+import { daysIn, shiftMonth } from '../../domain/day.ts'
 import type { IgnoreSuggestion } from '../../domain/ignored-names.ts'
 import { monthTotals } from '../../domain/month-count.ts'
 import type { Transaction } from '../../domain/projection.ts'
@@ -15,8 +15,8 @@ import {
   sortTransactions,
   type TransactionFilter,
 } from '../../domain/transaction-filter.ts'
-import { dayLabel, money, monthLabel } from '../format.ts'
-import { billState, billsAddress } from './bills.ts'
+import { dayLabel, money } from '../format.ts'
+import { billName, billState, billsAddress } from './bills.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { addressWith, column, filterChips, filterForm, labeled, option, select, sortableColumn } from './filters.ts'
 import { mainClass } from './layout.ts'
@@ -29,7 +29,7 @@ import { COLUMNS, type TransactionListData, transactionTable } from './transacti
 export type TransactionsView = {
   month: string
   /** A fatura mostrada no lugar do mês, do cartão que está no filtro. Só com o mês, se ela ainda não existe. */
-  bill?: CardBill | { month: string }
+  bill?: CardBill | Pick<CardBill, 'month' | 'closingMonth'>
   filter: TransactionFilter
   order: Order
 }
@@ -207,10 +207,17 @@ function summary(transactions: Transaction[], budgets: Budgets) {
 function period(data: TransactionsData) {
   const { month, bill, filter, accounts, today, months } = data
   const card = accounts.find(({ accountId }) => accountId === filter.accountId)
+  // O seletor mostra o mês em que cada fatura fecha, e o endereço leva o do vencimento.
+  const untilDue = bill?.closingMonth && bill.closingMonth < bill.month ? 1 : 0
   const picker = monthPicker({
-    choices: { selected: bill?.month ?? month, current: today.slice(0, 7), ...months },
-    hrefOf: (each) => addressAt(data, each),
-    ...(bill && { title: 'Fatura de ' + monthLabel(bill.month).toLowerCase(), noun: 'fatura' }),
+    choices: {
+      selected: bill ? shiftMonth(bill.month, -untilDue) : month,
+      current: today.slice(0, 7),
+      first: shiftMonth(months.first, -untilDue),
+      last: shiftMonth(months.last, -untilDue),
+    },
+    hrefOf: (each) => addressAt(data, shiftMonth(each, untilDue)),
+    ...(bill && { title: 'Fatura de ' + billName(bill).toLowerCase(), noun: 'fatura' }),
   })
   const about =
     bill &&

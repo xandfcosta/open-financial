@@ -41,7 +41,7 @@ export function filterInvestments(
   return found
     .map((group) => {
       const investments = group.investments.filter((investment) => dueRangeOf(investment, today) === due)
-      return { ...group, investments, cents: investments.reduce((sum, { cents }) => sum + cents, 0) }
+      return { ...group, investments, cents: investmentTotals(investments, today).gross }
     })
     .filter(({ investments }) => investments.length)
 }

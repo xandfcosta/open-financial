@@ -356,10 +356,10 @@ const investment = (extra: Partial<PluggyInvestment>): PluggyInvestment => ({
   ...extra,
 })
 
-test('do investimento vale o líquido; o já resgatado sai, e o campo ausente não vira zero', () => {
+test('do investimento vêm o líquido e o bruto; o já resgatado sai, e o campo ausente não vira zero', () => {
   assert.deepEqual(
     toInvestments([
-      investment({}),
+      investment({ amount: 10.25 }),
       investment({ id: 'inv2', status: 'TOTAL_WITHDRAWAL', balance: 0 }),
       investment({ id: 'inv3', type: 'EQUITY', subtype: 'STOCK', amountOriginal: null, dueDate: null }),
     ]),
@@ -370,6 +370,7 @@ test('do investimento vale o líquido; o já resgatado sai, e o campo ausente n�
         kind: 'fixed_income',
         currency: 'BRL',
         cents: 1010,
+        gross: 1025,
         invested: 999,
         dueDay: '2027-03-15',
       },

@@ -25,7 +25,8 @@ compra feita no dia do fechamento entrou na fatura que fechava: todas foram para
 ## Consequências
 
 - Na primeira leitura depois da mudança, cada compra de cartão ganha um evento com o mês da fatura.
-- Entre o fechamento e a chegada da fatura do banco, a que fechou ainda aparece como aberta.
+- Entre o fechamento e a chegada da fatura do banco, a que fechou ainda aparecia como aberta. Isso, e o nome da fatura na
+  tela, mudaram no [ADR 0039](0039-a-fatura-fecha-no-dia-previsto-e-leva-o-mes-em-que-fecha.md).
 - A fatura não mudava o mês em que a compra conta no orçamento. Isso mudou no
   [ADR 0029](0029-a-compra-do-cartao-conta-no-mes-em-que-a-fatura-fecha.md).
 - A regra do dia do fechamento foi conferida num banco só.

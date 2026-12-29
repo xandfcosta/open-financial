@@ -12,6 +12,8 @@ export type Investment = {
   currency: string
   /** O que se receberia hoje, já sem os impostos. */
   cents: number
+  /** Antes dos impostos, como o banco mostra. Ausente se ele não informou ou se a leitura é de antes de o app o guardar. */
+  gross?: number
   /** O que foi aplicado e ainda não saiu. Nulo se o banco não informou. */
   invested: number | null
   /** Nulo no que não vence ou quando o banco não disse. */
@@ -24,6 +26,7 @@ export type Investments = Record<string, BankInvestments>
 
 const isText = (value: unknown) => typeof value === 'string'
 const CHECKS: Record<keyof Investment, (value: unknown) => boolean> = {
+  gross: (value) => value === undefined || Number.isSafeInteger(value),
   investmentId: isText,
   name: isText,
   kind: (value) => INVESTMENT_KINDS.some((kind) => kind === value),
@@ -33,6 +36,9 @@ const CHECKS: Record<keyof Investment, (value: unknown) => boolean> = {
   dueDay: (value) => value === null || (typeof value === 'string' && isDay(value)),
 }
 const FIELDS = Object.keys(CHECKS) as (keyof Investment)[]
+
+/** O valor que o banco mostra. Sem ele, o líquido. */
+export const grossOf = ({ gross, cents }: Investment) => gross ?? cents
 
 const isInvestment = (value: unknown) =>
   typeof value === 'object' &&
@@ -75,6 +81,7 @@ export type InvestmentGroup = {
   name: string
   kind: InvestmentKind
   currency: string
+  /** A soma do que o banco mostra, antes dos impostos. */
   cents: number
   /** Da que vence primeiro à que não vence. */
   investments: Investment[]
@@ -88,10 +95,10 @@ export function groupInvestments(investments: Investments, names: BankNames): In
   for (const [connectionId, bank] of Object.entries(investments)) {
     const institution = names[connectionId] ?? bank.institution
     for (const investment of [...bank.investments].sort(byDueDay)) {
-      const { name, kind, currency, cents } = investment
+      const { name, kind, currency } = investment
       const key = JSON.stringify([connectionId, kind, currency, name])
       const group = groups.get(key) ?? { connectionId, institution, name, kind, currency, cents: 0, investments: [] }
-      group.cents += cents
+      group.cents += grossOf(investment)
       group.investments.push(investment)
       groups.set(key, group)
     }
@@ -109,10 +116,13 @@ export function gather(groups: InvestmentGroup[], keyOf: (group: InvestmentGroup
 export const sumOfGroups = (groups: InvestmentGroup[]) => groups.reduce((sum, { cents }) => sum + cents, 0)
 
 export type InvestmentTotals = {
-  cents: number
+  /** Antes dos impostos. */
+  gross: number
+  /** O que se receberia hoje, e o que entra no patrimônio. */
+  net: number
   /** Só das aplicações em que o banco informou quanto foi aplicado. */
   invested: number
-  /** O que elas valem a mais do que se aplicou, ou a menos. */
+  /** O que elas valem a mais do que se aplicou, ou a menos, antes dos impostos. */
   gain: number
   /** Quantas ficaram fora das duas contas acima. */
   unknown: number
@@ -120,13 +130,16 @@ export type InvestmentTotals = {
   nextDue?: string
 }
 export function investmentTotals(investments: Investment[], today: string): InvestmentTotals {
-  const totals: InvestmentTotals = { cents: 0, invested: 0, gain: 0, unknown: 0 }
-  for (const { cents, invested, dueDay } of investments) {
-    totals.cents += cents
+  const totals: InvestmentTotals = { gross: 0, net: 0, invested: 0, gain: 0, unknown: 0 }
+  for (const investment of investments) {
+    const { cents, invested, dueDay } = investment
+    const gross = grossOf(investment)
+    totals.gross += gross
+    totals.net += cents
     if (invested === null) totals.unknown++
     else {
       totals.invested += invested
-      totals.gain += cents - invested
+      totals.gain += gross - invested
     }
     if (dueDay && dueDay >= today && (!totals.nextDue || dueDay < totals.nextDue)) totals.nextDue = dueDay
   }

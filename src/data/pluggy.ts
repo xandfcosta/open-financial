@@ -81,8 +81,10 @@ export type PluggyInvestment = {
   subtype?: string | null
   status?: string | null
   currencyCode: string
-  /** Líquido. O bruto é `amount`, e a diferença são os impostos. */
+  /** Líquido. */
   balance: number
+  /** Bruto, o que o app do banco mostra. A diferença são os impostos. */
+  amount?: number | null
   /** O que foi aplicado, sem a parte que já foi resgatada. */
   amountOriginal?: number | null
   dueDate?: string | null
@@ -215,6 +217,7 @@ export const toInvestments = (investments: PluggyInvestment[]): Investment[] =>
       kind: investmentKind(investment),
       currency: investment.currencyCode,
       cents: toCents(investment.balance),
+      ...(Number.isFinite(investment.amount) && { gross: toCents(Number(investment.amount)) }),
       invested: investment.amountOriginal == null ? null : toCents(investment.amountOriginal),
       dueDay: isDate(investment.dueDate) ? plainDay(investment.dueDate) : null,
     }))

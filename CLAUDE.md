@@ -111,13 +111,17 @@ errada; não contorne a regra com `biome-ignore`.
 
 **Faturas** ([0019](adr/0019-a-fatura-e-a-do-banco-e-o-dia-e-so-previsao.md))
 - `/bills` mostra todos os cartões, com poucas faturas de cada grupo. `?card=` mostra um só, com todas.
-- O mês da fatura é o do vencimento. O que o banco diz vale mais que a conta feita pelo dia.
+- O mês do vencimento identifica a fatura. Na tela, o nome dela é o do mês em que fecha (`billName`). O que o banco diz vale
+  mais que a conta feita pelo dia.
+- Passado o dia previsto, ela aparece fechada sem esperar o banco, e a seguinte abre
+  ([0039](adr/0039-a-fatura-fecha-no-dia-previsto-e-leva-o-mes-em-que-fecha.md)).
 - Sem o banco, a compra do dia do fechamento entra na fatura seguinte.
 - A compra e a parcela contam no mês em que a fatura delas **fecha** (`markClosingMonths`), e não no do dia nem no do
   vencimento ([0029](adr/0029-a-compra-do-cartao-conta-no-mes-em-que-a-fatura-fecha.md)). A escolha do dono vale mais.
 
 **Investimentos** ([0020](adr/0020-o-investimento-soma-ao-saldo-e-vem-numa-lista-so.md))
-- Somam ao patrimônio pelo valor líquido. "Livre hoje", em Contas, não os inclui.
+- Somam ao patrimônio pelo valor líquido (`cents`). "Livre hoje", em Contas, não os inclui. A tela deles mostra o bruto
+  (`grossOf`), como o banco ([0040](adr/0040-investimentos-mostra-o-valor-antes-dos-impostos.md)).
 - O evento leva a lista inteira da conexão. Só uma leitura completa do banco pode esvaziá-la.
 
 **Dinheiro e datas**

@@ -28,6 +28,7 @@ O valor de cada aplicação muda todo dia, e um CDB comprado aos poucos chega co
 
 ## Consequências
 
+- A tela de Investimentos mostrava só o líquido. Isso mudou no [ADR 0040](0040-investimentos-mostra-o-valor-antes-dos-impostos.md).
 - São poucos eventos por dia, porém maiores: cerca de 200 bytes por aplicação.
 - Um banco que mandasse na lista o que a conta aplica sozinha contaria em dobro. Dos conferidos, nenhum faz isso.
 - Remover o banco mantém os investimentos dele, como já acontece com as contas.

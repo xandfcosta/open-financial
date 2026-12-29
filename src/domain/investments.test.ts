@@ -94,7 +94,8 @@ test('aplicações de mesmo nome viram uma linha por banco, tipo e moeda, da mai
 test('o que o banco não informou fica fora do aplicado e do rendimento, e não do total', () => {
   const list = [investment('1'), investment('2', { invested: null, dueDay: null }), investment('3', { cents: 900 })]
   assert.deepEqual(investmentTotals(list, '2026-12-25'), {
-    cents: 3100,
+    gross: 3100,
+    net: 3100,
     invested: 2000,
     gain: 0,
     unknown: 1,
@@ -104,9 +105,31 @@ test('o que o banco não informou fica fora do aplicado e do rendimento, e não 
   assert.equal(investmentTotals(list, '2027-03-16').nextDue, undefined)
 })
 
+test('a tela mostra o valor antes dos impostos, e o líquido continua à parte', () => {
+  // A segunda é de uma leitura antiga, sem o bruto: vale o líquido.
+  const list = [investment('1', { gross: 1130 }), investment('2')]
+  const { gross, net, gain } = investmentTotals(list, '2026-12-25')
+  assert.deepEqual({ gross, net, gain }, { gross: 2230, net: 2200, gain: 230 })
+  const [group] = groupInvestments({ c1: seen(list) }, {})
+  assert.equal(group.cents, 2230)
+  // A lista já gravada sem o bruto ganha um evento quando o banco o informa, e só um.
+  const known: Investments = { c1: seen([investment('1')]) }
+  const read = seen([investment('1', { gross: 1130 })])
+  assert.equal(newInvestments(known, 'c1', read).length, 1)
+  assert.deepEqual(newInvestments({ c1: read }, 'c1', read), [])
+})
+
 test('a lista que vem do Drive é conferida campo a campo', () => {
   assert.equal(isInvestmentList([investment('1'), investment('2', { invested: null, dueDay: null })]), true)
-  for (const wrong of [{ cents: 1.5 }, { kind: 'outra' }, { dueDay: '2027-02-30' }, { invested: undefined }])
+  assert.equal(isInvestmentList([investment('1', { gross: 1130 })]), true)
+  for (const wrong of [
+    { cents: 1.5 },
+    { gross: 1.5 },
+    { gross: null },
+    { kind: 'outra' },
+    { dueDay: '2027-02-30' },
+    { invested: undefined },
+  ])
     assert.equal(isInvestmentList([{ ...investment('1'), ...wrong }]), false, JSON.stringify(wrong))
   assert.equal(isInvestmentList({}), false)
 })

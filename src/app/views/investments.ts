@@ -11,6 +11,7 @@ import {
 } from '../../domain/investment-filter.ts'
 import {
   gather,
+  grossOf,
   INVESTMENT_KINDS,
   type InvestmentGroup,
   type InvestmentKind,
@@ -72,10 +73,16 @@ function facts({ invested, gain, unknown, nextDue }: InvestmentTotals, count: nu
 ${isKnown && unknown ? html`<p class="mt-3 text-sm text-muted">${unknown === 1 ? 'Uma aplicação fica' : `${unknown} aplicações ficam`} fora de Aplicado e Rendeu: o banco não informou quanto foi aplicado.</p>` : ''}`
 }
 
+/** O que sobra depois dos impostos. Só aparece quando há imposto. */
+const netNote = ({ gross, net }: InvestmentTotals, currency: string) =>
+  net === gross
+    ? ''
+    : html`<p class="net text-sm text-muted tabular-nums">${money(net, currency)} sem os impostos, como entra no Patrimônio</p>`
+
 function summary(groups: InvestmentGroup[], currency: string, today: string) {
   const investments = all(groups)
   const totals = investmentTotals(investments, today)
-  return html`<section class="investment-total panel mt-4"><p class="text-sm text-muted">Vale hoje, sem os impostos</p><strong class="block text-3xl font-semibold tabular-nums text-saved [font-stretch:120%]">${money(totals.cents, currency)}</strong>
+  return html`<section class="investment-total panel mt-4"><p class="text-sm text-muted">Vale hoje</p><strong class="block text-3xl font-semibold tabular-nums text-saved [font-stretch:120%]">${money(totals.gross, currency)}</strong>${netNote(totals, currency)}
 ${facts(totals, investments.length, currency)}</section>`
 }
 
@@ -224,9 +231,9 @@ function listSummary(found: InvestmentGroup[], { filter, today }: InvestmentsDat
   const isFiltered = Object.values(filter).some(Boolean)
   const sums = gather(found, ({ currency }) => currency).map((groups) => {
     const investments = all(groups)
-    const { cents, gain, unknown } = investmentTotals(investments, today)
+    const { gross, gain, unknown } = investmentTotals(investments, today)
     const { currency } = groups[0]
-    return html`<p>Vale hoje <strong class="font-semibold text-saved">${money(cents, currency)}</strong></p>${unknown < investments.length ? html`<p>Rendeu <strong class="font-semibold ${gain < 0 ? 'text-bad' : 'text-good'}">${movement(gain, currency)}</strong></p>` : ''}`
+    return html`<p>Vale hoje <strong class="font-semibold text-saved">${money(gross, currency)}</strong></p>${unknown < investments.length ? html`<p>Rendeu <strong class="font-semibold ${gain < 0 ? 'text-bad' : 'text-good'}">${movement(gain, currency)}</strong></p>` : ''}`
   })
   return html`<div id="list-summary" class="mt-4 flex flex-wrap gap-x-4 gap-y-1 px-4 text-sm text-muted tabular-nums"><p>${investmentCount(all(found).length)}</p>${isFiltered ? sums : ''}</div>`
 }
@@ -264,16 +271,18 @@ ${groups.length ? html`<section id="investment-list" class="mt-6 scroll-mt-18 md
 }
 
 export function investmentSheet(group: InvestmentGroup, today: string, due: DueRange | '' = '') {
-  const { name, institution, investments, currency, cents, kind } = group
+  const { name, institution, investments, currency, kind } = group
   const totals = investmentTotals(investments, today)
-  const row = ({ cents: value, invested, dueDay }: InvestmentGroup['investments'][number]) =>
-    html`<li class="flex items-baseline justify-between gap-4 border-b border-line py-3 last:border-0"><span class="min-w-0"><span class="block">${dueDay ? `Vence em ${fullDay(dueDay)}` : 'Sem vencimento'}</span>${invested === null ? '' : html`<span class="block text-sm text-muted tabular-nums">Aplicado ${money(invested, currency)}</span>`}</span><span class="shrink-0 font-medium tabular-nums">${money(value, currency)}</span></li>`
+  const row = (investment: InvestmentGroup['investments'][number]) => {
+    const { invested, dueDay } = investment
+    return html`<li class="flex items-baseline justify-between gap-4 border-b border-line py-3 last:border-0"><span class="min-w-0"><span class="block">${dueDay ? `Vence em ${fullDay(dueDay)}` : 'Sem vencimento'}</span>${invested === null ? '' : html`<span class="block text-sm text-muted tabular-nums">Aplicado ${money(invested, currency)}</span>`}</span><span class="shrink-0 font-medium tabular-nums">${money(grossOf(investment), currency)}</span></li>`
+  }
   return sheet({
     key: 'investment',
     title: name,
     isOpening: true,
     content: html`<p class="text-muted">${institution}, ${KIND_NAMES[kind].toLowerCase()}</p>${due ? html`<p class="text-sm text-muted">Só o que o filtro mostra: ${DUE_LABELS[due].toLowerCase()}.</p>` : ''}
-<div><span class="block text-sm text-muted">Vale hoje, sem os impostos</span><strong class="text-3xl font-semibold tabular-nums text-saved [font-stretch:120%]">${money(cents, currency)}</strong>
+<div><span class="block text-sm text-muted">Vale hoje</span><strong class="text-3xl font-semibold tabular-nums text-saved [font-stretch:120%]">${money(totals.gross, currency)}</strong>${netNote(totals, currency)}
 ${facts(totals, investments.length, currency)}</div>
 ${investments.length > 1 ? html`<section><h3 class="font-medium">${investmentCount(investments.length)}</h3><ul id="investment-parts">${investments.map(row)}</ul></section>` : ''}`,
   })

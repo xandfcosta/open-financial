@@ -119,10 +119,56 @@ test('o total e as datas do banco valem mais do que a conta feita aqui', () => {
   assert.equal(currentBillCents(cardBills(account, transactions, '2026-12-06'), '2026-12-06'), 1200)
 })
 
-test('a fatura do banco que atrasa continua aberta até o vencimento previsto', () => {
-  const account = { ...card, bills: [bill('2026-12', 1, { closeDay: '2026-11-28' })] }
-  assert.equal(shown(account, [], '2027-01-05')[0], '2027-01 open 0')
-  assert.equal(shown(account, [], '2027-01-06')[0], '2027-02 open 0')
+test('passado o dia previsto, a fatura fecha sem esperar o banco, e a seguinte abre', () => {
+  const account = { ...card, bills: [bill('2026-12', 1, { closeDay: '2026-11-28', paid: 1 })] }
+  const transactions = [
+    buy('1', '2026-12-20', 900, { billMonth: '2027-01' }),
+    // O banco ainda não disse a fatura: vale o dia.
+    buy('2', '2026-12-28', 50),
+  ]
+  assert.deepEqual(shown(account, transactions, '2026-12-27'), [
+    '2027-02 next 50',
+    '2027-01 open 900',
+    '2026-12 paid 1',
+  ])
+  assert.deepEqual(shown(account, transactions, '2026-12-28'), [
+    '2027-02 open 50',
+    '2027-01 closed 900',
+    '2026-12 paid 1',
+  ])
+  const awaited = (today: string, bills = account.bills) =>
+    cardBills({ ...account, bills }, transactions, today).map(({ isAwaited }) => Boolean(isAwaited))
+  assert.deepEqual(awaited('2026-12-27'), [false, false, false])
+  assert.deepEqual(awaited('2026-12-28'), [false, true, false])
+  // Ela ainda está para pagar, e continua depois que o banco a confirma, com o total dele.
+  assert.equal(currentBillCents(cardBills(account, transactions, '2026-12-28'), '2026-12-28'), 950)
+  const confirmed = [...account.bills, bill('2027-01', 910, { closeDay: '2026-12-28' })]
+  assert.deepEqual(shown({ ...account, bills: confirmed }, transactions, '2026-12-30'), [
+    '2027-02 open 50',
+    '2027-01 closed 910',
+    '2026-12 paid 1',
+  ])
+  assert.deepEqual(awaited('2026-12-30', confirmed), [false, false, false])
+  // Fechou antes do previsto: a do banco vale na hora.
+  assert.equal(shown({ ...account, bills: confirmed }, transactions, '2026-12-26')[0], '2027-02 open 50')
+  // Sem faturas do banco, não há o que esperar dele.
+  const own = { ...card, billDays: { closeDay: 28, dueDay: 5 } }
+  assert.equal(cardBills(own, transactions, '2026-12-28')[1].isAwaited, false)
+})
+
+test('a fatura leva o nome do mês em que fecha: o do banco ou, sem ele, o previsto', () => {
+  const names = (account: Account, transactions: Transaction[] = []) =>
+    cardBills(account, transactions, '2026-12-10').map(({ month, closingMonth }) => [month, closingMonth])
+  const bills = [bill('2026-11', 1), bill('2026-12', 1, { closeDay: '2026-11-28' })]
+  assert.deepEqual(names({ ...card, bills }), [
+    ['2027-01', '2026-12'],
+    ['2026-12', '2026-11'],
+    ['2026-11', '2026-10'],
+  ])
+  // Fecha e vence no mesmo mês.
+  assert.deepEqual(names({ ...card, billDays: { closeDay: 3, dueDay: 10 } }), [['2027-01', '2027-01']])
+  // Sem os dias, não se inventa um.
+  assert.deepEqual(names(card, [buy('1', '2026-12-01', 1, { billMonth: '2027-01' })]), [['2027-01', undefined]])
 })
 
 test('o pagamento da fatura anterior e outra moeda não entram na soma, e o estorno entra', () => {
@@ -142,7 +188,9 @@ test('o pagamento da fatura anterior e outra moeda não entram na soma, e o esto
 test('sem os dias, só aparece a fatura que o banco disse, e nenhuma data é inventada', () => {
   assert.deepEqual(cardBills(card, [buy('1', '2026-12-01', 1000)], '2026-12-10'), [])
   const known = cardBills(card, [buy('1', '2026-12-01', 1000, { billMonth: '2027-01' })], '2026-12-10')
-  assert.deepEqual(known, [{ month: '2027-01', status: 'open', cents: 1000, isFromBank: false }])
+  assert.deepEqual(known, [
+    { month: '2027-01', closingMonth: undefined, status: 'open', cents: 1000, isFromBank: false, isAwaited: false },
+  ])
 })
 
 test('a fatura e o mês da compra viram evento só quando mudam', () => {

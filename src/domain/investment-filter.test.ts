@@ -61,6 +61,13 @@ test('pelo vencimento, a linha fica só com as aplicações que servem', () => {
   ])
 })
 
+test('a linha filtrada pelo vencimento soma o valor antes dos impostos', () => {
+  const [taxed] = [group('CDB Inventado', ['2027-02-28', null])]
+  taxed.investments[0].gross = 1050
+  const [found] = filterInvestments([taxed], { ...NO_INVESTMENT_FILTER, due: 'month' }, TODAY)
+  assert.equal(found.cents, 1050)
+})
+
 test('a ordem é pelo valor ou pelo próximo vencimento, com as que não vencem no fim', () => {
   const names = (order: InvestmentOrder) => sortInvestments(groups, order, TODAY).map(({ name }) => name.split(' ')[0])
   assert.deepEqual(names('largest'), ['CDB', 'Letra', 'Ação'])
