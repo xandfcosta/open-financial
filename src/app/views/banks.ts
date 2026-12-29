@@ -19,6 +19,8 @@ export type BanksData = {
 
 const passportLink = html`<a id="pluggy-passport" class="button-quiet" href="https://passport.pluggy.ai/" target="_blank" rel="noopener noreferrer">Abrir o Pluggy Passport</a>`
 
+const guideLink = html`<p class="text-sm"><a class="link" href="/pluggy.html">Ver o passo a passo</a></p>`
+
 const bankName = (bank: BankConnection) => bank.chosenName ?? automaticName(bank)
 
 function contents({ accounts, report }: BankConnection) {
@@ -44,7 +46,7 @@ export const bankSettings = ({ hasKey, connections, hasDevCredential, problem }:
     : ''
   return html`<section id="banks" class="panel space-y-3"><div class="flex items-center justify-between gap-4"><h2>Bancos</h2>
 <p class="text-sm ${hasKey ? 'font-medium text-good' : 'text-muted'}">${hasKey ? '✓ Pluggy conectado' : 'Desconectado'}</p></div>
-${hasKey ? '' : html`<p class="text-sm text-muted">O Pluggy lê seus bancos para o app. Você conecta os bancos no site dele e traz a chave para cá.</p>`}
+${hasKey ? '' : html`<p class="text-sm text-muted">O Pluggy lê seus bancos para o app. Você conecta os bancos no site dele e traz a chave para cá.</p>${guideLink}`}
 ${connections.length ? html`<ul>${connections.map(bankRow)}</ul>` : ''}
 ${hasKey && !connections.length ? html`<p>Nenhum banco ainda. Adicione o primeiro para ver suas contas.</p>` : ''}
 ${problem ? problemText('banks-problem', problem) : ''}
@@ -65,7 +67,8 @@ export const keySheet = (hasKey: boolean) =>
     key: 'pluggy-key',
     title: hasKey ? 'Trocar chave do Pluggy' : 'Conectar ao Pluggy',
     isOpening: true,
-    content: html`<p class="text-muted">Os dois campos estão no Pluggy Passport.${hasKey ? ' Os bancos já adicionados continuam.' : ''}</p>
+    content: html`<p class="text-muted">Os dois campos aparecem no Pluggy Passport, em Acesso via API. O Client Secret só aparece ao criar o acesso.${hasKey ? ' Os bancos já adicionados continuam.' : ''}</p>
+${guideLink}
 ${passportLink}
 <form id="key-form" class="space-y-4" data-init="$_key_ready = el.checkValidity()" data-indicator:_checking_key data-on:input="$_key_ready = el.checkValidity()" data-on:submit="@post('/credential', {contentType: 'form'})">
 <label class="block text-sm font-medium">Client ID <input class="field" name="clientId" required autocomplete="off" spellcheck="false"></label>
@@ -87,7 +90,8 @@ export const newBankSheet = () =>
     key: 'new-bank',
     title: 'Adicionar banco',
     isOpening: true,
-    content: html`<ol class="list-decimal space-y-1 pl-5"><li>Conecte o banco no Pluggy Passport.</li><li>Copie o Item ID da conexão nova.</li><li>Cole aqui.</li></ol>
+    content: html`<ol class="list-decimal space-y-1 pl-5"><li>Conecte o banco no Pluggy Passport e marque-o em Acesso via API.</li><li>Quando ele estiver disponível na API, copie o itemId.</li><li>Cole aqui.</li></ol>
+${guideLink}
 ${passportLink}
 <form id="bank-form" class="space-y-4" data-init="$_bank_ready = el.checkValidity()" data-indicator:_checking_bank data-on:input="$_bank_ready = el.checkValidity()" data-on:submit="@post('/banks', {contentType: 'form'})">
 <label class="block text-sm font-medium">Item ID <input class="field" name="itemId" required autocomplete="off" spellcheck="false"></label>

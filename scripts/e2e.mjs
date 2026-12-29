@@ -3678,6 +3678,7 @@ try {
       '/tags',
       '/settings',
       '/about.html',
+      '/pluggy.html',
       '/privacy.html',
       '/terms.html',
     ]) {
@@ -3719,6 +3720,7 @@ try {
   await check('privacidade e termos abrem pelos Ajustes e também sem o app', async () => {
     for (const [path, title] of [
       ['/about.html', 'Open Financial'],
+      ['/pluggy.html', 'Como conectar os seus bancos'],
       ['/privacy.html', 'Política de privacidade'],
       ['/terms.html', 'Termos de serviço'],
     ]) {
@@ -3730,8 +3732,12 @@ try {
       await page.click(`#about a[href="${path}"]`)
       await visible('h1', title)
     }
-    await page.click('nav a[href="/"]')
-    await page.locator('#overview').waitFor()
+    // Quem está com a folha da chave aberta chega ao passo a passo por ela, e volta aos Ajustes.
+    await page.goto(BASE + '/settings')
+    await page.click('#change-key, #connect-pluggy')
+    await page.click('dialog a[href="/pluggy.html"]')
+    await page.click('main a[href="/settings"]')
+    await page.locator('#settings').waitFor()
   })
   await check('CSP sem unsafe e página desconhecida', async () => {
     const [csp, status] = await page.evaluate(async () => [
@@ -3751,6 +3757,7 @@ try {
         ['desktop', 1280, 860, '/'],
         ['mobile-settings', 390, 844, '/settings'],
         ['mobile-about', 390, 844, '/about.html'],
+        ['mobile-pluggy', 390, 844, '/pluggy.html'],
         ['mobile-privacy', 390, 844, '/privacy.html'],
         ['desktop-terms', 1280, 860, '/terms.html'],
         ['mobile-tags', 390, 844, '/tags'],

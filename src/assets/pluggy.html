@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="Passo a passo para criar a conta no Pluggy, gerar a chave e trazer os bancos para o app." />
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <title>Como conectar os seus bancos · Open Financial</title>
+  </head>
+  <body class="document">
+    <nav aria-label="Páginas">
+      <a href="/">Abrir o app</a>
+      <a href="/about.html">Sobre</a>
+      <a href="/privacy.html">Privacidade</a>
+      <a href="/terms.html">Termos</a>
+    </nav>
+    <main>
+      <h1>Como conectar os seus bancos</h1>
+      <p>Quem lê os bancos para o app é o Pluggy, uma empresa de Open Finance. Você cria uma conta lá, conecta os seus bancos e traz para o app uma chave e um código por banco.</p>
+      <p>Segundo o Pluggy, é gratuito para ler os seus próprios dados, com até 5 conexões. O Open Financial não tem vínculo com o Pluggy.</p>
+
+      <h2>1. Crie a conta no Pluggy</h2>
+      <ol>
+        <li>Abra o <a href="https://passport.pluggy.ai/" rel="noopener">Pluggy Passport</a>.</li>
+        <li>Entre com Google, GitHub, Microsoft ou um código por e-mail. Não há senha para criar.</li>
+      </ol>
+
+      <h2>2. Conecte os bancos lá</h2>
+      <ol>
+        <li>No Passport, toque em <strong>Conectar e adicionar à carteira</strong> e escolha o banco.</li>
+        <li>Autorize no aplicativo ou no site do próprio banco. Só feche a tela dele depois de voltar ao Passport.</li>
+        <li>Para os outros bancos, abra <strong>Carteira</strong> e toque em <strong>Adicionar conexão</strong>.</li>
+      </ol>
+
+      <h2>3. Gere a chave</h2>
+      <ol>
+        <li>No Passport, abra <a href="https://passport.pluggy.ai/acesso-api" rel="noopener">Acesso via API</a>. Ele pode pedir para confirmar o seu CPF.</li>
+        <li>Crie um time pessoal, se ele pedir, e marque os bancos que o app vai ler.</li>
+        <li>Toque em <strong>Criar acesso</strong>. Aparecem o <strong>Client ID</strong> e o <strong>Client Secret</strong>.</li>
+        <li>Guarde os dois num gerenciador de senhas. O Client Secret <strong>só aparece uma vez</strong>, e você vai precisar dele em cada aparelho.</li>
+      </ol>
+      <p>O Client Secret abre os seus dados bancários. Não o mande para ninguém, nem em captura de tela.</p>
+
+      <h2>4. Traga a chave para o app</h2>
+      <ol>
+        <li>No Open Financial, abra <strong>Ajustes</strong> e toque em <strong>Conectar ao Pluggy</strong>.</li>
+        <li>Cole o Client ID e o Client Secret e toque em <strong>Conferir e guardar</strong>.</li>
+      </ol>
+
+      <h2>5. Adicione cada banco</h2>
+      <ol>
+        <li>No Passport, em <strong>Acesso via API</strong>, procure <strong>Conexões na API</strong>.</li>
+        <li>Espere o banco mostrar <strong>Disponível na API</strong> e copie o <strong>itemId</strong> que fica embaixo dele.</li>
+        <li>No app, em <strong>Ajustes</strong>, toque em <strong>Adicionar banco</strong>, cole o código e toque em <strong>Conferir e adicionar</strong>.</li>
+        <li>Repita para cada banco. A primeira leitura pode levar um minuto.</li>
+      </ol>
+      <p><a class="button" href="/settings">Abrir os Ajustes</a></p>
+
+      <h2>Depois</h2>
+      <ul>
+        <li><strong>Um banco novo:</strong> conecte-o na Carteira e marque-o em Acesso via API. Ele não entra sozinho. Depois, faça o passo 5.</li>
+        <li><strong>Outro aparelho:</strong> repita os passos 4 e 5 nele, com a mesma chave e os mesmos códigos.</li>
+        <li><strong>Perdeu o Client Secret:</strong> gere outro em Acesso via API. O antigo pode parar de funcionar, então troque a chave em todos os aparelhos, em Ajustes.</li>
+        <li><strong>A autorização vence:</strong> quando o Pluggy informa a data, ela aparece ao tocar no banco, em Ajustes. Renove no Passport antes dela.</li>
+      </ul>
+
+      <h2>Não deu certo?</h2>
+      <ul>
+        <li><strong>A chave foi recusada:</strong> confira se copiou os dois campos inteiros, sem espaços.</li>
+        <li><strong>O banco não foi encontrado:</strong> confira se ele está marcado em Acesso via API e se já mostra “Disponível na API”.</li>
+        <li><strong>As telas do Pluggy estão diferentes:</strong> elas podem ter mudado desde dezembro de 2026. Veja o <a href="https://passport.pluggy.ai/api-guide" rel="noopener">guia do próprio Pluggy</a>.</li>
+      </ul>
+    </main>
+  </body>
+</html>

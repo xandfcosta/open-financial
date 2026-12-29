@@ -31,14 +31,12 @@ Dois limites para conhecer antes de usar:
 
 ## Como começar
 
-Você precisa de uma conta no Pluggy. É um serviço de outra empresa, com termos e preços próprios.
+Você precisa de uma conta no Pluggy, que é de outra empresa e tem termos próprios. Segundo ele, é gratuito para ler os
+seus próprios dados.
 
 1. Abra <https://open-financial.github.io> e instale o app pelo menu do navegador.
-2. Conecte os seus bancos no [Pluggy Passport](https://passport.pluggy.ai/).
-3. No app, em **Ajustes**, toque em **Conectar ao Pluggy** e cole o Client ID e o Client Secret que estão lá.
-4. Toque em **Adicionar banco** e cole o Item ID da conexão. Repita para cada banco.
-5. Se quiser usar mais de um aparelho, conecte o Google Drive em **Ajustes**. Enquanto o app estiver em teste no
-   Google, só as contas cadastradas por quem o mantém conseguem conectar. O resto funciona sem isso.
+2. Conecte os seus bancos ao app com o [passo a passo do Pluggy](https://open-financial.github.io/pluggy.html).
+3. Se quiser usar mais de um aparelho, conecte o Google Drive em **Ajustes**. É opcional.
 
 ## O que esperar
 

@@ -66,6 +66,7 @@ ${eraseProblem()}
 /** Páginas estáticas de src/assets: abrem também para quem não tem o app, como o Google pede. */
 const ABOUT_PAGES = [
   { href: '/about.html', label: 'O que é o Open Financial' },
+  { href: '/pluggy.html', label: 'Como conectar os seus bancos' },
   { href: '/privacy.html', label: 'Política de privacidade' },
   { href: '/terms.html', label: 'Termos de serviço' },
 ]
