@@ -9,7 +9,7 @@ O dono quer ver num lugar só o que se repete todo mês, como assinaturas e cont
 O nome é a única pista em comum, e alguns bancos põem nele a data ou um código, que mudam a cada mês.
 
 A primeira versão punha na lista tudo o que a regra achava. Com os dados reais, ela marcou transferências que não são
-recorrentes: ir três meses seguidos para a mesma pessoa não diz por que o dinheiro foi.
+recorrentes: repetir o destinatário por alguns meses não diz por que o dinheiro foi.
 
 ## Decisão
 

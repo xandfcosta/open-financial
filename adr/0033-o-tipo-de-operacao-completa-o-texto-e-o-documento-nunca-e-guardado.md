@@ -9,7 +9,7 @@ O Pluggy manda, em cada transação, o tipo da operação e quem está nas duas 
 sugeria "Nunca contar" ([0028](0028-o-dono-manda-nunca-contar-as-de-mesmo-nome.md)) só pelo texto, que muda de banco para
 banco.
 
-Em duas conexões reais ([medições](../docs/medicoes.md)):
+Em conexões reais ([medições](../docs/medicoes.md)):
 
 - a aplicação feita à mão tem o mesmo tipo da automática;
 - um banco manda a aplicação com o tipo do resgate;

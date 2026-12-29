@@ -7,8 +7,8 @@
 
 O combinado era o dono cadastrar o dia do fechamento, e a compra do próprio dia entrar na fatura que fecha.
 Num cartão real, pelo Meu Pluggy, o banco informou mais do que se esperava: as faturas fechadas, com total e
-datas, e o mês da fatura de cada compra. O fechamento mudou de dia entre um mês e outro, e nenhuma das 12
-compras feitas no dia do fechamento entrou na fatura que fechava: todas foram para a seguinte.
+datas, e o mês da fatura de cada compra. O fechamento mudou de dia entre um mês e outro, e nenhuma
+compra feita no dia do fechamento entrou na fatura que fechava: todas foram para a seguinte.
 
 ## Decisão
 

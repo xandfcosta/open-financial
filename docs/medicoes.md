@@ -25,32 +25,32 @@ Chromium 155 de desktop, sem interface, em Linux.
 | Datas do Pluggy com bancos reais, pelo Meu Pluggy | a hora da compra ou 03:00 UTC; nenhuma às 00:00 UTC |
 | Datas das parcelas num cartão real | a primeira na compra, as outras quando a fatura vira |
 | Detalhes de um cartão real, pelo Meu Pluggy | limite, disponível, mínimo, vencimento e bandeira vieram; o fechamento, não |
-| Faturas de um cartão real (`/bills`) | 16, todas com fechamento e vencimento, às 00:00 UTC |
-| Mês da fatura dado a cada compra (`billForecastDate`) | igual ao mês do vencimento nas 246 compras já faturadas |
-| Soma das compras contra o total do banco | 12 de 16 faturas ao centavo, 2 por centavos; as 2 mais antigas têm compras fora do período lido |
-| Compra no dia do fechamento, num cartão real | na fatura seguinte, 12 de 12 |
-| Dia do fechamento, num cartão real | 4 dias diferentes em 16 faturas |
-| Investimentos de duas conexões reais (`/v2/investments`) | 5 e 48, das quais 14 já resgatadas e zeradas |
-| Valor da aplicação (`balance`) | líquido nas 39 em aberto: o bruto menos os impostos |
-| Compras de CDB contra as aplicações que saem da conta | 26 e 26, nos mesmos 18 dias |
-| Rendimento dos CDBs pelo valor aplicado (`amountOriginal`) | de 13,5% a 14,5% ao ano, como o CDI |
-| `operationType` em três contas correntes reais | em todas as 514 transações; no cartão, sempre "pagamento" nas compras |
+| Faturas de um cartão real (`/bills`) | todas com fechamento e vencimento, às 00:00 UTC |
+| Mês da fatura dado a cada compra (`billForecastDate`) | igual ao mês do vencimento em todas as compras já faturadas |
+| Soma das compras contra o total do banco | quase todas as faturas ao centavo ou por centavos; as mais antigas têm compras fora do período lido |
+| Compra no dia do fechamento, num cartão real | sempre na fatura seguinte |
+| Dia do fechamento, num cartão real | muda alguns dias de uma fatura para outra |
+| Investimentos em conexões reais (`/v2/investments`) | os já resgatados continuam vindo, zerados |
+| Valor da aplicação (`balance`) | líquido em todas as em aberto: o bruto menos os impostos |
+| Compras de CDB contra as aplicações que saem da conta | uma para uma, nos mesmos dias |
+| Rendimento dos CDBs pelo valor aplicado (`amountOriginal`) | perto do CDI, como se esperava |
+| `operationType` em contas correntes reais | em todas as transações; no cartão, sempre "pagamento" nas compras |
 | Aplicação feita à mão contra a automática | os mesmos tipos; num banco, a aplicação vem com o tipo do resgate |
-| Nome da outra ponta nas mesmas contas | em 236 de 514; em parte deles, com CPF ou CNPJ junto |
+| Nome da outra ponta nas mesmas contas | em cerca de metade das transações; em parte delas, com CPF ou CNPJ junto |
 | Cheque especial e aplicação automática em contas reais | informados, inclusive como zero |
 | `providerId` no fluxo básico do sandbox | ausente, como documentado |
-| `providerId` em quatro contas reais, pelo Meu Pluggy | ausente nas 794 transações |
-| ID do Pluggy no fechamento da fatura de um cartão real | não mudou em 3 fechamentos: as 52 compras lidas antes deles continuam com o mesmo |
-| As mesmas contas reais lidas por dois aparelhos | 794 transações, todas com o mesmo ID nos dois |
-| Frequência de atualização de duas conexões do Meu Pluggy | uma vez por dia, 24 horas depois da anterior; a hora escorrega alguns minutos por dia |
-| Demora entre a compra no cartão e ela aparecer | até 3 dias, nas mesmas 52 compras |
-| Transações reais cujo dia em UTC não é o de Brasília | 92 de 794, todas feitas à noite |
-| Página do `/v2/transactions` | sempre de 500, sem como mudar; a maior conta real tem 464 e cabe numa só |
-| Continuar a lista real a partir do meio, com o cursor | sem falta nem repetição, em 9 pontos de duas contas |
+| `providerId` em contas reais, pelo Meu Pluggy | ausente em todas as transações |
+| ID do Pluggy no fechamento da fatura de um cartão real | não mudou em 3 fechamentos: as compras lidas antes deles continuam com o mesmo |
+| As mesmas contas reais lidas por dois aparelhos | todas as transações com o mesmo ID nos dois |
+| Frequência de atualização das conexões do Meu Pluggy | uma vez por dia, 24 horas depois da anterior; a hora escorrega alguns minutos por dia |
+| Demora entre a compra no cartão e ela aparecer | até 3 dias |
+| Transações reais cujo dia em UTC não é o de Brasília | cerca de uma em cada dez, todas feitas à noite |
+| Página do `/v2/transactions` | sempre de 500, sem como mudar; cada conta real conferida cabe numa só |
+| Continuar a lista real a partir do meio, com o cursor | sem falta nem repetição, em vários pontos |
 | `/transactions` por página | já desligado: responde 410 |
 | Login e gravação no Google Drive de verdade | passou, em teste manual |
 | Arquivo gravado num aparelho e lido em outro | passou, no Drive de verdade |
-| Juntar no Drive de verdade os 26 arquivos de um aparelho | viraram um, com os 2.550 eventos; o que foi para a lixeira ainda é lido pelo ID |
+| Juntar no Drive de verdade os 26 arquivos de um aparelho | viraram um, com todos os eventos; o que foi para a lixeira ainda é lido pelo ID |
 | Baixar o histórico de quatro aparelhos do Drive, com 67 arquivos e 1,6 MB | de 3,6 a 5,6 s; só os quatro maiores, cerca de 1 s |
 | Renovar o acesso com `prompt=none`, com várias contas abertas | recusado: `interaction_required` |
 | O mesmo, indicando a conta em `login_hint` | renovou sem tela |
