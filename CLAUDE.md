@@ -146,7 +146,8 @@ errada; não contorne a regra com `biome-ignore`.
 - Falha de sincronização nunca apaga dado local.
 
 **Google Drive** ([0006](adr/0006-o-drive-transporta-eventos-em-arquivos-imutaveis.md))
-- Só a permissão `drive.file`. Arquivo de eventos nunca é alterado nem apagado.
+- Só a permissão `drive.file`. Arquivo de eventos nunca é alterado. Só vai para a lixeira o que foi juntado em outro, depois
+  de relido no Drive (`joinFiles`, [0036](adr/0036-o-app-junta-os-arquivos-pequenos-do-drive.md)).
 - Mudança do dono chama `checkSoon`; o que o app faz sozinho chama `check`, que não mostra
   erro. `run` é para o toque do dono e para a sincronização.
 - Trocar de conta apaga o que se sabia do Drive (`connectDrive`) e só acontece sem troca em andamento:

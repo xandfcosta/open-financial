@@ -167,9 +167,11 @@ export const ledger: Ledger = {
   events: async () => (await database()).getAll('events'),
   size: async () => (await database()).count('events'),
 
+  ownDevice: () => readValue<string>('device.id'),
+
   async heldSpans() {
     const held = new Map(Object.entries((await readValue<ReceivedSpans>(RECEIVED)) ?? {}))
-    const device = await readValue<string>('device.id')
+    const device = await ledger.ownDevice()
     const through = device && (await clocksOf(device)).at(-1)
     if (device && through) held.set(device, [{ after: 0, through }])
     return held

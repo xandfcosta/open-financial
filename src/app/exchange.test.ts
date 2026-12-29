@@ -32,7 +32,7 @@ function setup({ total = 0, files = [] as { name: string; content: string }[] } 
     files,
     downloads: [] as string[],
     /** Roda antes de cada pedido ao Drive. Serve para falhar ou para mudar algo no meio. */
-    before: async (_request: 'marker' | 'news' | 'list' | 'read' | 'create', _name?: string) => {},
+    before: async (_request: 'marker' | 'news' | 'list' | 'read' | 'create' | 'trash', _name?: string) => {},
   }
   const clock = { now: 50 }
   const inDrive = () => JSON.stringify(drive.files.map((file) => file.name))
@@ -40,6 +40,7 @@ function setup({ total = 0, files = [] as { name: string; content: string }[] } 
   const deps = {
     now: () => clock.now,
     ledger: {
+      ownDevice: async () => 'phone',
       heldSpans: async () =>
         new Map([...received, ...(own.length ? [['phone', [{ after: 0, through: own.length }]] as const] : [])]),
       eventsOf: async (device: string, { after, through }: Span, limit: number) =>
@@ -88,6 +89,11 @@ function setup({ total = 0, files = [] as { name: string; content: string }[] } 
       createEventFile: async (_token: string, _folderId: string, name: string, content: string) => {
         await drive.before('create', name)
         drive.files.push({ name, content })
+        return name
+      },
+      trashEventFile: async (_token: string, id: string) => {
+        await drive.before('trash', id)
+        drive.files = drive.files.filter((file) => file.name !== id)
       },
     },
   } as unknown as ExchangeDeps
@@ -391,4 +397,117 @@ test('sem acesso, a consulta não faz nada', async () => {
   const { deps, exchange, requests } = setup({ total: 1 })
   await disconnectDrive(deps.secrets, deps.driveReports)
   assert.deepEqual(await requests(exchange.check), [])
+})
+
+const all = (name: string, count: number) => Array.from({ length: count }, (_, i) => fileOf(name, i, i + 1))
+
+test('com muitos arquivos, o aparelho junta os seus num só, e ninguém baixa nem recria os antigos', async () => {
+  const { exchange, drive, grow, names, report } = setup({ total: 20, files: all('phone', 19) })
+  await exchange.run()
+  assert.equal(names().length, 20)
+  grow()
+  await exchange.run()
+  assert.deepEqual(names(), ['phone-000020-000021.json', 'phone-000000-000021.json'])
+  assert.deepEqual(report(), { finishedAt: 50 })
+  await exchange.run()
+  assert.equal(names().length, 2)
+
+  // Outro aparelho que já tinha tudo, e um que nunca viu nada.
+  const reader = setup({ files: drive.files })
+  await reader.exchange.run()
+  assert.equal(new Set(reader.receivedIds()).size, 21)
+  const upToDate = setup({ files: all('phone', 21) })
+  await upToDate.exchange.run()
+  upToDate.drive.files = [...drive.files]
+  upToDate.drive.downloads = []
+  await upToDate.exchange.run()
+  assert.deepEqual(upToDate.drive.downloads, [])
+  assert.deepEqual(upToDate.names(), names())
+})
+
+test('os de outro aparelho só são juntados quando passam muito, e só no trecho que este tem', async () => {
+  const some = setup({ files: all('desktop', 39) })
+  await some.exchange.run()
+  assert.equal(some.names().length, 39)
+  const many = setup({ files: [...all('desktop', 40), fileOf('desktop', 50, 60)] })
+  await many.exchange.run()
+  assert.deepEqual(many.names(), ['desktop-000050-000060.json', 'desktop-000000-000040.json'])
+})
+
+test('um arquivo cheio não é refeito nem relido, e só o resto é juntado de novo', async () => {
+  const { exchange, drive, grow, names, requests } = setup({ total: 5000 })
+  await exchange.run()
+  for (let i = 0; i < 20; i++) {
+    grow()
+    await exchange.run()
+  }
+  assert.equal(names().length, 21)
+  const made = await requests(exchange.run)
+  assert.deepEqual(names(), ['phone-000000-005000.json', 'phone-005000-005020.json'])
+  assert.deepEqual(drive.downloads, ['phone-005000-005020.json'])
+  assert.equal(made.filter((request) => request === 'trash').length, 20)
+})
+
+test('nada sai do Drive se o arquivo junto não voltar igual', async () => {
+  const { deps, exchange, drive, names, report } = setup({ total: 20, files: all('phone', 20) })
+  const { readEventFile } = deps.drive
+  deps.drive.readEventFile = async (token, id) => (await readEventFile(token, id)).slice(0, -5)
+  await exchange.run()
+  assert.equal(names().length, 21)
+  assert.deepEqual(report(), { finishedAt: 50 })
+  // Na vez seguinte ele usa o que já criou, em vez de enviar outro.
+  deps.drive.readEventFile = readEventFile
+  await exchange.run()
+  assert.deepEqual(names(), ['phone-000000-000020.json'])
+  assert.deepEqual(drive.downloads, ['phone-000000-000020.json', 'phone-000000-000020.json'])
+})
+
+test('interromper a junção em qualquer etapa não perde nada nem avisa o dono', async () => {
+  for (const request of ['create', 'read', 'trash']) {
+    const { exchange, drive, names, report } = setup({ total: 25, files: all('phone', 25) })
+    let calls = 0
+    drive.before = async (current) => {
+      if (current === request && ++calls === (request === 'trash' ? 4 : 1)) throw new Error('sem internet')
+    }
+    await exchange.run()
+    assert.deepEqual(report(), { finishedAt: 50 }, request)
+    assert.equal(names().length, { create: 25, read: 26, trash: 22 }[request], request)
+    await exchange.run()
+    assert.deepEqual(names(), ['phone-000000-000025.json'], request)
+  }
+})
+
+test('com nomes repetidos, dois aparelhos ficam com o mesmo arquivo', async () => {
+  const { deps, exchange } = setup({ total: 20 })
+  const [whole] = [
+    fileOf(
+      'phone',
+      0,
+      20,
+      Array.from({ length: 20 }, (_, i) => i + 1),
+    ),
+  ]
+  let files = [
+    { id: 'b', ...whole },
+    { id: 'a', ...whole },
+    ...all('phone', 20).map((file) => ({ id: file.name, ...file })),
+  ]
+  deps.drive.listEventFiles = async () => files.map(({ id, name }) => ({ id, name }))
+  deps.drive.readEventFile = async (_token, id) => files.find((file) => file.id === id)!.content
+  deps.drive.trashEventFile = async (_token, id) => {
+    files = files.filter((file) => file.id !== id)
+  }
+  await exchange.run()
+  assert.deepEqual(
+    files.map(({ id }) => id),
+    ['a'],
+  )
+})
+
+test('o acesso recusado durante a junção vale como vencido', async () => {
+  const { deps, exchange, drive } = setup({ total: 20, files: all('phone', 20) })
+  drive.before = failOn('trash', new DriveAccessRefused('recusado'))
+  await exchange.run()
+  const status = await driveStatus(deps)
+  assert.ok(status.connected && status.expired)
 })

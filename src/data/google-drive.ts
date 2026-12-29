@@ -25,7 +25,7 @@ Esta pasta é o banco de dados que os seus aparelhos dividem. O app cuida dela s
 
 - \`eventos/\`: o histórico, com uma pasta para cada aparelho. Cada arquivo é um pedaço dele e
   nunca muda depois de enviado. Pode abrir e copiar, mas não edite: o app recusa um arquivo
-  alterado.
+  alterado. De tempos em tempos, o app junta os pequenos num só e manda os antigos para a lixeira.
 - Arquivos \`.json\` soltos aqui são de versões antigas do app e continuam valendo.
 
 Você pode mover ou renomear pastas, porque o app acha os arquivos por uma marca. Um arquivo
@@ -93,11 +93,12 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
     const boundary = 'of-' + crypto.randomUUID()
     const part = (partType: string, text: string) =>
       `--${boundary}\r\nContent-Type: ${partType}; charset=UTF-8\r\n\r\n${text}\r\n`
-    await request('envio', token, '/upload/drive/v3/files?uploadType=multipart&fields=id', {
+    const created = await request('envio', token, '/upload/drive/v3/files?uploadType=multipart&fields=id', {
       method: 'POST',
       headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
       body: part('application/json', JSON.stringify(metadata)) + part(type, content) + `--${boundary}--`,
     })
+    return ((await created.json()) as { id: string }).id
   }
 
   async function openEventsFolder(token: string) {
@@ -199,6 +200,14 @@ export function createGoogleDrive({ clientId, redirectUri, loginUrl, apiUrl }: O
         'application/json',
         json,
       ),
+
+    async trashEventFile(token, id) {
+      await request('limpeza', token, `/drive/v3/files/${encodeURIComponent(id)}?fields=id`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trashed: true }),
+      })
+    },
 
     async newsMarker(token) {
       const response = await request('consulta de novidades', token, '/drive/v3/changes/startPageToken')

@@ -149,3 +149,16 @@ test('o endereço da pasta é o da que o app criou', async () => {
   await drive.openFolder('t', 'phone')
   assert.equal(await drive.folderUrl('t'), 'https://drive.google.com/drive/folders/1')
 })
+
+test('o arquivo dispensável vai para a lixeira, e não é apagado', async () => {
+  const requests: { address: string; init: RequestInit }[] = []
+  mock.method(globalThis, 'fetch', async (address: string, init: RequestInit) => {
+    requests.push({ address, init })
+    return Response.json({ id: 'a/1' })
+  })
+  await drive.trashEventFile('t', 'a/1')
+  assert.equal(requests.length, 1)
+  assert.equal(new URL(requests[0].address).pathname, '/drive/v3/files/a%2F1')
+  assert.equal(requests[0].init.method, 'PATCH')
+  assert.deepEqual(JSON.parse(requests[0].init.body as string), { trashed: true })
+})

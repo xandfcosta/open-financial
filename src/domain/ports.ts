@@ -47,6 +47,8 @@ export interface Ledger {
   events(): Promise<LedgerEvent[]>
   /** Quantos eventos há. O histórico só cresce, então o mesmo número é o mesmo estado. */
   size(): Promise<number>
+  /** A identidade deste aparelho. Ausente antes do primeiro evento dele. */
+  ownDevice(): Promise<string | undefined>
   /** Os trechos que este aparelho tem por inteiro, de cada aparelho, inclusive dele mesmo. */
   heldSpans(): Promise<Map<string, Span[]>>
   /** Eventos que o aparelho `device` criou dentro do trecho, em ordem. */
@@ -106,8 +108,10 @@ export interface Drive {
   /** Os arquivos de eventos, de todos os aparelhos. */
   listEventFiles(token: string): Promise<{ id: string; name: string }[]>
   readEventFile(token: string, id: string): Promise<string>
-  /** Só cria: nenhum arquivo muda depois de enviado. */
-  createEventFile(token: string, folderId: string, name: string, json: string): Promise<void>
+  /** Só cria, e devolve o ID: nenhum arquivo muda depois de enviado. */
+  createEventFile(token: string, folderId: string, name: string, json: string): Promise<string>
+  /** Manda para a lixeira do Drive, de onde o dono ainda pode recuperar. */
+  trashEventFile(token: string, id: string): Promise<void>
   /** Um ponto na história do Drive, para depois perguntar o que mudou desde ele. */
   newsMarker(token: string): Promise<string>
   /** Algum arquivo do app surgiu, mudou ou sumiu desde `marker`? */

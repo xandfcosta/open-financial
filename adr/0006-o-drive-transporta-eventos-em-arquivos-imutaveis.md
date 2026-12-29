@@ -73,7 +73,8 @@ de outro; só recria o que sumiu.
   apagar no Drive não remove dados: antes é preciso desconectar os aparelhos.
 - Um aparelho novo não percebe que falta o último arquivo de outro. As transações ele
   recebe do banco; o que só existe no app espera o arquivo voltar.
-- Os arquivos se acumulam; juntá-los fica para quando o volume incomodar.
+- Os arquivos se acumulam, e o app junta os pequenos de tempos em tempos
+  ([0036](0036-o-app-junta-os-arquivos-pequenos-do-drive.md)).
 - Sincronizar não é backup: uma exclusão errada também se propaga, e se desfaz
   pelo histórico de eventos.
 
