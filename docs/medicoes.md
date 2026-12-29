@@ -50,6 +50,8 @@ Chromium 155 de desktop, sem interface, em Linux.
 | `/transactions` por página | já desligado: responde 410 |
 | Login e gravação no Google Drive de verdade | passou, em teste manual |
 | Arquivo gravado num aparelho e lido em outro | passou, no Drive de verdade |
+| Juntar no Drive de verdade os 26 arquivos de um aparelho | viraram um, com os 2.550 eventos; o que foi para a lixeira ainda é lido pelo ID |
+| Baixar o histórico de quatro aparelhos do Drive, com 67 arquivos e 1,6 MB | de 3,6 a 5,6 s; só os quatro maiores, cerca de 1 s |
 | Renovar o acesso com `prompt=none`, com várias contas abertas | recusado: `interaction_required` |
 | O mesmo, indicando a conta em `login_hint` | renovou sem tela |
 | O mesmo, numa página escondida dentro do app, no Chrome do computador | renovou em 0,6 s, sem sair da tela |

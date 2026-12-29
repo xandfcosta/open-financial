@@ -217,6 +217,7 @@ const google = {
   /** Pastas e o LEIA-ME. */
   others: [],
   files: [],
+  trash: [],
   /** Pedidos feitos à API, sem os de login. */
   requests: 0,
 }
@@ -245,6 +246,7 @@ const googleServer = createServer(async (req, res) => {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Headers': 'authorization, content-type',
+      'Access-Control-Allow-Methods': 'GET, POST, PATCH',
     })
     res.end(JSON.stringify(body))
   }
@@ -262,8 +264,16 @@ const googleServer = createServer(async (req, res) => {
   if (url.pathname === '/drive/v3/changes')
     return send({ changes: url.searchParams.get('pageToken') === driveMarker() ? [] : [{ fileId: 'algum' }] })
   if (url.pathname.startsWith('/drive/v3/files/')) {
+    // O Drive ainda entrega pelo ID o que está na lixeira.
+    const wanted = [...google.files, ...google.trash].find((sent) => url.pathname.endsWith('/' + sent.id))
+    if (req.method === 'PATCH') {
+      if (JSON.parse(body).trashed !== true) return send({}, 400)
+      google.files = google.files.filter((sent) => sent !== wanted)
+      google.trash.push(wanted)
+      return send({ id: wanted.id })
+    }
     google.downloads++
-    return send(google.files.find((sent) => url.pathname.endsWith('/' + sent.id)).content)
+    return send(wanted.content)
   }
   if (url.pathname.startsWith('/upload/')) {
     await new Promise((resolve) => setTimeout(resolve, google.uploadDelay))
@@ -2379,6 +2389,59 @@ try {
     const back = google.files.at(-1)
     expect(back.name === lost.name, back.name)
     expect(JSON.stringify(back.content) === JSON.stringify(lost.content), 'voltou diferente')
+  })
+  await check('o aparelho junta os seus arquivos pequenos, e o outro não percebe', async () => {
+    const deviceOf = () =>
+      page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            indexedDB.open('open-financial').onsuccess = ({ target: { result: db } }) => {
+              db.transaction('values').objectStore('values').get('device.id').onsuccess = ({ target: { result } }) => {
+                db.close()
+                resolve(result)
+              }
+            }
+          }),
+      )
+    use(first)
+    const device = await deviceOf()
+    const filesOf = () => google.files.filter(({ name }) => name.startsWith(device))
+    const own = (await events()).filter((event) => event.device === device).sort((a, b) => a.clock - b.clock)
+    expect(own.length > 30, own.length + ' eventos')
+    // O histórico do primeiro aparelho, em pedaços de um evento e um último com o resto.
+    const [{ content: model, appProperties, parents }] = filesOf()
+    const small = own.slice(0, 30).map(({ clock }, i) => {
+      const after = i ? own[i - 1].clock : 0
+      const through = i === 29 ? own.at(-1).clock : clock
+      const pad = (value) => String(value).padStart(6, '0')
+      const inside = own.filter((event) => event.clock > after && event.clock <= through)
+      return {
+        id: 'pequeno-' + i,
+        name: `${device}-${pad(after)}-${pad(through)}.json`,
+        appProperties,
+        parents,
+        content: { ...model, after, through, events: inside },
+      }
+    })
+    google.files = [...google.files.filter(({ name }) => !name.startsWith(device)), ...small]
+    google.trash = []
+    const [before, history] = [await projection(), await eventIds()]
+    await exchange()
+    expect(filesOf().length === 1, 'ficaram ' + filesOf().length + ' arquivos')
+    expect(google.trash.length === 30, google.trash.length + ' na lixeira')
+    expect(filesOf()[0].content.events.length === own.length, 'o arquivo junto não tem tudo')
+    use(second)
+    const { downloads } = google
+    const names = () =>
+      google.files
+        .map(({ name }) => name)
+        .sort()
+        .join()
+    const joined = names()
+    await exchange()
+    expect(google.downloads === downloads, 'o outro aparelho baixou o que já tinha')
+    expect(names() === joined, 'o outro aparelho mexeu nos arquivos')
+    expect((await projection()) === before && (await eventIds()) === history, 'os dados mudaram')
   })
   await check('arquivo inválido do Drive é avisado e não altera nada', async () => {
     const before = await projection()

@@ -15,8 +15,14 @@ import { isHeld, whenFree } from './locks.ts'
 const LOCK = 'drive'
 // Cada lote é gravado por inteiro antes do próximo, então interromper não perde o que já chegou.
 const FILES_PER_BATCH = 20
+// Um de cada vez leva quase um segundo por arquivo, e a sincronização espera.
+const TRASHED_PER_BATCH = 5
 // Mantém o arquivo bem abaixo dos 5 MB que o Drive aceita num envio simples.
 const EVENTS_PER_FILE = 5000
+// Com quantos arquivos dispensáveis vale juntar. Os de outro aparelho esperam mais: quem está em uso junta os seus
+// antes disso, e só sobram os do que foi abandonado.
+const OWN_FILES_TO_JOIN = 20
+const OTHER_FILES_TO_JOIN = 40
 // Junta num arquivo só as escolhas feitas em seguida.
 const SEND_AFTER_MS = 3000
 const FIRST_PAUSE_MS = 60_000
@@ -111,6 +117,10 @@ export function createExchange(deps: ExchangeDeps, sendAfterMs = SEND_AFTER_MS):
 
 const asText = (held: Map<string, Span[]>) => JSON.stringify([...held])
 
+/** O Drive recusou o acesso ou o app, ou pediu calma: insistir agora não adianta. */
+const stopsExchange = (error: unknown) =>
+  [DriveAccessRefused, DriveAppRefused, DriveOverloaded].some((kind) => error instanceof kind)
+
 /** Os trechos que os arquivos do Drive cobrem, de cada aparelho. */
 function spansIn(files: DriveFile[]) {
   const spans = new Map<string, Span[]>()
@@ -145,6 +155,7 @@ async function exchangeOnce(
     const finishedAt = problems.length ? (await driveReports.last())?.finishedAt : now()
     const settled = { marker, held: asText(held) }
     await driveReports.save({ finishedAt, problem: problems.join(' ') || undefined, settled, delivered: [...held] })
+    if (!problems.length) await tidy(deps, { token, files, held })
   } catch (error) {
     await reportFailure(deps, token, error as Error, { quiet, problems })
   }
@@ -200,7 +211,7 @@ async function receive(
       await ledger.receive(valid)
     }
   } catch (error) {
-    if ([DriveAccessRefused, DriveAppRefused, DriveOverloaded].some((kind) => error instanceof kind)) throw error
+    if (stopsExchange(error)) throw error
     return { problems, failure: error as Error }
   }
   return { problems }
@@ -227,14 +238,75 @@ async function sendSpan(
   { token, device, span }: { token: string; device: string; span: Span },
 ) {
   const folderId = await drive.openFolder(token, device)
+  for await (const { name, content } of filesFor(ledger, device, span))
+    await drive.createEventFile(token, folderId, name, content)
+}
+
+/** Os arquivos que cobrem o trecho. O mesmo começo dá sempre os mesmos arquivos cheios. */
+async function* filesFor(ledger: ExchangeDeps['ledger'], device: string, span: Span) {
   let { after } = span
   while (after < span.through) {
     const events = await ledger.eventsOf(device, { after, through: span.through }, EVENTS_PER_FILE)
     const last = events.at(-1)
     // Cada arquivo começa onde o anterior terminou: um salto nos nomes é sempre um arquivo que falta.
     const through = last && events.length === EVENTS_PER_FILE ? last.clock : span.through
-    const { name, content } = writeEventFile({ device, span: { after, through }, events })
-    await drive.createEventFile(token, folderId, name, content)
+    yield { span: { after, through }, ...writeEventFile({ device, span: { after, through }, events }) }
     after = through
+  }
+}
+
+/** Junta os arquivos pequenos. A troca já terminou: o que falhar aqui fica para outra vez, sem aviso. */
+async function tidy(
+  deps: ExchangeDeps,
+  { token, files, held }: { token: string; files: DriveFile[]; held: Map<string, Span[]> },
+) {
+  const own = await deps.ledger.ownDevice()
+  try {
+    for (const [device, spans] of held) {
+      const enough = device === own ? OWN_FILES_TO_JOIN : OTHER_FILES_TO_JOIN
+      await joinFiles(deps, { token, device, spans, files, enough })
+    }
+  } catch (error) {
+    if (stopsExchange(error)) throw error
+  }
+}
+
+/**
+ * Põe o histórico do aparelho no menor número de arquivos e manda para a lixeira os que ficaram dispensáveis. Só
+ * tira algum depois de reler no Drive, por inteiro, tudo o que o substitui. Interromper não perde nada: a próxima
+ * vez acha o que já foi criado.
+ */
+async function joinFiles(
+  { drive, ledger, activity }: ExchangeDeps,
+  request: { token: string; device: string; spans: Span[]; files: DriveFile[]; enough: number },
+) {
+  const { token, device, spans, enough } = request
+  const listed = request.files
+    .flatMap(({ id, name }) => {
+      const file = parseEventFileName(name)
+      // O que este aparelho não tem por inteiro ele não consegue refazer.
+      return file?.device === device && !missingSpans(spans, [file.span]).length ? [{ id, name, span: file.span }] : []
+    })
+    // Com nomes repetidos, todos os aparelhos ficam com o mesmo.
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+  if (listed.length < enough) return
+
+  const joined: { name: string; content: string; span: Span; id?: string }[] = []
+  for (const span of spans)
+    for await (const file of filesFor(ledger, device, span))
+      joined.push({ ...file, id: listed.find(({ name }) => name === file.name)?.id })
+  const replaced = listed.filter(({ id }) => !joined.some((file) => file.id === id))
+  if (replaced.length < enough) return
+
+  activity?.report('Juntando arquivos no Google Drive…')
+  for (const { name, content, span, id } of joined) {
+    const isNeeded = replaced.some((file) => file.span.after < span.through && file.span.through > span.after)
+    if (!isNeeded) continue
+    const saved = id ?? (await drive.createEventFile(token, await drive.openFolder(token, device), name, content))
+    if ((await drive.readEventFile(token, saved)) !== content) return
+  }
+  for (let start = 0; start < replaced.length; start += TRASHED_PER_BATCH) {
+    const batch = replaced.slice(start, start + TRASHED_PER_BATCH)
+    await Promise.all(batch.map(({ id }) => drive.trashEventFile(token, id)))
   }
 }
