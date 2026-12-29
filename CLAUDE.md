@@ -117,7 +117,8 @@ errada; não contorne a regra com `biome-ignore`.
   vencimento ([0029](adr/0029-a-compra-do-cartao-conta-no-mes-em-que-a-fatura-fecha.md)). A escolha do dono vale mais.
 
 **Investimentos** ([0020](adr/0020-o-investimento-soma-ao-saldo-e-vem-numa-lista-so.md))
-- Somam ao patrimônio pelo valor líquido. "Livre hoje", em Contas, não os inclui.
+- Somam ao patrimônio pelo valor líquido (`cents`). "Livre hoje", em Contas, não os inclui. A tela deles mostra o bruto
+  (`grossOf`), como o banco ([0040](adr/0040-investimentos-mostra-o-valor-antes-dos-impostos.md)).
 - O evento leva a lista inteira da conexão. Só uma leitura completa do banco pode esvaziá-la.
 
 **Dinheiro e datas**

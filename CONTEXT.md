@@ -46,8 +46,9 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 - **Fatura** (`bill`): o que se paga de um cartão de uma vez. O mês dela é o do **vencimento**. É **aberta** a que
   ainda recebe compras, **próxima** a que vem depois e **fechada** a que o banco já somou.
 - **Mês do fechamento** (`closingMonth`): o mês em que a fatura de uma compra fecha, e em que a compra conta.
-- **Aplicação** (`investment`): um dinheiro investido, como o banco a informa. Vale o **líquido**, o que se receberia
-  hoje. **Investimentos** são todas elas. O que a conta aplica sozinha é saldo da conta, e não uma aplicação.
+- **Aplicação** (`investment`): um dinheiro investido, como o banco a informa. O **líquido** é o que se receberia
+  hoje e entra no patrimônio; o **bruto**, antes dos impostos, é o que a tela de Investimentos mostra. **Investimentos**
+  são todas elas. O que a conta aplica sozinha é saldo da conta, e não uma aplicação.
 - **Recorrente** (`recurring`): um gasto que se repete todo mês. O app só **sugere**, pelo nome; quem
   confirma ou recusa é o dono (`RecurrenceSet`).
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.

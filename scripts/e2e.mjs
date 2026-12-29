@@ -66,7 +66,8 @@ const bank = {
   /** As faturas fechadas. Sem elas, o banco responde que não as tem. */
   bills: undefined,
   investments: [
-    investment('i1', 1100),
+    // O bruto tem 20,00 de impostos. Nas outras, o banco não o informou.
+    investment('i1', 1100, { amount: 1120 }),
     investment('i2', 1050, { dueDate: '2029-06-01T03:00:00.000Z' }),
     investment('i3', 0, { status: 'TOTAL_WITHDRAWAL' }),
     investment('i4', 500, { name: 'AÇÃO11', type: 'EQUITY', subtype: 'STOCK', amountOriginal: null, dueDate: null }),
@@ -3239,7 +3240,7 @@ try {
     await page.locator('#more-menu a', { hasText: 'Investimentos' }).click()
     await page.waitForURL(BASE + '/investments')
     const total = await textOf('.investment-total')
-    expect(/2\.650,00.*2\.000,00.*\+R\$ 150,00.*1 de junho de 2029/.test(total), total)
+    expect(/2\.670,00.*2\.650,00 sem os impostos.*2\.000,00.*\+R\$ 170,00.*1 de junho de 2029/.test(total), total)
     expect(/Uma aplicação fica fora/.test(total), total)
     expect((await page.locator('.investment').count()) === 2, 'não juntou as de mesmo nome')
     await page.locator('.investment', { hasText: 'CDB Banco Inventado' }).click()
@@ -3252,9 +3253,9 @@ try {
     expect((await recorded()) === before, 'reler gravou de novo')
     const names = async () => (await page.locator('.investment button').allInnerTexts()).join()
     await page.goto(BASE + '/investments')
-    // 2.150,00 de 2.650,00 e 500,00.
-    await visible('#by-kind', '81,1%')
-    await visible('#by-kind', '18,9%')
+    // 2.170,00 de 2.670,00 e 500,00.
+    await visible('#by-kind', '81,3%')
+    await visible('#by-kind', '18,7%')
     await expectClosedRing('#by-kind')
     expect(!(await page.locator('#by-bank').count()), 'mostrou o gráfico de um banco só')
     expect((await names()) === 'CDB Banco Inventado,AÇÃO11', await names())
@@ -3280,20 +3281,20 @@ try {
     expect((await names()) === 'AÇÃO11,CDB Banco Inventado', await names())
     await page.goto(BASE + '/investments?kind=nada&due=nunca&order=torta')
     expect((await names()) === 'CDB Banco Inventado,AÇÃO11', 'aceitou filtro que não existe')
-    bank.investments[0].balance = 1101
+    Object.assign(bank.investments[0], { balance: 1101, amount: 1121 })
     await sync()
     expect((await recorded()) === before + 1, 'não gravou a mudança')
     await page.goto(BASE + '/investments')
-    await visible('.investment-total', '2.651,00')
-    await waitRing('#by-kind', [0, 81.1])
+    await visible('.investment-total', '2.671,00')
+    await waitRing('#by-kind', [0, 81.3])
     // A conexão ao vivo troca as fatias com a tela aberta, e o anel acompanha.
-    bank.investments[3].balance = 2151
+    bank.investments[3].balance = 2171
     await page.evaluate(() => fetch('/sync', { method: 'POST' }).then((response) => response.text()))
-    await visible('.investment-total', '4.302,00')
+    await visible('.investment-total', '4.342,00')
     await waitRing('#by-kind', [0, 50])
     bank.investments[3].balance = 500
     await page.evaluate(() => fetch('/sync', { method: 'POST' }).then((response) => response.text()))
-    await waitRing('#by-kind', [0, 81.1])
+    await waitRing('#by-kind', [0, 81.3])
   })
   await check('o nome de uma fatia é só texto, mesmo parecendo código', async () => {
     await page.goto(BASE + '/investments')
