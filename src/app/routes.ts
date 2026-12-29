@@ -883,9 +883,9 @@ export function createApp(deps: Deps) {
     ),
   )
 
-  /** O botão do badge. A conexão ao vivo mostra o andamento e o que mudar, em qualquer tela. */
+  /** O botão do badge lê tudo de novo. A conexão ao vivo mostra o andamento e o que mudar, em qualquer tela. */
   app.post('/sync/now', (c) => {
-    c.executionCtx.waitUntil(sync.run())
+    c.executionCtx.waitUntil(sync.run({ isFull: true }))
     return c.body(null, 204)
   })
 

@@ -224,6 +224,7 @@ test('percorre o cursor, inverte o saldo do cartão e reaproveita a API key', as
   const pluggy = createPluggy({ apiUrl: 'https://pluggy.test', secrets: memorySecrets() })
   for (let round = 0; round < 2; round++) {
     const connection = await pluggy.open(credential, 'i1')
+    assert.equal(connection.updatedAt, Date.parse('2026-12-21T01:00:00.000Z'))
     for await (const snapshot of connection.accounts) {
       assert.deepEqual(snapshot.balance, { day: '2026-12-20', cents: -25055 })
       assert.deepEqual(

@@ -62,6 +62,8 @@ export type Connection = {
   institution: string
   /** Falso quando o banco não terminou a última atualização. */
   healthy: boolean
+  /** Quando o Pluggy buscou os dados no banco pela última vez. Ausente se ele não informou. */
+  updatedAt?: number
   /** Quando a autorização do banco vence. Ausente se ela não vence ou se o Pluggy não informou. */
   authorizedUntil?: number
   accounts: AsyncIterable<AccountSnapshot>
@@ -147,7 +149,10 @@ export interface DriveReports {
 
 /** Como foi a última leitura de uma conexão. */
 export type ConnectionReport = {
+  /** A última vez em que o app leu o banco ou viu que ele não tinha mudado. */
   readAt?: number
+  /** O `updatedAt` da conexão na última leitura completa. */
+  bankUpdatedAt?: number
   /** A versão do app que a leu. Uma mais nova pode buscar o que esta não buscava. */
   readBy?: string
   authorizedUntil?: number

@@ -414,7 +414,8 @@ export function createPluggy({ apiUrl, secrets }: { apiUrl: string; secrets: Sec
         return found && { institution, day, investments: toInvestments(found) }
       }
       const authorizedUntil = item.consentExpiresAt ? Date.parse(item.consentExpiresAt) : undefined
-      return { institution, healthy, authorizedUntil, accounts: accounts(), investments }
+      const updatedAt = isDate(item.lastUpdatedAt) ? Date.parse(item.lastUpdatedAt) : undefined
+      return { institution, healthy, updatedAt, authorizedUntil, accounts: accounts(), investments }
     },
   }
 }

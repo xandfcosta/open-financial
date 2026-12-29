@@ -13,6 +13,8 @@ function setup({ connected = true, last = undefined as SyncReport | undefined, v
     failing: undefined as string | undefined,
     isKeyRefused: false,
     investments: undefined as BankInvestments | undefined,
+    updatedAt: undefined as number | undefined,
+    healthy: true,
     onRecord: async () => {},
   }
   const bank = {
@@ -24,7 +26,8 @@ function setup({ connected = true, last = undefined as SyncReport | undefined, v
       }
       return {
         institution: 'Banco ' + id,
-        healthy: true,
+        healthy: state.healthy,
+        updatedAt: state.updatedAt,
         accounts: accounts(),
         investments: async () => state.investments,
       }
@@ -143,6 +146,55 @@ test('uma versão nova do app sincroniza logo, sem esperar o intervalo, e uma ve
   assert.equal(await updated.sync.isDue(), true)
   await updated.sync.run()
   assert.equal(await updated.sync.isDue(), false)
+})
+
+test('o banco que não mudou não é lido de novo, e conta como em dia', async () => {
+  const { state, sync } = setup()
+  const readAgain = async (options?: { isFull: boolean }) => {
+    state.steps = []
+    state.now += SYNC_EVERY_MS
+    await sync.run(options)
+    return state.steps.filter((step) => step.startsWith('banco')).length
+  }
+  state.updatedAt = 500
+  assert.equal(await readAgain(), 2)
+  assert.equal(await readAgain(), 0)
+  assert.deepEqual(state.steps, ['troca', 'troca'])
+  assert.equal(state.report?.connections?.[1]?.readAt, state.now)
+  assert.equal(state.report?.finishedAt, state.now)
+  assert.equal(await readAgain({ isFull: true }), 2)
+  state.updatedAt = 600
+  assert.equal(await readAgain(), 2)
+  // Sem a hora do banco não se sabe se ele mudou.
+  state.updatedAt = undefined
+  assert.equal(await readAgain(), 2)
+  assert.equal(await readAgain(), 2)
+})
+
+test('uma versão nova, uma falha e uma leitura interrompida leem tudo, mesmo sem mudança no banco', async () => {
+  const { state, sync } = setup()
+  state.updatedAt = 500
+  await sync.run()
+  const whole = state.report as SyncReport
+  const readsAfter = async (last: SyncReport, options: { version?: string; healthy?: boolean } = {}) => {
+    const next = setup({ last, version: options.version })
+    next.state.updatedAt = 500
+    next.state.healthy = options.healthy ?? true
+    await next.sync.run()
+    return next.state.steps.filter((step) => step.startsWith('banco'))
+  }
+  assert.deepEqual(await readsAfter(whole), [])
+  assert.deepEqual(await readsAfter(whole, { version: 'v2' }), ['banco 1', 'banco 2'])
+  assert.deepEqual(await readsAfter(whole, { healthy: false }), ['banco 1', 'banco 2'])
+  assert.deepEqual(await readsAfter({ ...whole, unfinished: true }), ['banco 1', 'banco 2'])
+
+  state.failing = '1'
+  state.updatedAt = 600
+  await sync.run()
+  state.failing = undefined
+  state.steps = []
+  await sync.run()
+  assert.deepEqual(state.steps, ['troca', 'banco 1', 'troca'])
 })
 
 test('interrompida no meio, a próxima abertura recomeça sem esperar o intervalo', async () => {

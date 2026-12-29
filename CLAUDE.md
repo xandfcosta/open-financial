@@ -132,7 +132,8 @@ errada; não contorne a regra com `biome-ignore`.
   (`relinkArrived`) e fica com as escolhas do dono. Na dúvida, quem liga é ele (`findLost`).
 - Lista longa usa os endpoints `/v2`, com cursor. O `/transactions` por página já foi
   desligado.
-- O banco muda uma vez por dia. Ler mais vezes não traz novidade antes disso.
+- O banco muda uma vez por dia. Sozinho, o app só lê a conexão cuja hora de atualização mudou (`isUpToDate`); o botão lê
+  sempre ([0035](adr/0035-o-app-so-le-o-banco-que-mudou.md)).
 - O campo `type` diz se o dinheiro entrou (`CREDIT`) ou saiu (`DEBIT`). O sinal do
   valor não serve: no cartão ele vem invertido. Normalize na entrada.
 - Transação só é dada como removida quando o banco terminou de atualizar e ela está
