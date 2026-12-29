@@ -40,3 +40,15 @@ não o coloque em lugar nenhum. Enquanto o app estiver em teste no Google, sua c
 precisa estar em **Test users**.
 
 As regras do projeto estão no [CLAUDE.md](CLAUDE.md) e as decisões, em [adr/](adr/).
+
+## Licença
+
+Copyright (C) 2026 xandfcosta. O código está sob a [GNU AGPL 3.0](LICENSE), sem garantia
+nenhuma. Você pode usar, mudar e distribuir. Quem distribui uma versão modificada, ou a
+oferece pela rede, precisa abrir o código dela sob a mesma licença
+([0037](adr/0037-o-codigo-e-aberto-sob-a-agpl.md)).
+
+Dois arquivos de terceiros têm licença própria:
+
+- o Datastar, em `src/assets/datastar-rocket.js`: [MIT](src/assets/datastar-LICENSE.txt)
+- a fonte Archivo, em `src/assets/fonts`: [OFL](src/assets/fonts/OFL.txt)
