@@ -23,6 +23,7 @@ const SHELL_FILES = [
   '/icon.svg',
   '/manifest.webmanifest',
   '/about.html',
+  '/pluggy.html',
   '/privacy.html',
   '/terms.html',
 ]

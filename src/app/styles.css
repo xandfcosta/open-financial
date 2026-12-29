@@ -94,11 +94,16 @@
       @apply mt-8;
     }
     p,
-    ul {
+    ul,
+    ol {
       @apply mt-3;
     }
-    ul {
+    ul,
+    ol {
       @apply list-disc space-y-2 pl-5;
+    }
+    ol {
+      @apply list-decimal;
     }
     a:not(.button) {
       @apply font-medium underline underline-offset-2;
