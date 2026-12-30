@@ -50,6 +50,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 - **Aplicação** (`investment`): um dinheiro investido, como o banco a informa. O **líquido** é o que se receberia
   hoje e entra no patrimônio; o **bruto**, antes dos impostos, é o que a tela de Investimentos mostra. **Investimentos**
   são todas elas. O que a conta aplica sozinha é saldo da conta, e não uma aplicação.
+- **Divisão** (`split`): quanto do valor de uma transação vai para outras tags. O resto fica na tag dela. Cada pedaço é
+  uma **parte** (`partsOf`).
 - **Recorrente** (`recurring`): um gasto que se repete todo mês. O app só **sugere**, pelo nome; quem
   confirma ou recusa é o dono (`RecurrenceSet`).
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.

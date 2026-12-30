@@ -5,10 +5,12 @@ import { daysIn, shiftMonth } from '../../domain/day.ts'
 import type { IgnoreSuggestion } from '../../domain/ignored-names.ts'
 import { monthTotals } from '../../domain/month-count.ts'
 import type { Transaction } from '../../domain/projection.ts'
+import { partsOf } from '../../domain/split.ts'
 import {
   filterTransactions,
   isByAmount,
   type Kind,
+  matchesPart,
   NO_FILTER,
   NO_TAG,
   type Order,
@@ -189,14 +191,16 @@ function automatic({ suggestions, accounts }: TransactionsData) {
   })
 }
 
-function summary(transactions: Transaction[], budgets: Budgets) {
-  const savings = monthTotals(transactions.filter((transaction) => isSaved(budgets, transaction)))
+/** As somas são só das partes que passam no filtro: é o que o Início e o Orçamento mostram da tag e do orçamento. */
+function summary(transactions: Transaction[], budgets: Budgets, filter: TransactionFilter) {
+  const parts = transactions.flatMap(partsOf).filter(matchesPart(budgets, filter))
+  const savings = monthTotals(parts.filter((part) => isSaved(budgets, part)))
   const savedIn = (currency: string) => savings.find((total) => total.currency === currency)?.out ?? 0
   const count = transactions.length === 1 ? '1 transação' : `${transactions.length} transações`
   const amount = (label: string, cents: number, currency: string, look: string) =>
     cents ? html`<span>${label} <strong class="font-semibold ${look}">${money(cents, currency)}</strong></span>` : ''
   return html`<div id="list-summary" class="mt-4 flex flex-wrap gap-x-4 gap-y-1 px-4 text-sm text-muted tabular-nums"><p>${count}</p>${monthTotals(
-    transactions,
+    parts,
   ).map(
     (total) =>
       html`<p class="flex flex-wrap gap-x-4">${amount('Entrou', total.in, total.currency, 'text-good')}${amount('Gastou', total.out - savedIn(total.currency), total.currency, 'text-bad')}${amount('Guardou', savedIn(total.currency), total.currency, 'text-saved')}</p>`,
@@ -248,7 +252,7 @@ export function transactionResults(data: TransactionsData) {
 ${chips(data)}
 ${period(data)}
 ${bill ? '' : html`${automatic(data)}${lostNotice(data.lost)}${repeated(transactions)}`}
-${found.length ? html`${summary(found, budgets)}${table}` : html`<p class="mt-10 text-center text-muted">${transactions.length ? 'Nenhuma transação com esses filtros.' : nothing}</p>`}
+${found.length ? html`${summary(found, budgets, filter)}${table}` : html`<p class="mt-10 text-center text-muted">${transactions.length ? 'Nenhuma transação com esses filtros.' : nothing}</p>`}
 ${hidden(data, found.length)}</div>`
 }
 

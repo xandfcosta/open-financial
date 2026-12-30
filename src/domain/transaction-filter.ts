@@ -1,11 +1,12 @@
 import { type Budgets, budgetOf, isSaved } from './budgets.ts'
 import { needsTag } from './month-count.ts'
 import type { Transaction } from './projection.ts'
+import { partsOf } from './split.ts'
 import type { Tag } from './tags.ts'
 import { comparable } from './text.ts'
 
 export const NO_TAG = 'none'
-/** Cada transação é de um tipo só: a escondida é `hidden`, e a que não conta, `outside`, tenha entrado ou saído. */
+/** Cada parte de uma transação é de um tipo só: a escondida é `hidden`, e a que não conta, `outside`, tenha entrado ou saído. */
 export const KINDS = ['income', 'spent', 'saved', 'hidden', 'outside'] as const
 export type Kind = (typeof KINDS)[number]
 export const isKind = (value: string | undefined): value is Kind => KINDS.some((kind) => kind === value)
@@ -43,38 +44,37 @@ function kindOf(budgets: Budgets, transaction: Transaction): Kind {
   return isSaved(budgets, transaction) ? 'saved' : 'spent'
 }
 
-/** O texto procura no nome da transação, no que veio do banco, na anotação e no nome da tag. */
+/**
+ * Os filtros que olham uma parte de cada vez: a dividida aparece se uma delas serve em todos. As somas da lista usam o
+ * mesmo teste, para contar só as partes que o dono pediu.
+ */
+export const matchesPart =
+  (budgets: Budgets, { tagId, budgetId, kind }: TransactionFilter) =>
+  (part: Transaction) => {
+    // A entrada não precisa de tag, e só aparece aqui quando o dono pede justamente as entradas.
+    const lacksTag = kind === 'income' ? !part.tagId : needsTag(part)
+    const hasTag = tagId === NO_TAG ? lacksTag : !tagId || part.tagId === tagId
+    // Só o que sai e conta no mês usa um orçamento: assim o total é o mesmo da tela de Orçamento.
+    const hasBudget = !budgetId || (part.cents < 0 && !part.excluded && budgetOf(budgets, part)?.id === budgetId)
+    return hasTag && hasBudget && (!kind || kindOf(budgets, part) === kind)
+  }
+
+/** O texto procura no nome da transação, no que veio do banco, na anotação e no nome das tags. */
 export function filterTransactions(
   transactions: Transaction[],
   { tags, budgets }: { tags: Tag[]; budgets: Budgets },
-  {
-    text,
-    accountId,
-    tagId,
-    budgetId,
-    kind,
-    day,
-    min = 0,
-    max = Number.POSITIVE_INFINITY,
-    showOutside,
-  }: TransactionFilter,
+  filter: TransactionFilter,
 ) {
+  const { text, accountId, kind, day, min = 0, max = Number.POSITIVE_INFINITY, showOutside } = filter
   const wanted = comparable(text)
   const tagNames = new Map(tags.map((tag) => [tag.tagId, tag.name]))
-  // A entrada não precisa de tag, e só aparece aqui quando o dono pede justamente as entradas.
-  const lacksTag = (transaction: Transaction) => (kind === 'income' ? !transaction.tagId : needsTag(transaction))
-  const hasTag = (transaction: Transaction) =>
-    tagId === NO_TAG ? lacksTag(transaction) : !tagId || transaction.tagId === tagId
   const hasText = (transaction: Transaction) =>
     [
       transaction.name ?? '',
       transaction.description,
       transaction.note ?? '',
-      tagNames.get(transaction.tagId ?? '') ?? '',
+      ...partsOf(transaction).map((part) => tagNames.get(part.tagId ?? '') ?? ''),
     ].some((name) => comparable(name).includes(wanted))
-  // Só o que sai e conta no mês usa um orçamento: assim o total é o mesmo da tela de Orçamento.
-  const hasBudget = (transaction: Transaction) =>
-    !budgetId || (transaction.cents < 0 && !transaction.excluded && budgetOf(budgets, transaction)?.id === budgetId)
   const hasAmount = ({ cents }: Transaction) => Math.abs(cents) >= min && Math.abs(cents) <= max
   // Quem pede um desses tipos quer ver justamente o que a lista não mostra.
   const showsExcluded = showOutside || kind === 'outside' || kind === 'hidden'
@@ -84,10 +84,8 @@ export function filterTransactions(
       isShown(transaction) &&
       (!accountId || transaction.accountId === accountId) &&
       (!day || transaction.day === day) &&
-      (!kind || kindOf(budgets, transaction) === kind) &&
       hasAmount(transaction) &&
-      hasTag(transaction) &&
-      hasBudget(transaction) &&
+      partsOf(transaction).some(matchesPart(budgets, filter)) &&
       hasText(transaction),
   )
 }

@@ -5,6 +5,7 @@ import type { Investment } from './investments.ts'
 import { carriedCents, countedCents } from './month-count.ts'
 import { openingBalance } from './opening-balance.ts'
 import type { Account, Transaction } from './projection.ts'
+import { partsOf } from './split.ts'
 
 /** O que conta como gasto no mês, em real. O que se guarda fica fora, como em `monthBudget`. */
 const isSpent = (budgets: Budgets, transaction: Transaction) =>
@@ -25,8 +26,9 @@ function sumBy<Key>(transactions: Transaction[], keyOf: (transaction: Transactio
   }
   return sums
 }
+/** Da dividida, só as partes que são gasto. */
 const spentIn = (budgets: Budgets, transactions: Transaction[]) =>
-  transactions.filter((transaction) => isSpent(budgets, transaction))
+  transactions.flatMap(partsOf).filter((part) => isSpent(budgets, part))
 
 /** Os gastos de cada dia. O dia sem gasto não aparece, e o de outro mês, sim, se a transação conta neste. */
 export const spentByDay = (budgets: Budgets, transactions: Transaction[]) =>
@@ -39,7 +41,7 @@ const totalByTag = (transactions: Transaction[]): TagTotal[] =>
     .map(([tagId, cents]) => ({ tagId, cents }))
     .sort((a, b) => Number(!a.tagId) - Number(!b.tagId) || b.cents - a.cents)
 export const spentByTag = (budgets: Budgets, transactions: Transaction[]) => totalByTag(spentIn(budgets, transactions))
-export const incomeByTag = (transactions: Transaction[]) => totalByTag(transactions.filter(isIncome))
+export const incomeByTag = (transactions: Transaction[]) => totalByTag(transactions.flatMap(partsOf).filter(isIncome))
 
 /** Dia do mês seguinte em que o mês fecha: os bancos demoram a mandar os últimos dias. */
 export const CLOSING_DAY = 5

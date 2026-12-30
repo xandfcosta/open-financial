@@ -1,8 +1,9 @@
 import { html } from 'hono/html'
-import { type Budgets, budgetOf, isSaved } from '../../domain/budgets.ts'
+import { type Budgets, budgetsOf, isSaved } from '../../domain/budgets.ts'
 import { nameOf } from '../../domain/edits.ts'
 import { countedCents } from '../../domain/month-count.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
+import { partsOf, splitOf } from '../../domain/split.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { dayLabel, money, monthLabel, movement, shortDayLabel } from '../format.ts'
 import type { ChangeState } from '../pending.ts'
@@ -29,14 +30,21 @@ export function transactionAmount({ cents, currency }: Transaction, isSaved: boo
 
 const MOVEMENTS = { transfer: 'Entre suas contas', bill: 'Pagamento de fatura' }
 
-function label({ tagId, cents, excluded, hidden, ownMovement, movedTo }: Transaction, tags: Tag[]) {
+/** As duas tags da dividida ou, com mais, a principal e quantas são as outras. */
+function splitNames([first, second, ...rest]: Tag[]) {
+  if (!first || !second) return first?.name ?? ''
+  return rest.length ? `${first.name} e mais ${rest.length + 1}` : `${first.name} e ${second.name}`
+}
+
+function label(transaction: Transaction, tags: Tag[]) {
+  const { cents, excluded, hidden, ownMovement, movedTo } = transaction
   if (ownMovement) return html`<span class="own-movement shrink-0 italic">${MOVEMENTS[ownMovement.kind]}</span>`
   if (movedTo) return html`<span class="moved shrink-0 italic">Conta em ${monthLabel(movedTo).toLowerCase()}</span>`
   if (hidden) return html`<span class="italic">Só escondida</span>`
   if (excluded) return html`<span class="italic">Não conta no mês</span>`
-  const tag = tags.find((known) => known.tagId === tagId)
-  if (tag)
-    return html`<span class="shown-tag flex min-w-0 items-center gap-1.5 text-ink">${tagDot(tag)}<span class="truncate">${tag.name}</span></span>`
+  const shown = partsOf(transaction).flatMap(({ tagId }) => tags.find((known) => known.tagId === tagId) ?? [])
+  if (shown.length)
+    return html`<span class="shown-tag flex min-w-0 items-center gap-1.5 text-ink">${shown.map(tagDot)}${shown.length > 1 ? html`<span class="sr-only">Dividida: </span>` : ''}<span class="truncate">${splitNames(shown)}</span></span>`
   return cents > 0
     ? html`<span>Entrada</span>`
     : html`<span class="shrink-0 rounded-md border border-dashed border-edge px-1.5 font-medium text-ink">Dar tag</span>`
@@ -48,9 +56,10 @@ export const COLUMNS = 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.3
 /** Na linha dobrada, só aparece o orçamento que o dono escolheu para esta transação: o da tag já se sabe. */
 function budgetCell(transaction: Transaction, budgets: Budgets) {
   const { cents, excluded, budgetId } = transaction
-  const budget = cents < 0 && !excluded && budgetOf(budgets, transaction)
-  if (!budget) return html`<span role="cell" class="max-lg:hidden"></span>`
-  return html`<span role="cell" class="min-w-0 truncate lg:flex lg:items-center lg:gap-2 lg:text-ink ${budgetId ? 'own-budget' : 'max-lg:hidden'}"><span class="hidden lg:flex">${budgetSquare(budget)}</span><span class="lg:hidden">em </span><span class="truncate">${budget.name}</span></span>`
+  const shown = cents < 0 && !excluded ? budgetsOf(budgets, transaction) : []
+  if (!shown.length) return html`<span role="cell" class="max-lg:hidden"></span>`
+  const isOwn = budgetId && !splitOf(transaction)
+  return html`<span role="cell" class="min-w-0 truncate lg:flex lg:items-center lg:gap-2 lg:text-ink ${isOwn ? 'own-budget' : 'max-lg:hidden'}"><span class="hidden shrink-0 gap-1 lg:flex">${shown.map(budgetSquare)}</span><span class="lg:hidden">em </span><span class="truncate">${shown.map(({ name }) => name).join(' e ')}</span></span>`
 }
 
 /**

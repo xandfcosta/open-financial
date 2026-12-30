@@ -21,6 +21,8 @@ Com várias tags, o mesmo gasto contaria duas vezes.
 
 ## Consequências
 
+- O valor inteiro ia para uma tag só. Desde o [ADR 0041](0041-o-valor-se-divide-entre-tags.md), o dono pode mandar uma
+  parte dele para outras.
 - Os totais por tag somam o total dos gastos, com o que ficou sem tag à parte.
 - Um app antigo recusa o arquivo do Drive que traz esses eventos, pede para atualizar e o
   lê depois de atualizado.
