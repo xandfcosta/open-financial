@@ -68,6 +68,10 @@ errada; não contorne a regra com `biome-ignore`.
 - O Início e o Orçamento somam com o mesmo `monthBudget`: um número novo sai dele ou de `month-summary.ts`.
 - O ajuste ainda não salvo mora no `sessionStorage` da aba, por mês. Só o que foi salvo vira evento.
 
+**Tags** ([0014](adr/0014-cada-transacao-tem-no-maximo-uma-tag.md), [0041](adr/0041-o-valor-se-divide-entre-tags.md))
+- A transação tem uma tag ou nenhuma, e o dono pode mandar partes do valor para outras (`split`). O resto fica na dela.
+- Soma ou filtro por tag, orçamento ou tipo passa por `partsOf`, e nunca lê `tagId` direto da transação inteira.
+
 **Sobra do mês** ([0026](adr/0026-a-sobra-do-mes-e-calculada-e-passa-adiante.md))
 - É calculada na leitura (`carryInto`) e nunca gravada. O dono escolhe o mês em que ela começa (`CarryStartSet`).
 - Começa com o saldo das contas menos a fatura fechada e não paga (`openingBalance`), e não em zero

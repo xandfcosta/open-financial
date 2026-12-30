@@ -8,6 +8,7 @@ import { applyToInvestments, type Investments } from './investments.ts'
 import type { Operation } from './operation.ts'
 import type { OwnMovement } from './own-movements.ts'
 import { applyToRecurring, type RecurringChoices } from './recurring.ts'
+import type { SplitPart } from './split.ts'
 import type { CreatedTag } from './tags.ts'
 
 export type Account = AccountDetails & {
@@ -39,6 +40,8 @@ export type Transaction = FromBank & {
   /** O mês em que conta, se o dono escolheu um. Leia por `monthOf`. */
   referenceMonth?: string
   tagId?: string
+  /** Quanto dela vai para outras tags. Leia por `partsOf`: ele ignora a divisão que não cabe mais no valor. */
+  split?: SplitPart[]
   /** O orçamento que o dono escolheu só para ela. Sem ele, vale o da tag. */
   budgetId?: string
   /**
@@ -113,6 +116,8 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
   if (fact.type === 'TransactionHidden' && current) return { ...current, excluded: true, hidden: true }
   if (fact.type === 'TransactionBudgetSet' && current) return { ...current, budgetId: fact.budgetId ?? undefined }
   if (fact.type === 'TagSet' && current) return { ...current, tagId: fact.tagId ?? undefined }
+  if (fact.type === 'TransactionSplit' && current)
+    return { ...current, split: fact.parts.length ? fact.parts : undefined }
   return current
 }
 

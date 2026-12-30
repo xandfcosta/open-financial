@@ -3,6 +3,7 @@ import { monthOf } from './edits.ts'
 import type { Fact } from './events.ts'
 import { countedCents } from './month-count.ts'
 import type { Transaction } from './projection.ts'
+import { partsOf } from './split.ts'
 
 /** `share` é a fatia inicial, e `tags`, as tags iniciais que caem nele. Em `isSaving` o dinheiro é guardado, e não gasto. */
 const INITIAL = [
@@ -130,11 +131,16 @@ export function withBudget(created: Fact[], { budgetId, month }: { budgetId: str
   )
 }
 
-/** O que o dono escolheu para esta transação ou, sem escolha, o orçamento da tag dela. */
+/** O que o dono escolheu para esta transação ou, sem escolha, o orçamento da tag dela. Da dividida, peça o de cada parte. */
 export function budgetOf(budgets: Budgets, transaction: Transaction): Budget | undefined {
   const { budgetId, tagId } = transaction
   return budgetWith(budgetId) ?? (tagId ? budgetOfTag(budgets, tagId, monthOf(transaction)) : undefined)
 }
+
+/** Os orçamentos em que ela cai, sem repetir: um por parte, se estiver dividida. */
+export const budgetsOf = (budgets: Budgets, transaction: Transaction): Budget[] => [
+  ...new Set(partsOf(transaction).flatMap((part) => budgetOf(budgets, part) ?? [])),
+]
 
 /** Põe só esta transação em outro orçamento ou, com `null`, a devolve ao da tag. */
 export function setTransactionBudget(transaction: Transaction | undefined, budgetId: string | null): Fact[] {
@@ -144,9 +150,9 @@ export function setTransactionBudget(transaction: Transaction | undefined, budge
   return [{ type: 'TransactionBudgetSet', transactionId, accountId, budgetId }]
 }
 
-/** Uma saída que guarda dinheiro em vez de gastar. */
+/** Uma saída que guarda dinheiro em vez de gastar. A dividida, só se todas as partes guardam. */
 export const isSaved = (budgets: Budgets, transaction: Transaction) =>
-  transaction.cents < 0 && Boolean(budgetOf(budgets, transaction)?.isSaving)
+  transaction.cents < 0 && partsOf(transaction).every((part) => budgetOf(budgets, part)?.isSaving)
 
 /** Divide `base` sem perder nem criar centavo: os que sobram vão para as maiores frações. */
 export function limitsOf(base: number, shares: Shares): Record<BudgetId, number> {
@@ -211,16 +217,25 @@ export function monthBudget(budgets: Budgets, transactions: Transaction[], month
   for (const transaction of counted) {
     const { currency } = transaction
     const cents = countedCents(transaction)
-    const budget = budgetOf(budgets, transaction)
-    if (currency !== BUDGET_CURRENCY) foreign++
-    else if (cents >= 0) income += cents
-    else {
-      const outside = transaction.tagId ? unassigned : untagged
-      const amount = budget ? (used.get(budget.id) ?? { count: 0, cents: 0 }) : outside
-      amount.count++
-      amount.cents -= cents
-      if (budget) used.set(budget.id, amount)
+    if (currency !== BUDGET_CURRENCY) {
+      foreign++
+      continue
     }
+    if (cents >= 0) {
+      income += cents
+      continue
+    }
+    const reached = new Set<Amount>()
+    for (const part of partsOf(transaction)) {
+      const budget = budgetOf(budgets, part)
+      const outside = part.tagId ? unassigned : untagged
+      const amount = budget ? (used.get(budget.id) ?? { count: 0, cents: 0 }) : outside
+      amount.cents -= countedCents(part)
+      if (budget) used.set(budget.id, amount)
+      reached.add(amount)
+    }
+    // Duas partes no mesmo orçamento ainda são uma transação só.
+    for (const amount of reached) amount.count++
   }
   const plan = planOf(budgets, month)
   const base = plan.base ?? income + surplus

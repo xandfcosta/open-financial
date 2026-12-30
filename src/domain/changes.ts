@@ -3,6 +3,7 @@ import { byClock, type Fact, type LedgerEvent } from './events.ts'
 const OWNER_TYPES = [
   'TagCreated',
   'TagSet',
+  'TransactionSplit',
   'MonthCountSet',
   'BankNamed',
   'AccountNamed',

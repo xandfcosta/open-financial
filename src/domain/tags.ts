@@ -63,10 +63,16 @@ export function createTag(tags: Tag[], typedName: string, color: TagColor): Fact
   ]
 }
 
-/** Marca, troca ou, com `null`, tira a tag. Vazio quando nada muda ou algo não existe. */
+/**
+ * Marca, troca ou, com `null`, tira a tag. Vazio quando nada muda ou algo não existe. Sem tag não há divisão, e a parte
+ * que já ia para a tag nova se junta a ela.
+ */
 export function setTag(tags: Tag[], transaction: Transaction | undefined, tagId: string | null): Fact[] {
   if (!transaction || (transaction.tagId ?? null) === tagId) return []
   if (tagId !== null && !tags.some((tag) => tag.tagId === tagId)) return []
-  const { transactionId, accountId } = transaction
-  return [{ type: 'TagSet', transactionId, accountId, tagId }]
+  const { transactionId, accountId, split = [] } = transaction
+  const facts: Fact[] = [{ type: 'TagSet', transactionId, accountId, tagId }]
+  const parts = tagId === null ? [] : split.filter((part) => part.tagId !== tagId)
+  if (parts.length < split.length) facts.push({ type: 'TransactionSplit', transactionId, accountId, parts })
+  return facts
 }

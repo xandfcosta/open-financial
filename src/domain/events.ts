@@ -2,6 +2,7 @@ import type { AccountDetail } from './account-detail.ts'
 import type { Shares } from './budgets.ts'
 import type { BankBill, BillDays } from './card-bills.ts'
 import type { BankInvestments } from './investments.ts'
+import type { SplitPart } from './split.ts'
 
 export type AccountDetails = {
   accountId: string
@@ -53,6 +54,8 @@ export type Fact =
   | { type: 'TagCreated'; tagId: string; name: string }
   /** `tagId` nulo tira a tag. */
   | { type: 'TagSet'; transactionId: string; accountId: string; tagId: string | null }
+  /** Quanto dela vai para outras tags. O resto fica na de `TagSet`. Sem partes, desfaz a divisão. */
+  | { type: 'TransactionSplit'; transactionId: string; accountId: string; parts: SplitPart[] }
   | { type: 'TagColorSet'; tagId: string; color: string }
   /** Como o mês (AAAA-MM) é dividido. `shares` são centésimos de por cento; `base` nula é o que entrou no mês. */
   | { type: 'BudgetPlanSet'; month: string; shares: Shares; base: number | null }

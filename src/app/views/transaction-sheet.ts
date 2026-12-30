@@ -6,6 +6,7 @@ import { choiceForName } from '../../domain/ignored-names.ts'
 import { countedCents, MONTH_CHOICES, type MonthChoice, monthChoiceOf } from '../../domain/month-count.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import { canRecur } from '../../domain/recurring.ts'
+import { splitOf } from '../../domain/split.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { amountValue, dayLabel, money, monthLabel } from '../format.ts'
 import type { Fragment } from '../stream.ts'
@@ -20,6 +21,7 @@ import { operationLabel } from './operation.ts'
 import { optionLabel, savedOptions, savedRow } from './picker.ts'
 import { sheet } from './sheet.ts'
 import { fieldRow, ROW_FIELD, rows } from './sheet-rows.ts'
+import { splitProblem, splitRow } from './split.ts'
 import { tagDot, tagOptions } from './tags.ts'
 import { transactionAmount } from './transaction-list.ts'
 import { typedFields, typedForm } from './typed-form.ts'
@@ -36,14 +38,18 @@ const triageTags = ({ transactionId }: Transaction, tags: Tag[], triage: Triage)
 <input type="hidden" name="transactionId" value="${transactionId}"><input type="hidden" name="triage" value="${triage.month}">
 <div class="grid grid-cols-2 gap-2">${tags.map(tagButton)}</div></form>`
 
-function tagRow({ transactionId, tagId }: Transaction, tags: Tag[]) {
+function tagRow(transaction: Transaction, tags: Tag[]) {
+  const { transactionId, tagId, currency } = transaction
   const options = tagOptions(tags)
   // A tag que esta versão não conhece aparece como sem tag.
   const chosen = options.find(({ value }) => value === tagId) ?? options[0]
+  const split = splitOf(transaction)
   return savedRow({
     id: 'tag-row',
     label: 'Tag',
-    value: chosen.label,
+    value: split
+      ? html`${chosen.label}<span class="shrink-0 font-normal text-muted tabular-nums">${money(split.own, currency)}</span>`
+      : chosen.label,
     form: { id: 'tag-choice', path: '/transactions/tag', transactionId },
     content: html`${savedOptions('tagId', options, chosen.value)}
 <button type="button" id="create-tag" value="${transactionId}" class="mt-2 flex min-h-12 w-full cursor-pointer items-center gap-2 border-t border-line px-3 pt-2 text-left font-semibold" data-on:click="@get('/tags/new?transaction=' + encodeURIComponent(el.value))">${lineIcon('M12 5v14M5 12h14')}Criar tag</button>`,
@@ -53,6 +59,8 @@ function tagRow({ transactionId, tagId }: Transaction, tags: Tag[]) {
 /** Troca o orçamento só desta transação. A tag continua a mesma. */
 function budgetRow(transaction: Transaction, budgets: Budgets) {
   const { transactionId, budgetId = '' } = transaction
+  if (splitOf(transaction))
+    return html`<div id="budget-row" class="sheet-row"><span class="shrink-0 text-muted">Orçamento</span><span class="ml-auto text-right font-medium">O da tag de cada parte</span></div>`
   const fromTag = budgetOf(budgets, { ...transaction, budgetId: undefined })
   const budget = budgetOf(budgets, transaction)
   const options = [
@@ -259,7 +267,7 @@ ${triageBar(triage, transactionId)}`,
     })
 
   const formId = manual ? MANUAL_FORM : DETAILS_FORM
-  const choices = html`${excluded ? '' : tagRow(transaction, tags)}
+  const choices = html`${excluded ? '' : html`${tagRow(transaction, tags)}${splitRow(transaction, tags)}`}
 ${excluded || cents >= 0 ? '' : budgetRow(transaction, budgets)}
 ${excluded && !hidden ? '' : monthRow(transaction, currentMonth)}
 ${manual ? manualRows(transaction, accounts) : ''}`
@@ -283,6 +291,7 @@ ${manual && !excluded ? countedRow(transaction) : ''}`
       html`${manual ? manualHero(transaction) : hero(transaction, budgets, true)}
 ${twinPanel(transaction)}
 ${movementReason(transaction, accountWith(transaction.ownMovement?.other?.accountId))}
+${excluded ? '' : splitProblem(transaction, tags)}
 ${!manual && excluded && !hidden ? '' : rows(choices)}
 ${manual ? '' : bankPanel(transaction, account)}
 ${noteField(transactionId, citations.note, formId)}

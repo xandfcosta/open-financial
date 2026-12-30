@@ -4,6 +4,7 @@ import { isMonthDay } from './card-bills.ts'
 import { isDay as isCalendarDay, isMonth } from './day.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import { isInvestmentList } from './investments.ts'
+import { isSplit } from './split.ts'
 
 /** Um trecho do histórico de um aparelho: tudo depois de `after`, até `through`. */
 export type Span = { after: number; through: number }
@@ -143,6 +144,7 @@ const FIELDS: { [T in Fact['type']]: Record<Exclude<keyof Extract<Fact, { type: 
   NameHidden: { accountId: isText, description: isText },
   TransactionHidden: { transactionId: isText, accountId: isText },
   RecurrenceSet: { description: isText, recurring: (value) => typeof value === 'boolean' },
+  TransactionSplit: { transactionId: isText, accountId: isText, parts: isSplit },
   TagSet: { transactionId: isText, accountId: isText, tagId: (value) => value === null || isText(value) },
 }
 

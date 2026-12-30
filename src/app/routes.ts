@@ -55,6 +55,7 @@ import { LOOKS } from '../domain/ports.ts'
 import type { Account, Transaction } from '../domain/projection.ts'
 import { findRecurring, isConfirmed, setRecurring } from '../domain/recurring.ts'
 import { acceptLoss, findLost, relink } from '../domain/relinks.ts'
+import { partsOf, type SplitPart, splitTransaction } from '../domain/split.ts'
 import { createTag, isTagColor, setTag, type Tag } from '../domain/tags.ts'
 import { isKind, isOrder, ORDERS, type TransactionFilter } from '../domain/transaction-filter.ts'
 import { createActivity } from './activity.ts'
@@ -115,6 +116,7 @@ import {
   settings,
 } from './views/settings.ts'
 import { closedSheet } from './views/sheet.ts'
+import { PART_FIELD } from './views/split.ts'
 import { LIVE_RETRY_MS, liveUpdates, outdatedScreen, type SyncBadgeData, syncBadge } from './views/sync-badge.ts'
 import { newTagSheet, tagProblem, tagsPage } from './views/tags.ts'
 import { transactionRow } from './views/transaction-list.ts'
@@ -172,6 +174,12 @@ function typedDetails(transaction: Transaction | undefined, fields: Record<strin
     ...setNote(transaction, storedNote(note, parseCitedNames(fields.citedNames))),
   ]
 }
+
+/** Quanto vai para cada outra tag. O campo em branco não é uma parte. */
+const readParts = (fields: Record<string, string | undefined>): SplitPart[] =>
+  Object.entries(fields)
+    .filter(([name, value]) => name.startsWith(PART_FIELD) && value?.trim())
+    .map(([name, value]) => ({ tagId: name.slice(PART_FIELD.length), cents: hundredths(value) }))
 
 function readPlan(fields: Record<string, string | undefined>): MonthPlan | undefined {
   const shares = Object.fromEntries(BUDGETS.map(({ id }) => [id, hundredths(fields['share-' + id])])) as Shares
@@ -505,8 +513,8 @@ export function createApp(deps: Deps) {
     const month = thisMonth()
     const [tags, budgets, transactions] = await Promise.all([ledger.tags(), ledger.budgets(), monthTransactions(month)])
     const counts = new Map<string, number>()
-    for (const { tagId, excluded } of transactions)
-      if (tagId && !excluded) counts.set(tagId, (counts.get(tagId) ?? 0) + 1)
+    for (const transaction of transactions.filter(({ excluded }) => !excluded))
+      for (const { tagId } of partsOf(transaction)) if (tagId) counts.set(tagId, (counts.get(tagId) ?? 0) + 1)
     return tagsPage(tags, counts, ({ tagId }) => budgetOfTag(budgets, tagId, month))
   }
   /** Ausente se a transação não existe. Com `month`, a folha segue pelas que estão sem tag. */
@@ -651,6 +659,11 @@ export function createApp(deps: Deps) {
   app.post('/transactions/tag', async (c) => {
     const fields = await readFields(c)
     return changeTransaction(c, fields, ({ transaction, tags }) => setTag(tags, transaction, fields.tagId || null))
+  })
+  app.post('/transactions/split', async (c) => {
+    const fields = await readFields(c)
+    const parts = fields.undo ? [] : readParts(fields)
+    return changeTransaction(c, fields, ({ transaction, tags }) => splitTransaction(tags, transaction, parts))
   })
   app.post('/transactions/month-count', async (c) => {
     const fields = await readFields(c)
