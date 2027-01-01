@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite build && node scripts/serve.mjs",
     "build": "vite build",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "node --import ./scripts/fixed-clock.mjs --test \"src/**/*.test.ts\"",
     "e2e": "node scripts/e2e.mjs",
     "check": "biome check --error-on-warnings && tsc --noEmit",
     "fix": "biome check --write",
