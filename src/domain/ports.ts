@@ -40,7 +40,7 @@ export interface Ledger {
   recurring(): Promise<RecurringChoices>
   /** Com o nome de banco que veio do Pluggy, como as contas. */
   investments(): Promise<Investments>
-  /** Todas as que o banco ainda mostra, da mais nova para a mais antiga, com `ownMovement` e `twin`. */
+  /** Todas as que o banco ainda mostra, da mais nova para a mais antiga, com as marcas de `markTransactions`. */
   transactions(): Promise<Transaction[]>
   /** Todas como estão gravadas, também as que o banco tirou ou o dono apagou. */
   storedTransactions(): Promise<Transaction[]>

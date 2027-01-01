@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { NO_BUDGETS } from './budgets.ts'
-import { markClosingMonths } from './card-bills.ts'
+import { markTransactions } from './marks.ts'
 import { carryInto } from './month-summary.ts'
 import { openingBalance } from './opening-balance.ts'
-import { markOwnMovements } from './own-movements.ts'
 import type { Account, Transaction } from './projection.ts'
 
 const START = '2026-08'
@@ -40,7 +39,7 @@ const move = (accountId: string, day: string, cents: number, extra: Partial<Tran
   ...extra,
 })
 const accounts = [checking, card]
-const read = (transactions: Transaction[]) => markOwnMovements(markClosingMonths(transactions, accounts), accounts)
+const read = (transactions: Transaction[]) => markTransactions(transactions, accounts)
 const opening = (transactions: Transaction[]) => openingBalance(accounts, read(transactions), START)
 
 const salary = move('checking', '2026-08-02', 150000)
