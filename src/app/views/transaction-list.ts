@@ -62,6 +62,12 @@ export const LINK_PATH =
 const linkedSign = (transactionId: string, { transactions }: LinkedGroup) =>
   html`<button type="button" value="${transactionId}" class="linked relative z-1 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-edge px-2 font-medium text-ink after:absolute after:-inset-2.5 hover:border-ink" data-on:click="${OPEN_GROUP}"><svg viewBox="0 0 24 24" class="size-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${LINK_PATH}"/></svg><span class="sr-only">Ver as </span>${transactions.length} ligadas</button>`
 
+/** O valor do banco, riscado, antes da parte que conta. Nada se ela conta inteira. */
+export const bankAmount = ({ cents, currency }: Transaction, shownCents: number): Fragment | '' =>
+  shownCents === cents
+    ? ''
+    : html`<span class="sr-only">De </span><s class="bank-amount text-xs text-muted">${money(Math.abs(cents), currency)}</s><span class="sr-only"> conta</span> `
+
 /** As colunas da tabela, iguais no título e em toda linha. Sem largura para elas, a linha se dobra em duas. */
 export const COLUMNS = 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1.4fr)_11.5rem] lg:gap-x-4'
 
@@ -84,22 +90,18 @@ export function transactionRow(
   transaction: Transaction,
   { accounts, tags, budgets, groups, marks }: Omit<TransactionListData, 'transactions'>,
 ) {
-  const { transactionId, accountId, day, cents, currency, pending, excluded, hidden, manual, twin } = transaction
+  const { transactionId, accountId, day, cents, pending, excluded, hidden, manual, twin } = transaction
   const account = accounts.find((known) => known.accountId === accountId)
   const group = groups.get(transactionId)
   const shownCents = excluded ? cents : countedCents(transaction)
   const { text, look } = transactionAmount({ ...transaction, cents: shownCents }, isSaved(budgets, transaction))
   const outsideLook = hidden ? '' : 'line-through'
-  const bankAmount =
-    shownCents === cents
-      ? ''
-      : html`<span class="sr-only">De </span><s class="bank-amount text-xs text-muted">${money(Math.abs(cents), currency)}</s><span class="sr-only"> conta</span> `
   return html`<div role="row" id="transaction-${transactionId}" class="transaction relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-line last:border-0 hover:bg-surface ${COLUMNS} ${excluded ? 'excluded py-2 pr-4 pl-8 text-sm text-muted' : 'px-4 py-3'}">
 <span role="cell" class="flex min-w-0 items-baseline gap-2"><button type="button" value="${transactionId}" class="transaction-name min-w-0 cursor-pointer truncate text-left after:absolute after:inset-0 ${excluded ? '' : 'font-medium'}" data-on:click="@get('/transactions/sheet?id=' + encodeURIComponent(el.value))">${nameOf(transaction)}</button><span class="hidden shrink-0 text-sm text-muted group-data-[by=amount]/list:inline">${shortDayLabel(day)}</span></span>
 <span class="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-sm text-muted lg:contents"><span role="cell" class="flex min-w-0 shrink-0 items-center gap-x-2 gap-y-1 lg:flex-wrap ${group ? 'max-lg:max-w-[calc(100%-5rem)]' : 'max-lg:max-w-3/5'} ${group && (twin || excluded) ? 'flex-wrap' : ''}">${transactionLabel(transaction, tags)}${group ? linkedSign(transactionId, group) : ''}${twin ? html`<span class="twin shrink-0 rounded-sm border border-ink px-1 font-medium text-ink">Parece repetida</span>` : ''}${changeMark(transactionId, marks?.get(transactionId))}</span>
 ${budgetCell(transaction, budgets)}
 <span role="cell" class="min-w-18 truncate max-lg:ml-auto max-lg:pl-2">${accountOrigin(account)}${pending ? ' · pendente' : ''}${manual ? ' · à mão' : ''}</span></span>
-<span role="cell" class="col-start-2 row-start-1 whitespace-nowrap text-right tabular-nums lg:col-start-5 ${excluded ? outsideLook : look}">${bankAmount}${text}</span></div>`
+<span role="cell" class="col-start-2 row-start-1 whitespace-nowrap text-right tabular-nums lg:col-start-5 ${excluded ? outsideLook : look}">${bankAmount(transaction, shownCents)}${text}</span></div>`
 }
 
 /** Um painel só, com uma faixa a cada dia novo ou, pela ordem do valor, sem faixas. */
