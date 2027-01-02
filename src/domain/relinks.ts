@@ -1,32 +1,8 @@
 import { daysApart } from './day.ts'
-import { renameTransaction, setNote, setReferenceMonth } from './edits.ts'
 import type { Fact, TransactionDetails } from './events.ts'
-import { monthChoiceOf, setCountedAmount, setMonthChoice } from './month-count.ts'
+import { carryChoices, hasChoices } from './owner-choices.ts'
 import type { StoredTransaction } from './projection.ts'
 import { nameKey } from './text.ts'
-
-const CHOICES = ['tagId', 'split', 'budgetId', 'excluded', 'name', 'referenceMonth', 'partialCents', 'note'] as const
-/** O dono mudou algo nela? */
-const hasChoices = (transaction: StoredTransaction) => CHOICES.some((field) => transaction[field] !== undefined)
-
-/** Leva a `to` o que o dono escolheu em `from`, menos onde ele já tinha escolhido nela. */
-export function carryChoices(from: StoredTransaction, to: StoredTransaction): Fact[] {
-  const { transactionId, accountId } = to
-  const { tagId, split, budgetId, excluded, name, referenceMonth, partialCents, note } = from
-  const facts: Fact[] = []
-  if (tagId && !to.tagId) {
-    facts.push({ type: 'TagSet', transactionId, accountId, tagId })
-    // A divisão só faz sentido com a tag que fica com o resto.
-    if (split) facts.push({ type: 'TransactionSplit', transactionId, accountId, parts: split })
-  }
-  if (budgetId && !to.budgetId) facts.push({ type: 'TransactionBudgetSet', transactionId, accountId, budgetId })
-  if (excluded !== undefined && to.excluded === undefined) facts.push(...setMonthChoice(to, monthChoiceOf(from)))
-  if (name && !to.name) facts.push(...renameTransaction(to, name))
-  if (referenceMonth && !to.referenceMonth) facts.push(...setReferenceMonth(to, referenceMonth))
-  if (partialCents && !to.partialCents) facts.push(...setCountedAmount(to, Math.abs(partialCents)))
-  if (note && !to.note) facts.push(...setNote(to, note))
-  return facts
-}
 
 const link = (previous: StoredTransaction, next: StoredTransaction): Fact[] => [
   {

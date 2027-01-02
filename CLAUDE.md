@@ -104,6 +104,8 @@ errada; não contorne a regra com `biome-ignore`.
 **Edições do dono** ([0023](adr/0023-o-dono-edita-nome-e-mes-sem-tocar-no-que-veio-do-banco.md))
 - Na tela, o nome sai de `nameOf`. Reconhecimento usa `description`, que é o do banco.
 - O nome do banco, da conta e do cartão na tela sai de `withChosenNames`. `ledger.accounts()` traz o que veio do banco.
+- Toda escolha do dono numa transação mora em `owner-choices.ts`: o que a grava e como ela passa para a que fica no lugar, quando
+  o banco troca o ID ou ele junta duas. Evento novo também diz, em `changes.ts`, se é mudança do dono.
 - Soma do mês usa `countedCents`, a parte que o dono mandou contar. Fatura, saldo e reconhecimento usam `cents`
   ([0027](adr/0027-o-dono-diz-quanto-da-transacao-conta.md)).
 - A descrição guarda `#código` para citar outra transação, e a tela mostra sempre o nome (`readNote`, `storedNote`). A conta
