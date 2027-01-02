@@ -232,6 +232,8 @@ corrige com o Biome os arquivos.
   O GitHub roda o mesmo comando em cada pull request.
 - Regra de domínio nasce com teste. Projeção também é testada com eventos
   repetidos e fora de ordem.
+- Teste nenhum depende do dia, da hora ou do fuso de quem roda. Todos vivem em 16/12/2026, ao meio-dia
+  (`scripts/fixed-clock.mjs`); quem precisa de outro dia o escreve no próprio teste.
 - Mudança em service worker, offline ou cifra se prova no navegador, não só em
   teste unitário.
 - Regra financeira que não está clara no código nem nos ADRs: pergunte.
