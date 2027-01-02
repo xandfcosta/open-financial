@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { build } from 'vite'
+import { fixedClock } from './fixed-clock.mjs'
 import { serve } from './serve.mjs'
 
 // O app gerado aqui só conversa com os servidores de mentira. Valem mais que o `.env`.
@@ -17,12 +18,12 @@ Object.assign(process.env, {
   VITE_GOOGLE_LOGIN_URL: 'http://localhost:4197/login',
   VITE_GOOGLE_API_URL: 'http://localhost:4197',
 })
-await build({ logLevel: 'warn', build: { outDir: 'dist-e2e' } })
+await build({ logLevel: 'warn', plugins: [fixedClock], build: { outDir: 'dist-e2e' } })
 
 const BASE = 'http://localhost:4199'
 const screenshots = process.argv[2]
-// O app conta os dias em Brasília, três horas atrás: à noite, em UTC já é amanhã.
-const today = new Date(Date.now() - 3 * 3_600_000)
+// Sempre o mesmo dia (`fixed-clock.mjs`), ao meio-dia em Brasília: em UTC o dia é o mesmo.
+const today = new Date()
 const daysAgo = (days) =>
   new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - days, 15)).toISOString()
 
@@ -1229,9 +1230,7 @@ try {
     const cents = async (id) => Number((await page.innerText(id)).replace(/[^\d]/g, ''))
     for (const path of ['/', '/budget']) {
       await page.goto(BASE + path)
-      // Até o dia 4, o mês anterior ainda não fechou.
-      if (today.getUTCDate() < 5) await visible('#carry-waiting', 'entra no dia 5')
-      else await visible('#carry', ' de ')
+      await visible('#carry', ' de ')
       const own = (await cents('#income')) - (await cents('#spent')) - (await cents('#saved'))
       expect((await cents('#left')) === Math.abs(own), 'o resultado não bate com o que entrou e saiu')
     }
@@ -1279,10 +1278,9 @@ try {
       await page.locator('#left').waitFor()
     }
     await choose(current)
-    if (today.getUTCDate() < 5) await page.locator('#carry-waiting').waitFor()
-    else await visible('#carry', 'no começo')
+    await visible('#carry', 'no começo')
     await choose(first)
-    await page.locator('#carry, #carry-waiting').first().waitFor()
+    await page.locator('#carry').waitFor()
   })
   await check('o mês a mês mostra os valores pelo teclado e guarda a escolha depois de sincronizar', async () => {
     await page.goto(BASE + '/')
@@ -1670,7 +1668,7 @@ try {
     await visible('.total', '4.321,09')
   })
   await check('o seletor mostra os meses, marca o escolhido e o atual, e leva a qualquer um', async () => {
-    const thisMonth = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(0, 7)
+    const thisMonth = today.toISOString().slice(0, 7)
     const list = page.locator('#month-list')
     for (const path of ['/', '/transactions', '/budget', '/budget/plan']) {
       await page.goto(BASE + path)
@@ -3705,7 +3703,7 @@ try {
     const current = JSON.parse(built['dist-e2e/version.json'])
     const { output } = await build({
       logLevel: 'warn',
-      plugins: [addStep],
+      plugins: [addStep, fixedClock],
       define: { APP_VERSION: JSON.stringify(current) },
       build: { write: false },
     })
