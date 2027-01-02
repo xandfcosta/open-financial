@@ -5,8 +5,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { chromium } from 'playwright-core'
 import { build } from 'vite'
+import { project } from '../src/domain/projection.ts'
 import { fixedClock } from './fixed-clock.mjs'
 import { serve } from './serve.mjs'
 
@@ -416,6 +418,42 @@ const projection = () =>
         : value
     return JSON.stringify(stores, (_, value) => sorted(value))
   })
+const VALUE_KEYS = {
+  tags: 'tags',
+  bankNames: 'bank.names',
+  budgets: 'budgets',
+  recurring: 'recurring',
+  investments: 'investments',
+}
+/** O que o app foi gravando a cada mudança tem de ser o mesmo que se obtém refazendo tudo dos eventos. */
+async function expectProjected() {
+  const stored = await page.evaluate(async (keys) => {
+    const db = await new Promise((resolve) => {
+      indexedDB.open('open-financial').onsuccess = (e) => resolve(e.target.result)
+    })
+    const read = (store, key) =>
+      new Promise((resolve) => {
+        const table = db.transaction(store).objectStore(store)
+        const request = key ? table.get(key) : table.getAll()
+        request.onsuccess = () => resolve(request.result)
+      })
+    const found = { accounts: await read('accounts'), transactions: await read('transactions') }
+    for (const [name, key] of Object.entries(keys)) found[name] = await read('values', key)
+    db.close()
+    return found
+  }, VALUE_KEYS)
+  const rebuilt = project(await events())
+  const byId = (list, id) => Object.fromEntries(list.map((each) => [each[id], each]))
+  const pairs = {
+    ...Object.fromEntries(Object.keys(VALUE_KEYS).map((name) => [name, [stored[name], rebuilt[name]]])),
+    accounts: [byId(stored.accounts, 'accountId'), Object.fromEntries(rebuilt.accounts)],
+    transactions: [byId(stored.transactions, 'transactionId'), Object.fromEntries(rebuilt.transactions)],
+  }
+  // O campo apagado fica gravado como `undefined`, e no JSON ele some dos dois lados.
+  const plain = (value) => JSON.parse(JSON.stringify(value))
+  for (const [name, [saved, wanted]] of Object.entries(pairs))
+    expect(isDeepStrictEqual(plain(saved), plain(wanted)), 'o gravado difere dos eventos: ' + name)
+}
 const eventIds = async () => JSON.stringify((await events()).map((event) => event.id).sort())
 
 try {
@@ -2536,6 +2574,12 @@ try {
     const imports = (await events()).filter((event) => event.description === 'Cinema')
     expect(new Set(imports.map((event) => event.device)).size === 2, 'esperava um evento de cada aparelho')
   })
+  await check('nos dois aparelhos, o que está gravado é o que os eventos contam', async () => {
+    for (const device of [first, second]) {
+      use(device)
+      await expectProjected()
+    }
+  })
   await check('um aparelho recria o arquivo perdido de outro', async () => {
     use(second)
     const [lost] = google.files.splice(0, 1)
@@ -3535,6 +3579,7 @@ try {
     await page.emulateMedia({ colorScheme: null })
     expect((await events()).length === before, 'a aparência virou evento')
   })
+  await check('depois de todas as mudanças do dono, o que está gravado é o que os eventos contam', expectProjected)
   await check('exportar baixa o histórico, sem segredos', async () => {
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')])
     const text = await readFile(await download.path(), 'utf8')

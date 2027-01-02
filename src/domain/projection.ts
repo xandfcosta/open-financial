@@ -69,7 +69,7 @@ export type Transaction = FromBank & {
   twin?: Transaction
 }
 
-export function applyToAccount(current: Account | undefined, fact: Fact): Account | undefined {
+function applyToAccount(current: Account | undefined, fact: Fact): Account | undefined {
   if (fact.type === 'AccountImported') {
     const { accountId, connectionId, institution, name, kind, currency } = fact
     return { ...current, accountId, connectionId, institution, name, kind, currency }
@@ -88,7 +88,7 @@ export function applyToAccount(current: Account | undefined, fact: Fact): Accoun
   return current
 }
 
-export function applyToTransaction(current: Transaction | undefined, fact: Fact): Transaction | undefined {
+function applyToTransaction(current: Transaction | undefined, fact: Fact): Transaction | undefined {
   if (fact.type === 'TransactionImported') {
     const { transactionId, accountId, day, cents, currency, description, pending } = fact
     return { ...current, transactionId, accountId, day, cents, currency, description, pending, removed: false }
@@ -122,42 +122,63 @@ export function applyToTransaction(current: Transaction | undefined, fact: Fact)
 }
 
 /** Só as tags que o dono criou. */
-export function applyToTags(current: CreatedTag[], fact: Fact): CreatedTag[] {
+function applyToTags(current: CreatedTag[], fact: Fact): CreatedTag[] {
   if (fact.type === 'TagColorSet')
     return current.map((tag) => (tag.tagId === fact.tagId ? { ...tag, color: fact.color } : tag))
   if (fact.type !== 'TagCreated' || current.some((tag) => tag.tagId === fact.tagId)) return current
   return [...current, { tagId: fact.tagId, name: fact.name }]
 }
 
-/** Refaz o estado do zero. A ordem de chegada e a repetição de eventos não importam. */
-export function project(events: Iterable<LedgerEvent>) {
-  const unique = new Map<string, LedgerEvent>()
-  for (const event of events) unique.set(event.id, event)
-  const accounts = new Map<string, Account>()
-  const transactions = new Map<string, Transaction>()
-  let tags: CreatedTag[] = []
-  let bankNames: BankNames = {}
-  let budgets: Budgets = NO_BUDGETS
-  let recurring: RecurringChoices = {}
-  let investments: Investments = {}
-  for (const event of [...unique.values()].sort(byClock)) {
-    if (event.type === 'TagCreated' || event.type === 'TagColorSet') {
-      tags = applyToTags(tags, event)
-    } else if (event.type === 'BankNamed') {
-      bankNames = applyToBankNames(bankNames, event)
-    } else if (event.type === 'BudgetPlanSet' || event.type === 'TagBudgetSet' || event.type === 'CarryStartSet') {
-      budgets = applyToBudgets(budgets, event)
-    } else if (event.type === 'RecurrenceSet') {
-      recurring = applyToRecurring(recurring, event)
-    } else if (event.type === 'InvestmentsRecorded') {
-      investments = applyToInvestments(investments, event)
-    } else if ('transactionId' in event) {
-      const transaction = applyToTransaction(transactions.get(event.transactionId), event)
-      if (transaction) transactions.set(event.transactionId, transaction)
+/** Tudo o que se sabe a partir dos eventos. */
+export type Projection = {
+  accounts: Map<string, Account>
+  transactions: Map<string, Transaction>
+  /** Só as que o dono criou. */
+  tags: CreatedTag[]
+  bankNames: BankNames
+  budgets: Budgets
+  recurring: RecurringChoices
+  investments: Investments
+}
+export const NO_PROJECTION: Projection = {
+  accounts: new Map(),
+  transactions: new Map(),
+  tags: [],
+  bankNames: {},
+  budgets: NO_BUDGETS,
+  recurring: {},
+  investments: {},
+}
+
+/**
+ * O que se passa a saber depois dos fatos, na ordem em que vêm. É o único lugar que diz o que um fato muda: gravar,
+ * receber e refazer do zero passam por aqui. `current` precisa ter toda transação que os fatos citam.
+ */
+export function applyFacts(current: Projection, facts: Iterable<Fact>): Projection {
+  const accounts = new Map(current.accounts)
+  const transactions = new Map(current.transactions)
+  let { tags, bankNames, budgets, recurring, investments } = current
+  for (const fact of facts) {
+    if ('transactionId' in fact) {
+      const transaction = applyToTransaction(transactions.get(fact.transactionId), fact)
+      if (transaction) transactions.set(fact.transactionId, transaction)
+    } else if ('accountId' in fact) {
+      const account = applyToAccount(accounts.get(fact.accountId), fact)
+      if (account) accounts.set(fact.accountId, account)
     } else {
-      const account = applyToAccount(accounts.get(event.accountId), event)
-      if (account) accounts.set(event.accountId, account)
+      tags = applyToTags(tags, fact)
+      bankNames = applyToBankNames(bankNames, fact)
+      budgets = applyToBudgets(budgets, fact)
+      recurring = applyToRecurring(recurring, fact)
+      investments = applyToInvestments(investments, fact)
     }
   }
   return { accounts, transactions, tags, bankNames, budgets, recurring, investments }
+}
+
+/** Refaz o estado do zero. A ordem de chegada e a repetição de eventos não importam. */
+export function project(events: Iterable<LedgerEvent>): Projection {
+  const unique = new Map<string, LedgerEvent>()
+  for (const event of events) unique.set(event.id, event)
+  return applyFacts(NO_PROJECTION, [...unique.values()].sort(byClock))
 }
