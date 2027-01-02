@@ -1,6 +1,6 @@
 import type { Fact } from './events.ts'
 import { countedCents } from './month-count.ts'
-import type { Transaction } from './projection.ts'
+import type { AnyTransaction, StoredTransaction, Transaction } from './projection.ts'
 import type { Tag } from './tags.ts'
 
 /** Quanto de uma transação vai para outra tag. O valor é positivo, tenha o dinheiro entrado ou saído. */
@@ -16,7 +16,7 @@ export const isSplit = (value: unknown): value is SplitPart[] =>
  * A divisão que vale. `own` é o que fica na tag da transação: o que conta no mês menos as outras partes. Ausente sem
  * divisão, sem a tag ou quando as partes não deixam nada para ela: aí tudo conta na tag da transação.
  */
-export function splitOf(transaction: Transaction): { own: number; parts: SplitPart[] } | undefined {
+export function splitOf(transaction: AnyTransaction): { own: number; parts: SplitPart[] } | undefined {
   const { split, tagId } = transaction
   if (!split || !tagId) return
   const own = Math.abs(countedCents(transaction)) - sizeOf(split)
@@ -39,7 +39,7 @@ export function partsOf(transaction: Transaction): Transaction[] {
 }
 
 /** `parts` são só as outras tags. Nenhuma desfaz a divisão. Vazio quando nada muda ou elas não servem. */
-export function splitTransaction(tags: Tag[], transaction: Transaction | undefined, parts: SplitPart[]): Fact[] {
+export function splitTransaction(tags: Tag[], transaction: StoredTransaction | undefined, parts: SplitPart[]): Fact[] {
   if (!transaction) return []
   const { transactionId, accountId, tagId, split = [] } = transaction
   if (JSON.stringify(split) === JSON.stringify(parts)) return []

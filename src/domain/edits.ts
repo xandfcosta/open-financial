@@ -1,5 +1,5 @@
 import type { Fact } from './events.ts'
-import type { Transaction } from './projection.ts'
+import type { AnyTransaction, StoredTransaction, Transaction } from './projection.ts'
 
 export const TRANSACTION_NAME_LIMIT = 80
 /** Quanto o dono digita numa descrição. */
@@ -8,9 +8,9 @@ export const NOTE_LIMIT = 300
 const STORED_NOTE_LIMIT = 2 * NOTE_LIMIT
 
 /** O nome que o dono deu ou, sem ele, o que veio do banco. */
-export const nameOf = ({ name, description }: Transaction) => name ?? description
+export const nameOf = ({ name, description }: AnyTransaction) => name ?? description
 
-const dayMonth = ({ day }: Transaction) => day.slice(0, 7)
+const dayMonth = ({ day }: AnyTransaction) => day.slice(0, 7)
 
 /** O mês em que a transação conta se o dono não escolher outro: o da fatura, no cartão, ou o do dia. */
 export const usualMonth = (transaction: Transaction) => transaction.closingMonth ?? dayMonth(transaction)
@@ -49,7 +49,7 @@ export const listedIn = (transactions: Transaction[], month: string): Transactio
 export const cleanName = (typed: string) => typed.trim().replace(/\s+/g, ' ').slice(0, TRANSACTION_NAME_LIMIT)
 
 /** Vazio quando nada muda. Um nome em branco, ou igual ao do banco, volta ao que veio dele. */
-export function renameTransaction(transaction: Transaction | undefined, typed: string): Fact[] {
+export function renameTransaction(transaction: StoredTransaction | undefined, typed: string): Fact[] {
   // O nome da criada à mão se corrige nela mesma: não há um do banco para guardar.
   if (!transaction || transaction.manual) return []
   const { transactionId, accountId, description } = transaction
@@ -60,7 +60,7 @@ export function renameTransaction(transaction: Transaction | undefined, typed: s
 }
 
 /** Vazio quando nada muda. Em branco, apaga a anotação. */
-export function setNote(transaction: Transaction | undefined, typed: string): Fact[] {
+export function setNote(transaction: StoredTransaction | undefined, typed: string): Fact[] {
   if (!transaction) return []
   const { transactionId, accountId } = transaction
   const note = typed.trim().slice(0, STORED_NOTE_LIMIT) || null
@@ -69,7 +69,7 @@ export function setNote(transaction: Transaction | undefined, typed: string): Fa
 }
 
 /** Põe a transação nas contas de outro mês ou, com `null`, a devolve ao de sempre. Vazio quando nada muda. */
-export function setReferenceMonth(transaction: Transaction | undefined, month: string | null): Fact[] {
+export function setReferenceMonth(transaction: StoredTransaction | undefined, month: string | null): Fact[] {
   if (!transaction) return []
   const { transactionId, accountId } = transaction
   if ((transaction.referenceMonth ?? null) === month) return []

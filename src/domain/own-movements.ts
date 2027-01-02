@@ -1,5 +1,5 @@
 import { daysApart } from './day.ts'
-import type { Account, Transaction } from './projection.ts'
+import type { Account, AnyTransaction } from './projection.ts'
 
 /**
  * Dinheiro que só mudou de lugar entre contas do dono. `bill` é o pagamento da fatura, cujas compras
@@ -10,7 +10,7 @@ export type OwnMovement = { kind: 'transfer' | 'bill'; other?: { accountId: stri
 /** Um valor pode sair na sexta e só entrar na segunda. */
 const MAX_DAYS_APART = 3
 
-type Pair = { out: Transaction; in: Transaction; days: number }
+type Pair = { out: AnyTransaction; in: AnyTransaction; days: number }
 const pairKey = ({ out, in: received }: Pair) => out.transactionId + ' ' + received.transactionId
 // A ordem não pode depender de como as transações chegaram: todo aparelho forma os mesmos pares.
 function byCloseness(a: Pair, b: Pair) {
@@ -18,9 +18,9 @@ function byCloseness(a: Pair, b: Pair) {
   return pairKey(a) < pairKey(b) ? -1 : 1
 }
 
-function possiblePairs(transactions: Transaction[], isCard: (transaction: Transaction) => boolean): Pair[] {
-  const received = new Map<string, Transaction[]>()
-  const amountKey = ({ cents, currency }: Transaction) => currency + Math.abs(cents)
+function possiblePairs(transactions: AnyTransaction[], isCard: (transaction: AnyTransaction) => boolean): Pair[] {
+  const received = new Map<string, AnyTransaction[]>()
+  const amountKey = ({ cents, currency }: AnyTransaction) => currency + Math.abs(cents)
   for (const transaction of transactions) {
     if (transaction.cents <= 0) continue
     const same = received.get(amountKey(transaction))
@@ -69,7 +69,7 @@ function choosePairs(pairs: Pair[]): Pair[] {
   return [...chosen.values()]
 }
 
-const endOf = ({ accountId, day }: Transaction) => ({ accountId, day })
+const endOf = ({ accountId, day }: AnyTransaction) => ({ accountId, day })
 
 const isPaymentText = (text: string) => /\b(pagamento|pagto|pgto)\b/i.test(text) && !/estorno|devolu/i.test(text)
 
@@ -80,9 +80,9 @@ const isInvestmentText = (text: string) => /\b(aplica[cç][aã]o|aplic|resgate|r
  * Marca o que é só dinheiro mudando de lugar e o deixa fora do mês, menos quando o dono já decidiu.
  * Precisa de todas as transações: com só um mês, a outra ponta poderia faltar.
  */
-export function markOwnMovements(transactions: Transaction[], accounts: Account[]): Transaction[] {
+export function markOwnMovements(transactions: AnyTransaction[], accounts: Account[]): AnyTransaction[] {
   const cards = new Set(accounts.filter(({ kind }) => kind === 'credit').map(({ accountId }) => accountId))
-  const isCard = ({ accountId }: Transaction) => cards.has(accountId)
+  const isCard = ({ accountId }: AnyTransaction) => cards.has(accountId)
   // A que o dono mandou contar ou esconder não é transferência, então a outra ponta também não tem par nela.
   // A criada à mão nunca forma par: o dono a fez para contar, e a do banco pode estar a caminho.
   const candidates = transactions.filter(

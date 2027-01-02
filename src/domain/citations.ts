@@ -1,6 +1,6 @@
 import { daysApart } from './day.ts'
 import { nameOf } from './edits.ts'
-import type { Transaction } from './projection.ts'
+import type { AnyTransaction, StoredTransaction, Transaction } from './projection.ts'
 import { comparable } from './text.ts'
 
 const CODE_LENGTH = 7
@@ -25,7 +25,7 @@ function digest(text: string) {
  * O código curto que cita a transação numa descrição. Sai do ID que ela tem no banco, sem a conta, que ganha outro ID
  * quando o banco é reconectado. Mudá-lo quebraria as citações que o dono já escreveu.
  */
-export function codeOf(transaction: Transaction) {
+export function codeOf(transaction: AnyTransaction) {
   const known = knownCodes.get(transaction)
   if (known) return known
   const { transactionId } = transaction
@@ -37,14 +37,14 @@ export function codeOf(transaction: Transaction) {
   return code
 }
 /** Achar cada citada compara o código de todas. Guardado, ele se calcula uma vez por leitura. */
-const knownCodes = new WeakMap<Transaction, string>()
+const knownCodes = new WeakMap<AnyTransaction, string>()
 
 /** A que ficou no lugar da que saiu, por o dono as ter juntado ou por o banco a ter mandado de novo. */
-function replacementOf(gone: Transaction, all: Transaction[]) {
+function replacementOf(gone: StoredTransaction, all: StoredTransaction[]) {
   const passed = new Set<string>()
-  let current: Transaction | undefined = gone
+  let current: StoredTransaction | undefined = gone
   while (current?.removed && !passed.has(current.transactionId)) {
-    const { transactionId }: Transaction = current
+    const { transactionId }: StoredTransaction = current
     passed.add(transactionId)
     current = all.find(({ mergedWith, previousId }) => mergedWith === transactionId || previousId === transactionId)
   }
@@ -52,7 +52,7 @@ function replacementOf(gone: Transaction, all: Transaction[]) {
 }
 
 /** `all` tem também as removidas. A juntada leva à que ficou, e a que o banco tirou continua dizendo qual era. */
-function transactionWith(code: string, all: Transaction[]) {
+function transactionWith(code: string, all: StoredTransaction[]) {
   const found = all.filter((transaction) => codeOf(transaction) === code)
   const present = found.filter(({ removed }) => !removed)
   if (!present.length) {
@@ -68,7 +68,7 @@ function transactionWith(code: string, all: Transaction[]) {
 export type CitedNames = Record<string, string>
 
 /** Como a citada aparece no texto. Se outra já usa o nome dela, o dia as separa e, no mesmo dia, um número. */
-export function citedName(transaction: Transaction, code: string, taken: CitedNames) {
+export function citedName(transaction: AnyTransaction, code: string, taken: CitedNames) {
   // Um `#` no nome começaria outra citação.
   const name = nameOf(transaction)
     .replace(/[#\s]+/g, ' ')
@@ -82,10 +82,10 @@ export function citedName(transaction: Transaction, code: string, taken: CitedNa
   return `${name} (${day}, ${number})`
 }
 
-export type NotePart = string | { name: string; transaction: Transaction }
+export type NotePart = string | { name: string; transaction: StoredTransaction }
 
 /** A descrição com o nome de cada citada no lugar do código. O código que não é de nenhuma continua sendo só texto. */
-export function readNote({ transactionId, note = '' }: Transaction, all: Transaction[]) {
+export function readNote({ transactionId, note = '' }: AnyTransaction, all: StoredTransaction[]) {
   const parts: NotePart[] = []
   const names: CitedNames = {}
   let end = 0
@@ -128,7 +128,7 @@ export function parseCitedNames(json = ''): CitedNames {
 const isCode = (value: unknown) => typeof value === 'string' && new RegExp(`^${CODE}$`).test(value)
 
 /** As que citam esta na descrição delas. */
-export const citing = (transaction: Transaction, all: Transaction[]) =>
+export const citing = (transaction: AnyTransaction, all: StoredTransaction[]) =>
   all.filter(
     (other) =>
       !other.removed &&
@@ -151,10 +151,10 @@ export const CITABLE_LIMIT = 6
 export function findCitable(typed: string, from: Transaction, transactions: Transaction[]) {
   const wanted = comparable(typed)
   const amount = typedAmount(typed.trim())
-  const matches = (transaction: Transaction) =>
+  const matches = (transaction: AnyTransaction) =>
     [nameOf(transaction), transaction.description].some((name) => comparable(name).includes(wanted)) ||
     (amount !== '' && (Math.abs(transaction.cents) / 100).toFixed(2).replace('.', ',').startsWith(amount))
-  const days = ({ day }: Transaction) => daysApart(day, from.day)
+  const days = ({ day }: AnyTransaction) => daysApart(day, from.day)
   return transactions
     .filter((transaction) => transaction.transactionId !== from.transactionId && matches(transaction))
     .sort((a, b) => days(a) - days(b))

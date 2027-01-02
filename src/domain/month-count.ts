@@ -1,5 +1,5 @@
 import type { Fact } from './events.ts'
-import type { Transaction } from './projection.ts'
+import type { AnyTransaction, StoredTransaction, Transaction } from './projection.ts'
 
 /**
  * O que a transação faz no mês. `count` entra em tudo. `hide` sai da lista, do que entrou e gastou e dos orçamentos, mas
@@ -10,7 +10,7 @@ export type MonthChoice = (typeof MONTH_CHOICES)[number]
 export const isMonthChoice = (value: string | undefined): value is MonthChoice =>
   MONTH_CHOICES.some((choice) => choice === value)
 
-export function monthChoiceOf({ excluded, hidden }: Transaction): MonthChoice {
+export function monthChoiceOf({ excluded, hidden }: AnyTransaction): MonthChoice {
   if (!excluded) return 'count'
   return hidden ? 'hide' : 'ignore'
 }
@@ -19,7 +19,7 @@ export function monthChoiceOf({ excluded, hidden }: Transaction): MonthChoice {
  * Vazio quando a escolha já era essa. Mandar contar vira evento mesmo sem escolha anterior: é assim que o dono corrige o
  * que o app reconheceu por engano.
  */
-export function setMonthChoice(transaction: Transaction | undefined, choice: MonthChoice): Fact[] {
+export function setMonthChoice(transaction: StoredTransaction | undefined, choice: MonthChoice): Fact[] {
   if (!transaction) return []
   const { transactionId, accountId, excluded } = transaction
   if (excluded !== undefined && monthChoiceOf(transaction) === choice) return []
@@ -31,7 +31,7 @@ export function setMonthChoice(transaction: Transaction | undefined, choice: Mon
  * Quanto da transação conta nas somas do mês. O banco pode corrigir o valor depois da escolha do dono: a parte que
  * não cabe mais no valor novo deixa de valer.
  */
-export function countedCents({ cents, partialCents = cents }: Transaction) {
+export function countedCents({ cents, partialCents = cents }: AnyTransaction) {
   const fits = Math.sign(partialCents) === Math.sign(cents) && Math.abs(partialCents) < Math.abs(cents)
   return fits ? partialCents : cents
 }
@@ -43,7 +43,7 @@ export function carriedCents(transaction: Transaction) {
 }
 
 /** `size` é positivo, tenha entrado ou saído. Nulo, ou o valor todo, volta a contar inteira. Vazio se não serve. */
-export function setCountedAmount(transaction: Transaction | undefined, size: number | null): Fact[] {
+export function setCountedAmount(transaction: StoredTransaction | undefined, size: number | null): Fact[] {
   if (!transaction) return []
   const { transactionId, accountId, cents: whole } = transaction
   if (size !== null && (!Number.isSafeInteger(size) || size <= 0 || size > Math.abs(whole))) return []

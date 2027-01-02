@@ -56,6 +56,7 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
   uma **parte** (`partsOf`).
 - **Marca** (`mark`): o que o app calcula de uma transação a cada leitura e nunca grava, como a transferência entre
   contas do dono, o mês do fechamento e a que parece repetida. `markTransactions` põe todas, na ordem certa.
+  Antes dela, a transação é a **gravada** (`StoredTransaction`); depois, a **marcada** (`Transaction`).
 - **Recorrente** (`recurring`): um gasto que se repete todo mês. O app só **sugere**, pelo nome; quem
   confirma ou recusa é o dono (`RecurrenceSet`).
 - **Histórico** (`ledger`): os eventos guardados neste aparelho, criados aqui ou recebidos.

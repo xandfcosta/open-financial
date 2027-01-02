@@ -1,7 +1,7 @@
 import type { Fact } from './events.ts'
 import { type MonthChoice, setMonthChoice } from './month-count.ts'
 import { hasDocument, isInvestmentOperation, isVagueOperation } from './operation.ts'
-import type { Account, Transaction } from './projection.ts'
+import type { Account, AnyTransaction, StoredTransaction, Transaction } from './projection.ts'
 import { comparable, nameKey } from './text.ts'
 
 /**
@@ -19,7 +19,7 @@ export function applyToIgnoredNames(current: IgnoredNames | undefined, fact: Fac
 /** A criada à mão fica fora da regra: o dono a fez para contar. */
 export function choiceForName(
   account: Account | undefined,
-  { description, manual }: Transaction,
+  { description, manual }: AnyTransaction,
 ): MonthChoice | undefined {
   if (manual) return 'count'
   const said = account?.ignoredNames?.[nameKey(description)]
@@ -33,14 +33,18 @@ const nameFact = (accountId: string, description: string, choice: MonthChoice): 
     ? { type: 'NameHidden', accountId, description }
     : { type: 'IgnoredNameSet', accountId, description, ignored: choice === 'ignore' }
 
-const accountOf = (accounts: Account[], transaction: Transaction) =>
+const accountOf = (accounts: Account[], transaction: AnyTransaction) =>
   accounts.find(({ accountId }) => accountId === transaction.accountId)
 
 /**
  * Vale para todas as da conta com o nome desta. A própria sai junto, mesmo que o dono já tivesse escolhido outra coisa só
  * para ela: foi nela que ele pediu. Vazio quando a escolha já era essa ou a transação foi criada à mão.
  */
-export function setNameChoice(accounts: Account[], transaction: Transaction | undefined, choice: MonthChoice): Fact[] {
+export function setNameChoice(
+  accounts: Account[],
+  transaction: StoredTransaction | undefined,
+  choice: MonthChoice,
+): Fact[] {
   if (!transaction || transaction.manual) return []
   const { accountId, description, excluded } = transaction
   const account = accountOf(accounts, transaction)
@@ -52,18 +56,24 @@ export function setNameChoice(accounts: Account[], transaction: Transaction | un
   ]
 }
 
-/** Tira do mês o que o dono mandou esconder ou nunca contar. A escolha feita numa transação vale mais que a do nome dela. */
-export function markIgnoredNames(transactions: Transaction[], accounts: Account[]): Transaction[] {
+/**
+ * Tira do mês o que o dono mandou esconder ou nunca contar. A escolha feita numa transação vale mais que a do nome dela.
+ * Daqui em diante `excluded` está decidido em todas.
+ */
+export function markIgnoredNames(transactions: AnyTransaction[], accounts: Account[]): Transaction[] {
   const byId = new Map(accounts.map((account) => [account.accountId, account]))
   return transactions.map((transaction) => {
-    if (transaction.excluded !== undefined) return transaction
+    const { excluded } = transaction
+    if (excluded !== undefined) return { ...transaction, excluded }
     const choice = choiceForName(byId.get(transaction.accountId), transaction) ?? 'count'
-    return choice === 'count' ? transaction : { ...transaction, excluded: true, hidden: choice === 'hide' }
+    return choice === 'count'
+      ? { ...transaction, excluded: false }
+      : { ...transaction, excluded: true, hidden: choice === 'hide' }
   })
 }
 
 /** Quantas da conta têm o nome desta, com ela. */
-export const countSimilar = (transactions: Transaction[], { accountId, description }: Transaction) =>
+export const countSimilar = (transactions: AnyTransaction[], { accountId, description }: AnyTransaction) =>
   transactions.filter(
     (other) => other.accountId === accountId && !other.manual && nameKey(other.description) === nameKey(description),
   ).length
@@ -77,7 +87,7 @@ export const countSimilar = (transactions: Transaction[], { accountId, descripti
  *
  * Com CPF ou CNPJ na descrição, é pagamento a alguém, diga o tipo o que disser.
  */
-function isAutomatic(transaction: Transaction) {
+function isAutomatic(transaction: AnyTransaction) {
   if (hasDocument(transaction.description)) return false
   const text = comparable(transaction.description)
   if (/\b(rend(imentos?)?|remuneracao)\b/.test(text)) return false

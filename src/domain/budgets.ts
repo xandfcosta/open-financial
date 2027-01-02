@@ -2,7 +2,7 @@ import { shiftMonth } from './day.ts'
 import { monthOf } from './edits.ts'
 import type { Fact } from './events.ts'
 import { countedCents } from './month-count.ts'
-import type { Transaction } from './projection.ts'
+import type { StoredTransaction, Transaction } from './projection.ts'
 import { partsOf } from './split.ts'
 
 /** `share` é a fatia inicial, e `tags`, as tags iniciais que caem nele. Em `isSaving` o dinheiro é guardado, e não gasto. */
@@ -143,7 +143,7 @@ export const budgetsOf = (budgets: Budgets, transaction: Transaction): Budget[] 
 ]
 
 /** Põe só esta transação em outro orçamento ou, com `null`, a devolve ao da tag. */
-export function setTransactionBudget(transaction: Transaction | undefined, budgetId: string | null): Fact[] {
+export function setTransactionBudget(transaction: StoredTransaction | undefined, budgetId: string | null): Fact[] {
   if (!transaction || (transaction.budgetId ?? null) === budgetId) return []
   if (budgetId !== null && !budgetWith(budgetId)) return []
   const { transactionId, accountId } = transaction

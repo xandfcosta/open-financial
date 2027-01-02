@@ -2,7 +2,7 @@ import { type AccountDetail, isSameDetail } from './account-detail.ts'
 import { type BankBill, newBills } from './card-bills.ts'
 import type { AccountDetails, Fact, TransactionDetails } from './events.ts'
 import { newOperation, type Operation } from './operation.ts'
-import type { Account, Transaction } from './projection.ts'
+import type { Account, StoredTransaction } from './projection.ts'
 import { relinkArrived } from './relinks.ts'
 
 /** O que o banco mostra de uma conta agora. */
@@ -21,7 +21,7 @@ export type AccountSnapshot = {
   /** Falso quando o banco não terminou de atualizar: a ausência de algo não prova nada. */
   complete: boolean
 }
-export type AccountState = { account?: Account; transactions: Transaction[] }
+export type AccountState = { account?: Account; transactions: StoredTransaction[] }
 
 const ACCOUNT_FIELDS = ['connectionId', 'institution', 'name', 'kind', 'currency'] as const
 const TRANSACTION_FIELDS = ['accountId', 'day', 'cents', 'currency', 'description', 'pending'] as const
@@ -65,7 +65,7 @@ export function reconcile(current: AccountState, snapshot: AccountSnapshot): Fac
 
   // O banco só mostra um período. O que é do primeiro dia dele, ou de antes, saiu da
   // janela, e não da conta.
-  const isGone = ({ transactionId, day, removed, manual }: Transaction) =>
+  const isGone = ({ transactionId, day, removed, manual }: StoredTransaction) =>
     snapshot.complete && oldestDay && !removed && !manual && day > oldestDay && !seen.has(transactionId)
   const gone = new Set(current.transactions.filter(isGone))
   for (const { transactionId } of gone) facts.push({ type: 'TransactionRemoved', transactionId, accountId })

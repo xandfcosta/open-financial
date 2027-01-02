@@ -2,7 +2,7 @@ import { type Budgets, isSaved } from './budgets.ts'
 import { daysIn, shiftMonth } from './day.ts'
 import type { Fact } from './events.ts'
 import { countedCents } from './month-count.ts'
-import type { Transaction } from './projection.ts'
+import type { AnyTransaction, StoredTransaction, Transaction } from './projection.ts'
 import { nameKey } from './text.ts'
 
 /** O que o dono disse de cada nome: verdadeiro é recorrente, falso não é, e ausente deixa o app sugerir. */
@@ -37,7 +37,7 @@ export function applyToRecurring(current: RecurringChoices, fact: Fact): Recurri
 /** Vale para todas as cobranças com o nome desta. Vazio quando a escolha já era essa ou não é um gasto. */
 export function setRecurring(
   choices: RecurringChoices,
-  transaction: Transaction | undefined,
+  transaction: StoredTransaction | undefined,
   recurring: boolean,
 ): Fact[] {
   if (!transaction || transaction.cents >= 0) return []
@@ -133,7 +133,7 @@ export function findRecurring(
 }
 
 /** O dono marcou os gastos com o nome deste? */
-export const isConfirmed = (choices: RecurringChoices, { description }: Transaction) =>
+export const isConfirmed = (choices: RecurringChoices, { description }: AnyTransaction) =>
   choices[nameKey(description)] === true
 
 export type RecurringTotal = { currency: string; all: number; came: number; missing: number }

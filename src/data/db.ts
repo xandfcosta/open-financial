@@ -1,12 +1,12 @@
 import { type DBSchema, deleteDB, type IDBPDatabase, type IDBPTransaction, openDB, type StoreNames } from 'idb'
 import type { LedgerEvent } from '../domain/events.ts'
-import type { Account, Transaction } from '../domain/projection.ts'
+import type { Account, StoredTransaction } from '../domain/projection.ts'
 
 interface Schema extends DBSchema {
   values: { key: string; value: unknown }
   events: { key: string; value: LedgerEvent }
   accounts: { key: string; value: Account }
-  transactions: { key: string; value: Transaction; indexes: { byAccount: string; byDay: [string, string] } }
+  transactions: { key: string; value: StoredTransaction; indexes: { byAccount: string; byDay: [string, string] } }
 }
 
 const NAME = 'open-financial'

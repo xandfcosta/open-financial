@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { markTransactions } from './marks.ts'
 import { monthTotals } from './month-count.ts'
-import type { Account, Transaction } from './projection.ts'
+import type { Account, StoredTransaction } from './projection.ts'
 
 const account = (accountId: string, extra: Partial<Account> = {}): Account => ({
   accountId,
@@ -13,7 +13,7 @@ const account = (accountId: string, extra: Partial<Account> = {}): Account => ({
   currency: 'BRL',
   ...extra,
 })
-const move = (transactionId: string, accountId: string, cents: number, extra: Partial<Transaction> = {}) => ({
+const move = (transactionId: string, accountId: string, cents: number, extra: Partial<StoredTransaction> = {}) => ({
   transactionId,
   accountId,
   cents,
@@ -78,4 +78,21 @@ test('uma leitura só traz todas as marcas, na mesma ordem, sem mexer no que est
   assert.deepEqual([ignored?.excluded, ignored?.ownMovement], [true, undefined])
   assert.deepEqual([out?.ownMovement?.kind, received?.ownMovement?.kind], ['transfer', 'transfer'])
   assert.deepEqual(stored, before)
+})
+
+test('toda transação marcada já diz se conta, e a guardada continua sem escolha', () => {
+  const accounts = [account('a', { ignoredNames: { aplicacao: true } }), account('b')]
+  const stored = [
+    move('plain', 'a', -100),
+    move('chosen', 'a', -200, { excluded: false }),
+    move('removed-by-owner', 'a', -300, { excluded: true }),
+    move('ignored', 'a', -700, { description: 'Aplicação' }),
+    move('out', 'a', -5000),
+    move('in', 'b', 5000),
+  ]
+  assert.deepEqual(
+    markTransactions(stored, accounts).map(({ excluded }) => excluded),
+    [false, false, true, true, true, true],
+  )
+  assert.equal('excluded' in stored[0], false)
 })

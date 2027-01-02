@@ -2,7 +2,7 @@ import { html } from 'hono/html'
 import { type Budgets, isSaved } from '../../domain/budgets.ts'
 import { type CitedNames, citedName, codeOf, type NotePart, typedNote } from '../../domain/citations.ts'
 import { NOTE_LIMIT, nameOf } from '../../domain/edits.ts'
-import type { Transaction } from '../../domain/projection.ts'
+import type { AnyTransaction, StoredTransaction, Transaction } from '../../domain/projection.ts'
 import { shortDayLabel } from '../format.ts'
 import type { Fragment } from '../stream.ts'
 import { lineIcon } from './icons.ts'
@@ -12,13 +12,13 @@ export type Citations = {
   /** A descrição desta, com as citadas pelo nome. */
   note: { parts: NotePart[]; names: CitedNames }
   /** As que citam esta, com a descrição de cada uma. */
-  citing: { transaction: Transaction; parts: NotePart[] }[]
+  citing: { transaction: StoredTransaction; parts: NotePart[] }[]
 }
 
 const OPEN = "@get('/transactions/sheet?id=' + encodeURIComponent(el.value))"
 
 /** O nome leva à ficha da citada. A que saiu da conta só diz qual era. */
-const citedLink = (name: string, { transactionId, removed }: Transaction) =>
+const citedLink = (name: string, { transactionId, removed }: AnyTransaction) =>
   removed
     ? html`<span class="cited font-semibold">${name}</span> <span class="text-sm text-muted">(não está mais na conta)</span>`
     : html`<button type="button" value="${transactionId}" class="cited link inline cursor-pointer text-left font-semibold" data-on:click="${OPEN}">${name}</button>`
@@ -68,7 +68,7 @@ ${citePicker(transactionId)}</div>`
 }
 
 /** Quem cita esta, com a frase inteira: é ela que diz por quê. */
-export const citingPanel = ({ transactionId }: Transaction, citing: Citations['citing']): Fragment | '' =>
+export const citingPanel = ({ transactionId }: AnyTransaction, citing: Citations['citing']): Fragment | '' =>
   citing.length
     ? html`<section id="citing" class="overflow-hidden rounded-xl border border-line"><h3 class="px-4 pt-3 text-muted">Citada em</h3><div class="divide-y divide-line">${citing.map(
         ({ transaction, parts }) =>

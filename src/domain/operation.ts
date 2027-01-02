@@ -1,4 +1,4 @@
-import type { Transaction } from './projection.ts'
+import type { AnyTransaction } from './projection.ts'
 
 /** O que o banco informou de como o dinheiro andou. Ausente é o que ele não disse. */
 export type Operation = {
@@ -49,7 +49,7 @@ export function newOperation(known: Operation | undefined, told: Operation | und
 const INVESTMENT = ['APLICACAO_FINANCEIRA', 'RESGATE_APLIC_FINANCEIRA']
 
 /** Aplicação ou resgate. Só o sinal diz qual: há banco que manda a aplicação com o tipo do resgate. */
-export const isInvestmentOperation = ({ operation = '' }: Transaction) => INVESTMENT.includes(operation)
+export const isInvestmentOperation = ({ operation = '' }: AnyTransaction) => INVESTMENT.includes(operation)
 
 /** O tipo não diz nada do que a transação é: ausente, ou o "outros" que os bancos usam para quase tudo. */
-export const isVagueOperation = ({ operation = 'OUTROS' }: Transaction) => operation === 'OUTROS'
+export const isVagueOperation = ({ operation = 'OUTROS' }: AnyTransaction) => operation === 'OUTROS'
