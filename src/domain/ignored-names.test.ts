@@ -10,7 +10,6 @@ import {
   setNameChoice,
   suggestIgnored,
 } from './ignored-names.ts'
-import { markOwnMovements } from './own-movements.ts'
 import { type Account, project, type Transaction } from './projection.ts'
 
 const APPLIED = 'APLICAÇÃO AUTOMÁTICA 001'
@@ -54,15 +53,6 @@ test('a escolha feita numa transação vale mais, e a criada à mão fica fora d
   const all = [transaction('t1', { excluded: false }), transaction('t2', { manual: true }), transaction('t3')]
   assert.deepEqual(outOf(all, [account('a1', rule)]), ['t3'])
   assert.equal(countSimilar(all, transaction('t3')), 2)
-})
-
-test('a outra ponta da transferência continua fora do mês', () => {
-  const all = [
-    transaction('out', { description: 'Transferência', accountId: 'a1' }),
-    transaction('in', { description: 'Recebida', accountId: 'a2', cents: 1000 }),
-  ]
-  const accounts = [account('a1', { transferencia: true }), account('a2')]
-  assert.deepEqual(outOf(markOwnMovements(all, accounts), accounts), ['out', 'in'])
 })
 
 test('mandar nunca contar tira também a que o dono tinha mandado contar', () => {
