@@ -1,13 +1,9 @@
-import { applyToBudgets, type Budgets, NO_BUDGETS } from '../domain/budgets.ts'
-import { applyToBankNames, type BankNames } from '../domain/chosen-names.ts'
 import { joinSpans, type Span } from '../domain/event-file.ts'
 import type { Fact, LedgerEvent } from '../domain/events.ts'
-import { applyToInvestments, type Investments } from '../domain/investments.ts'
 import { markTransactions } from '../domain/marks.ts'
 import type { DriveReport, DriveReports, Ledger, SyncReport, SyncReports } from '../domain/ports.ts'
-import { applyToAccount, applyToTags, applyToTransaction, project, type Transaction } from '../domain/projection.ts'
-import { applyToRecurring, type RecurringChoices } from '../domain/recurring.ts'
-import { allTags, type CreatedTag } from '../domain/tags.ts'
+import { applyFacts, NO_PROJECTION, type Projection, project } from '../domain/projection.ts'
+import { allTags } from '../domain/tags.ts'
 import { database, readValue, writeValue } from './db.ts'
 
 // O que já chegou dos outros. Os números de um aparelho saltam quando ele recebe eventos, então
@@ -23,12 +19,7 @@ async function clocksOf(device: string) {
   return keys.map((key) => Number(key.slice(device.length + 1))).sort((a, b) => a - b)
 }
 
-const INVESTMENTS = 'investments'
-// As tags criadas pelo dono, os nomes que ele deu aos bancos, os orçamentos, os gastos recorrentes e os últimos comandos dele.
-const TAGS = 'tags'
-const BANK_NAMES = 'bank.names'
-const BUDGETS = 'budgets'
-const RECURRING = 'recurring'
+// Os últimos comandos do dono.
 const COMMANDS = 'commands'
 // A repetição chega segundos depois: não é preciso lembrar de todos para sempre.
 const COMMANDS_KEPT = 100
@@ -39,7 +30,6 @@ type WriteTransaction = Awaited<ReturnType<typeof openForWriting>>
 
 /** Dá aos fatos um lugar no histórico deste aparelho. */
 async function append(tx: WriteTransaction, facts: Fact[]) {
-  if (!facts.length) return
   const values = tx.objectStore('values')
   const device = ((await values.get('device.id')) as string | undefined) ?? crypto.randomUUID()
   let clock = ((await values.get('clock')) as number | undefined) ?? 0
@@ -51,28 +41,67 @@ async function append(tx: WriteTransaction, facts: Fact[]) {
   values.put(clock, 'clock')
 }
 
+/** O que a projeção tem além das contas e das transações, que têm tabelas próprias. */
+type Values = Omit<Projection, 'accounts' | 'transactions'>
+/** A chave de cada um no banco local. Está gravada nos aparelhos: não muda. */
+const VALUE_KEYS: Record<keyof Values, string> = {
+  tags: 'tags',
+  bankNames: 'bank.names',
+  budgets: 'budgets',
+  recurring: 'recurring',
+  investments: 'investments',
+}
+const VALUE_NAMES = Object.keys(VALUE_KEYS) as (keyof Values)[]
+const readPart = async <Name extends keyof Values>(name: Name) =>
+  (await readValue<Values[Name]>(VALUE_KEYS[name])) ?? NO_PROJECTION[name]
+
+/** O que está gravado, sem as transações: são muitas, e `save` lê as que precisa. */
+async function readProjection(tx: WriteTransaction): Promise<Projection> {
+  const [accounts, ...values] = await Promise.all([
+    tx.objectStore('accounts').getAll(),
+    ...VALUE_NAMES.map((name) => tx.objectStore('values').get(VALUE_KEYS[name])),
+  ])
+  const known = VALUE_NAMES.map((name, i) => [name, values[i] ?? NO_PROJECTION[name]])
+  return {
+    ...(Object.fromEntries(known) as Values),
+    accounts: new Map(accounts.map((account) => [account.accountId, account])),
+    transactions: new Map(),
+  }
+}
+
+const accountsIn = (facts: Fact[]) => new Set(facts.flatMap((fact) => ('accountId' in fact ? [fact.accountId] : [])))
+const transactionsIn = (facts: Fact[]) =>
+  new Set(facts.flatMap((fact) => ('transactionId' in fact ? [fact.transactionId] : [])))
+
+/** Grava o que os fatos tocaram: o resto da projeção continua como está no banco. */
+function writeProjection(tx: WriteTransaction, projection: Projection, facts: Fact[]) {
+  for (const id of accountsIn(facts)) {
+    const account = projection.accounts.get(id)
+    if (account) tx.objectStore('accounts').put(account)
+  }
+  for (const id of transactionsIn(facts)) {
+    const transaction = projection.transactions.get(id)
+    if (transaction) tx.objectStore('transactions').put(transaction)
+  }
+  for (const name of VALUE_NAMES) tx.objectStore('values').put(projection[name], VALUE_KEYS[name])
+}
+
+/** Põe os fatos no histórico e na projeção, na mesma transação do banco. */
+async function save(tx: WriteTransaction, current: Projection, facts: Fact[]) {
+  await append(tx, facts)
+  const cited = await Promise.all([...transactionsIn(facts)].map((id) => tx.objectStore('transactions').get(id)))
+  const transactions = new Map(cited.flatMap((each) => (each ? [[each.transactionId, each]] : [])))
+  writeProjection(tx, applyFacts({ ...current, transactions }, facts), facts)
+}
+
 export const ledger: Ledger = {
   async record(accountId, decide) {
     // Só o IndexedDB pode ser esperado aqui dentro: qualquer outra espera encerra a transação.
     const tx = await openForWriting()
-    const accounts = tx.objectStore('accounts')
-    const transactions = tx.objectStore('transactions')
-    let account = await accounts.get(accountId)
-    const known = new Map((await transactions.index('byAccount').getAll(accountId)).map((t) => [t.transactionId, t]))
-
-    const facts = decide({ account, transactions: [...known.values()] })
-    await append(tx, facts)
-    const changed = new Map<string, Transaction>()
-    for (const fact of facts) {
-      if (!('transactionId' in fact)) {
-        account = applyToAccount(account, fact)
-        continue
-      }
-      const transaction = applyToTransaction(changed.get(fact.transactionId) ?? known.get(fact.transactionId), fact)
-      if (transaction) changed.set(fact.transactionId, transaction)
-    }
-    if (facts.length && account) accounts.put(account)
-    for (const transaction of changed.values()) transactions.put(transaction)
+    const current = await readProjection(tx)
+    const transactions = await tx.objectStore('transactions').index('byAccount').getAll(accountId)
+    const facts = decide({ account: current.accounts.get(accountId), transactions })
+    if (facts.length) await save(tx, current, facts)
     await tx.done
     return facts.length
   },
@@ -80,11 +109,9 @@ export const ledger: Ledger = {
   async recordInvestments(decide) {
     // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
     const tx = await openForWriting()
-    const values = tx.objectStore('values')
-    const current = ((await values.get(INVESTMENTS)) as Investments | undefined) ?? {}
-    const facts = decide(current)
-    await append(tx, facts)
-    if (facts.length) values.put(facts.reduce(applyToInvestments, current), INVESTMENTS)
+    const current = await readProjection(tx)
+    const facts = decide(current.investments)
+    if (facts.length) await save(tx, current, facts)
     await tx.done
     return facts.length
   },
@@ -93,63 +120,38 @@ export const ledger: Ledger = {
     // Como em `record`, só o IndexedDB pode ser esperado aqui dentro.
     const tx = await openForWriting()
     const values = tx.objectStore('values')
-    const transactions = tx.objectStore('transactions')
     const commands = ((await values.get(COMMANDS)) as string[] | undefined) ?? []
     if (commands.includes(commandId)) return true
-    let tags = ((await values.get(TAGS)) as CreatedTag[] | undefined) ?? []
-    let bankNames = ((await values.get(BANK_NAMES)) as BankNames | undefined) ?? {}
-    let budgets = ((await values.get(BUDGETS)) as Budgets | undefined) ?? NO_BUDGETS
-    let recurring = ((await values.get(RECURRING)) as RecurringChoices | undefined) ?? {}
-    const transaction = transactionId ? await transactions.get(transactionId) : undefined
-    const otherTransaction = otherTransactionId ? await transactions.get(otherTransactionId) : undefined
-    const changed = new Map(
-      [transaction, otherTransaction].flatMap((each) => (each ? [[each.transactionId, each]] : [])),
-    )
-    const accountStore = tx.objectStore('accounts')
-    const accounts = new Map((await accountStore.getAll()).map((each) => [each.accountId, each]))
+    const find = async (id: string | undefined) => (id ? tx.objectStore('transactions').get(id) : undefined)
+    const transaction = await find(transactionId)
+    const otherTransaction = await find(otherTransactionId)
+    const current = await readProjection(tx)
 
+    const { tags, bankNames, budgets, recurring } = current
+    const accounts = [...current.accounts.values()]
     const facts = decide({
       transaction,
       otherTransaction,
-      accounts: [...accounts.values()],
+      accounts,
       tags: allTags(tags),
       bankNames,
       budgets,
       recurring,
     })
     if (!facts.length) return false
-    await append(tx, facts)
-    for (const fact of facts) {
-      tags = applyToTags(tags, fact)
-      bankNames = applyToBankNames(bankNames, fact)
-      budgets = applyToBudgets(budgets, fact)
-      recurring = applyToRecurring(recurring, fact)
-      if ('transactionId' in fact) {
-        const next = applyToTransaction(changed.get(fact.transactionId), fact)
-        if (next) changed.set(fact.transactionId, next)
-      } else if ('accountId' in fact) {
-        const next = applyToAccount(accounts.get(fact.accountId), fact)
-        if (next) accounts.set(fact.accountId, next)
-      }
-    }
-    for (const each of accounts.values()) accountStore.put(each)
-    for (const each of changed.values()) transactions.put(each)
-    values.put(tags, TAGS)
-    values.put(bankNames, BANK_NAMES)
-    values.put(budgets, BUDGETS)
-    values.put(recurring, RECURRING)
+    await save(tx, current, facts)
     values.put([...commands, commandId].slice(-COMMANDS_KEPT), COMMANDS)
     await tx.done
     return true
   },
 
-  tags: async () => allTags((await readValue<CreatedTag[]>(TAGS)) ?? []),
+  tags: async () => allTags(await readPart('tags')),
   transaction: async (transactionId) => (await database()).get('transactions', transactionId),
   accounts: async () => (await database()).getAll('accounts'),
-  bankNames: async () => (await readValue<BankNames>(BANK_NAMES)) ?? {},
-  investments: async () => (await readValue<Investments>(INVESTMENTS)) ?? {},
-  budgets: async () => (await readValue<Budgets>(BUDGETS)) ?? NO_BUDGETS,
-  recurring: async () => (await readValue<RecurringChoices>(RECURRING)) ?? {},
+  bankNames: () => readPart('bankNames'),
+  investments: () => readPart('investments'),
+  budgets: () => readPart('budgets'),
+  recurring: () => readPart('recurring'),
 
   storedTransactions: async () => (await database()).getAll('transactions'),
 
@@ -202,20 +204,7 @@ export const ledger: Ledger = {
     }
     if (fresh.length) {
       // Um evento recebido pode ser anterior aos daqui, então não basta aplicá-lo por cima.
-      const { accounts, transactions, tags, bankNames, budgets, recurring, investments } = project(history.values())
-      for (const id of new Set(fresh.flatMap((event) => ('accountId' in event ? [event.accountId] : [])))) {
-        const account = accounts.get(id)
-        if (account) tx.objectStore('accounts').put(account)
-      }
-      for (const id of new Set(fresh.flatMap((event) => ('transactionId' in event ? [event.transactionId] : [])))) {
-        const transaction = transactions.get(id)
-        if (transaction) tx.objectStore('transactions').put(transaction)
-      }
-      values.put(tags, TAGS)
-      values.put(bankNames, BANK_NAMES)
-      values.put(budgets, BUDGETS)
-      values.put(recurring, RECURRING)
-      values.put(investments, INVESTMENTS)
+      writeProjection(tx, project(history.values()), fresh)
       values.put(clock, 'clock')
     }
     values.put(received, RECEIVED)

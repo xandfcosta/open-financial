@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { dayOf, shiftMonth } from './day.ts'
 import type { Fact, LedgerEvent, TransactionDetails } from './events.ts'
-import { applyToAccount, applyToTransaction, project } from './projection.ts'
+import { applyFacts, NO_PROJECTION, project } from './projection.ts'
 import { type AccountSnapshot, type AccountState, reconcile } from './reconcile.ts'
 
 const account = {
@@ -32,15 +32,15 @@ const snapshot = (transactions: TransactionDetails[], extra: Partial<AccountSnap
 })
 
 function advance(state: AccountState, facts: Fact[]): AccountState {
-  let current = state.account
-  const transactions = new Map(state.transactions.map((t) => [t.transactionId, t]))
-  for (const fact of facts) {
-    current = applyToAccount(current, fact)
-    if (!('transactionId' in fact)) continue
-    const next = applyToTransaction(transactions.get(fact.transactionId), fact)
-    if (next) transactions.set(fact.transactionId, next)
-  }
-  return { account: current, transactions: [...transactions.values()] }
+  const { accounts, transactions } = applyFacts(
+    {
+      ...NO_PROJECTION,
+      accounts: new Map(state.account && [['a1', state.account]]),
+      transactions: new Map(state.transactions.map((each) => [each.transactionId, each])),
+    },
+    facts,
+  )
+  return { account: accounts.get('a1'), transactions: [...transactions.values()] }
 }
 const empty: AccountState = { transactions: [] }
 const types = (facts: Fact[]) => facts.map((fact) => fact.type)
@@ -126,6 +126,39 @@ test('ordem de chegada e repetição não mudam o estado, nem entre aparelhos', 
   assert.equal(transactions.get('t1')!.description, 'Padaria Central')
   assert.equal(transactions.get('t2')!.removed, true)
   assert.equal(accounts.get('a1')!.balance!.cents, 1)
+})
+
+test('aplicar cada fato ao chegar dá o mesmo que refazer tudo, e não mexe no estado anterior', () => {
+  const facts: Fact[] = [
+    ...reconcile(empty, snapshot([transaction('t1', '2026-12-01'), transaction('t2', '2026-12-02')])),
+    { type: 'TagCreated', tagId: 'custom:viagem', name: 'Viagem' },
+    { type: 'TagSet', transactionId: 't1', accountId: 'a1', tagId: 'custom:viagem' },
+    { type: 'TagColorSet', tagId: 'custom:viagem', color: 'sky' },
+    { type: 'BankNamed', connectionId: 'c1', name: 'Meu banco' },
+    { type: 'AccountNamed', accountId: 'a1', name: 'Do dia a dia' },
+    { type: 'CarryStartSet', month: '2026-11' },
+    { type: 'RecurrenceSet', description: 'Padaria', recurring: true },
+    {
+      type: 'InvestmentsRecorded',
+      connectionId: 'c1',
+      institution: 'Banco Inventado',
+      day: '2026-12-20',
+      investments: [],
+    },
+    { type: 'TransactionRemoved', transactionId: 't2', accountId: 'a1' },
+  ]
+  const before = structuredClone(NO_PROJECTION)
+  let stepByStep = NO_PROJECTION
+  for (const fact of facts) {
+    const previous = structuredClone(stepByStep)
+    const next = applyFacts(stepByStep, [fact])
+    assert.deepEqual(stepByStep, previous)
+    assert.notDeepEqual(next, previous, fact.type + ' não mudou nada')
+    stepByStep = next
+  }
+  const events = facts.map((fact, i) => ({ ...fact, id: 'phone:' + i, device: 'phone', clock: i, version: 1 as const }))
+  assert.deepEqual(stepByStep, project(events))
+  assert.deepEqual(NO_PROJECTION, before)
 })
 
 test('o dia é o de Brasília e o mês atravessa o ano', () => {

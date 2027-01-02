@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountDetail } from './account-detail.ts'
 import type { Fact, LedgerEvent } from './events.ts'
-import { type Account, applyToAccount, project } from './projection.ts'
+import { type Account, applyFacts, NO_PROJECTION, project } from './projection.ts'
 import { type AccountSnapshot, reconcile } from './reconcile.ts'
 
 const account = {
@@ -22,7 +22,8 @@ const snapshot = (day: string, detail?: AccountDetail): AccountSnapshot => ({
 })
 const read = (current: Account | undefined, next: AccountSnapshot) => {
   const facts = reconcile({ account: current, transactions: [] }, next)
-  return { facts, account: facts.reduce(applyToAccount, current) }
+  const known = { ...NO_PROJECTION, accounts: new Map(current && [['a1', current]]) }
+  return { facts, account: applyFacts(known, facts).accounts.get('a1') }
 }
 const details = (facts: Fact[]) => facts.filter(({ type }) => type === 'AccountDetailRecorded')
 

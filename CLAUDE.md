@@ -57,6 +57,7 @@ errada; não contorne a regra com `biome-ignore`.
 - Evento e projeção são gravados na mesma transação do IndexedDB.
 - Mudar o formato do banco local é acrescentar um passo ao fim de `FORMAT_STEPS`. Passo já publicado não muda.
 - Projeção é função pura: sem relógio, sorteio ou rede.
+- O que um fato muda se diz só em `applyFacts`. Gravar, receber e refazer do zero passam por ele, e dão o mesmo resultado.
 - O arquivo exportado se importa pelo mesmo caminho do Drive (`receive`). Um só evento inválido recusa o arquivo inteiro
   ([0007](adr/0007-os-dados-locais-ficam-no-indexeddb.md)).
 - O tipo diz o que aconteceu, no particípio: `TagSet`, não `SetTag`.
