@@ -39,6 +39,7 @@ import {
   NO_INVESTMENT_FILTER,
 } from '../domain/investment-filter.ts'
 import { groupInvestments, INVESTMENT_KINDS } from '../domain/investments.ts'
+import { linkedGroups } from '../domain/linked-groups.ts'
 import { deleteManual, keepBoth, mergeManual, saveManual } from '../domain/manual.ts'
 import { isMonthChoice, needsTag, setCountedAmount, setMonthChoice } from '../domain/month-count.ts'
 import {
@@ -100,6 +101,7 @@ import { hiddenRenewal } from './views/hidden-renewal.ts'
 import { importProblem, importSheet, importSummary } from './views/import.ts'
 import { findGroup, investmentResults, investmentSheet, investmentsPage } from './views/investments.ts'
 import { layout, mainClass, type Section, themeColors } from './views/layout.ts'
+import { linkedGroupSheet } from './views/linked-group.ts'
 import { lostSheet } from './views/lost.ts'
 import { manualProblem, newTransactionSheet } from './views/manual.ts'
 import { HISTORY_MONTHS } from './views/month-panels.ts'
@@ -324,13 +326,14 @@ export function createApp(deps: Deps) {
 
   /** O que uma linha de transação mostra além da própria transação. */
   async function readRowContext() {
-    const [accounts, tags, budgets, changes] = await Promise.all([
+    const [accounts, tags, budgets, stored, changes] = await Promise.all([
       readAccounts(),
       ledger.tags(),
       ledger.budgets(),
+      ledger.storedTransactions(),
       pending.read(),
     ])
-    return { accounts, tags, budgets, marks: changes?.marks }
+    return { accounts, tags, budgets, groups: linkedGroups(stored), marks: changes?.marks }
   }
   const latest = (transactions: Transaction[]) =>
     latestTransactions(transactions, { today: dayOf(now()), count: RECENT })
@@ -543,6 +546,7 @@ export function createApp(deps: Deps) {
           parts: readNote(other, stored).parts,
         })),
       },
+      group: linkedGroups(stored).get(transaction.transactionId),
       isOpening,
       triage,
       currentMonth: thisMonth(),
@@ -623,6 +627,18 @@ export function createApp(deps: Deps) {
     const transaction = month ? await nextUntagged(month, after) : await findTransaction(id ?? '')
     const content = await renderSheet(transaction, { month, isOpening: true })
     return content ? c.html(content) : c.text('Transação não encontrada.', 404)
+  })
+
+  /** As ligadas a uma pelas descrições, de todos os meses. */
+  app.get('/transactions/linked', async (c) => {
+    const transactionId = c.req.query('id') ?? ''
+    const [transactions, { groups, tags, budgets }] = await Promise.all([ledger.transactions(), readRowContext()])
+    const group = groups.get(transactionId)
+    if (!group) return c.text('Transação não encontrada.', 404)
+    // O grupo sai das guardadas, e a folha mostra cada uma como a lista: com as marcas da leitura.
+    const marked = new Map(transactions.map((each) => [each.transactionId, each]))
+    const shown = group.transactions.map((each) => marked.get(each.transactionId) ?? each)
+    return c.html(await linkedGroupSheet({ ...group, transactions: shown }, { transactionId, tags, budgets }))
   })
 
   /** As que o dono pode citar com o que digitou depois do `#`. */

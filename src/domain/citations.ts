@@ -25,11 +25,19 @@ function digest(text: string) {
  * O código curto que cita a transação numa descrição. Sai do ID que ela tem no banco, sem a conta, que ganha outro ID
  * quando o banco é reconectado. Mudá-lo quebraria as citações que o dono já escreveu.
  */
-export const codeOf = ({ transactionId }: Transaction) =>
-  digest(transactionId.slice(transactionId.indexOf(':') + 1))
+export function codeOf(transaction: Transaction) {
+  const known = knownCodes.get(transaction)
+  if (known) return known
+  const { transactionId } = transaction
+  const code = digest(transactionId.slice(transactionId.indexOf(':') + 1))
     .toString(36)
     .padStart(CODE_LENGTH, '0')
     .slice(-CODE_LENGTH)
+  knownCodes.set(transaction, code)
+  return code
+}
+/** Achar cada citada compara o código de todas. Guardado, ele se calcula uma vez por leitura. */
+const knownCodes = new WeakMap<Transaction, string>()
 
 /** A que ficou no lugar da que saiu, por o dono as ter juntado ou por o banco a ter mandado de novo. */
 function replacementOf(gone: Transaction, all: Transaction[]) {
