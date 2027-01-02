@@ -17,6 +17,7 @@ O app lê tudo, mesmo sem mudança, quando:
 
 - o dono toca em "Sincronizar agora";
 - a versão do app é outra, porque ela pode buscar o que a anterior não buscava;
+- é a primeira sincronização do mês ([0043](0043-o-mes-que-vira-sincroniza-na-hora-e-a-sobra-ja-entra.md));
 - a última leitura falhou, parou no meio ou pegou o banco sem terminar de atualizar;
 - o Pluggy não informa a hora.
 

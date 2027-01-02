@@ -1,3 +1,4 @@
+import { monthAt } from '../domain/day.ts'
 import { newInvestments } from '../domain/investments.ts'
 import {
   type Bank,
@@ -36,7 +37,7 @@ export type Sync = {
   isDue(): Promise<boolean>
   /**
    * Troca, banco, troca. Se já houver uma em andamento, só espera ela terminar. O banco que não mudou desde a última
-   * leitura não é lido de novo, a não ser com `isFull`.
+   * leitura não é lido de novo, a não ser com `isFull` ou na primeira do mês.
    */
   run(options?: { isFull?: boolean }): Promise<void>
   /** Faz a próxima abertura do app sincronizar, mesmo antes da hora. */
@@ -45,12 +46,16 @@ export type Sync = {
   unlessRunning(work: () => Promise<void>): Promise<boolean>
 }
 
+/** O mês virou desde a última tentativa: a sobra do anterior já passa adiante, e precisa do que os bancos têm agora. */
+const isFirstOfMonth = (last: SyncReport, instant: number) => monthAt(last.attemptedAt) !== monthAt(instant)
+
 export function createSync(deps: SyncDeps): Sync {
   const { reports, now, version } = deps
   async function nextAt() {
     const last = await reports.last()
     // Uma versão nova pode ler do banco o que a anterior não lia: não espera o intervalo.
-    return last && !last.unfinished && last.appVersion === version.id ? last.attemptedAt + SYNC_EVERY_MS : 0
+    if (!last || last.unfinished || last.appVersion !== version.id || isFirstOfMonth(last, now())) return 0
+    return last.attemptedAt + SYNC_EVERY_MS
   }
   return {
     isRunning: () => isHeld(LOCK),
@@ -81,7 +86,7 @@ async function syncOnce(deps: SyncDeps, isFull: boolean) {
   const { finished, ...read } = await readBanks(deps, {
     previous: previous?.connections,
     // A anterior parou no meio: não se sabe o que ela chegou a ler.
-    isFull: isFull || Boolean(previous?.unfinished),
+    isFull: isFull || Boolean(previous && (previous.unfinished || isFirstOfMonth(previous, attemptedAt))),
   })
   await exchange?.run()
   const finishedAt = finished ? now() : previous?.finishedAt

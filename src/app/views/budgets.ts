@@ -55,8 +55,21 @@ const hiddenNote = (cents: number, month: string) =>
     ? html`<p id="hidden-total" class="mt-2 px-4 text-sm text-muted tabular-nums"><a class="link" href="/transactions?month=${month}&kind=hidden">Escondidas</a>: ${movement(cents, BUDGET_CURRENCY)}, só no que sobra.</p>`
     : ''
 
+/** Por que a sobra que já está na conta ainda pode mudar. */
+function carryWarning({ carry, unreadBanks = 0 }: BudgetData) {
+  if (!carry) return ''
+  const reasons = [
+    carry.isOpen ? `os bancos ainda mandam transações atrasadas até o dia ${CLOSING_DAY}` : '',
+    unreadBanks ? `falta ler ${unreadBanks === 1 ? 'um banco' : `${unreadBanks} bancos`} desde a virada do mês` : '',
+  ].filter(Boolean)
+  if (!reasons.length) return ''
+  const name = carry.cents < 0 ? 'falta' : 'sobra'
+  return html`<p id="carry-warning" class="mt-2 px-4 text-sm text-muted">A ${name} de ${monthName(carry.from)} ainda pode mudar: ${reasons.join(', e ')}.</p>`
+}
+
 /** O resultado do mês em destaque, e de onde ele vem. A sobra soma no que entrou, e a falta, no que se gastou. */
-export function monthResult({ month, today, budget, carry }: BudgetData) {
+export function monthResult(data: BudgetData) {
+  const { month, today, budget, carry } = data
   const carried = carry?.cents ?? 0
   const surplus = surplusOf(carry)
   const shortfall = Math.max(0, -carried)
@@ -71,7 +84,7 @@ export function monthResult({ month, today, budget, carry }: BudgetData) {
   return html`<dl class="panel mt-4 grid grid-cols-3 gap-x-2 gap-y-3 md:grid-cols-[repeat(3,auto)_1fr] md:gap-x-10">
 <div class="col-span-full md:order-last md:col-span-1 md:text-right"><dt class="text-sm text-muted">${resultLabel(left, month, today)}</dt><dd id="left" class="text-3xl font-semibold tabular-nums [font-stretch:115%] ${left < 0 ? 'text-bad' : 'text-good'}">${reais(Math.abs(left))}</dd></div>
 ${total('income', 'Entrou', budget.income + surplus, 'text-good', carriedNote(surplus, 'sobra'))}${total('spent', 'Gastou', budget.spent + shortfall, 'text-bad', carriedNote(shortfall, 'falta'))}${total('saved', 'Guardou', budget.saved, 'text-saved')}</dl>
-${hiddenNote(budget.hidden, month)}${carry && carry.cents === undefined ? html`<p id="carry-waiting" class="mt-2 px-4 text-sm text-muted">A sobra do mês anterior entra no dia ${CLOSING_DAY}, quando os bancos já mandaram ${monthName(carry.from)} inteiro.</p>` : ''}`
+${hiddenNote(budget.hidden, month)}${carryWarning(data)}`
 }
 
 type ChartSize = { width: number; height: number; look: string }
@@ -178,6 +191,8 @@ export type BudgetData = {
   budget: MonthBudget
   /** O que veio dos meses anteriores. A sobra já está na base de `budget`. */
   carry?: Carry
+  /** Quantos bancos ainda não foram lidos desde que o mês atual começou. Só na tela dele. */
+  unreadBanks?: number
 }
 
 function baseText({ month, today, budget, carry }: BudgetData) {

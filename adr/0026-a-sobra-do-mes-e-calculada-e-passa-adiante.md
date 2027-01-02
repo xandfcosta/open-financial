@@ -15,12 +15,12 @@ cada mês. Só que os bancos atrasam, e uma tag pode mudar depois: ele decidiu q
   Ela começava em zero, e isso mudou no [ADR 0030](0030-a-sobra-comeca-com-o-saldo-real-das-contas.md).
   Restar é entrar menos gastar e guardar, em real, sem o que não conta no mês.
 - O mês que termina no vermelho passa a falta adiante.
-- Um mês fecha no dia 5 do seguinte. Até lá, o mês novo não recebe sobra nenhuma, e a tela diz quando ela entra.
+- Um mês fecha no dia 5 do seguinte. Até lá, o mês novo não recebia sobra nenhuma, e isso mudou no
+  [ADR 0043](0043-o-mes-que-vira-sincroniza-na-hora-e-a-sobra-ja-entra.md): ela entra na virada, com um aviso.
 - A sobra é calculada a cada leitura. Não há evento de fechamento.
 - A sobra soma em "Entrou", e a falta, em "Gastou". Embaixo do valor cheio, a tela diz quanto dele veio do mês
   anterior. As duas entram no resultado do mês.
 - Quando a base dos orçamentos é o que entrou no mês, ela inclui a sobra. A falta não a diminui: já conta como gasto.
-  Até o mês anterior fechar, os limites dividem só o que entrou.
 - No gráfico mês a mês, cada mês mostra só o próprio resultado, e a sobra vem numa linha separada: a mesma sobra passa
   por todos os meses seguintes.
 

@@ -43,16 +43,16 @@ const totalByTag = (transactions: Transaction[]): TagTotal[] =>
 export const spentByTag = (budgets: Budgets, transactions: Transaction[]) => totalByTag(spentIn(budgets, transactions))
 export const incomeByTag = (transactions: Transaction[]) => totalByTag(transactions.flatMap(partsOf).filter(isIncome))
 
-/** Dia do mês seguinte em que o mês fecha: os bancos demoram a mandar os últimos dias. */
+/** Dia do mês seguinte em que o mês fecha: os bancos demoram a mandar os últimos dias, e até lá a sobra pode mudar. */
 export const CLOSING_DAY = 5
 const isClosed = (month: string, today: string) =>
   today >= `${shiftMonth(month, 1)}-${String(CLOSING_DAY).padStart(2, '0')}`
 
 /**
- * A sobra que um mês recebe do anterior, `from`. Negativa é a falta. Sem `cents`, `from` ainda não fechou. Com
+ * A sobra que um mês recebe do anterior, `from`. Negativa é a falta. Com `isOpen`, `from` ainda não fechou. Com
  * `isOpening`, é o que havia nas contas quando a sobra começou.
  */
-export type Carry = { from: string; cents?: number; isOpening?: true }
+export type Carry = { from: string; cents: number; isOpen?: true; isOpening?: true }
 /** Quanto a sobra soma no mês. A falta não conta aqui: ela sai como gasto. */
 export const surplusOf = (carry: Carry | undefined) => Math.max(0, carry?.cents ?? 0)
 /**
@@ -75,11 +75,11 @@ export function carryInto(
   const opening = openingBalance(accounts, transactions, start)
   if (!before.length && !opening) return
   const from = shiftMonth(month, -1)
-  const carry: Carry = month === start ? { from, isOpening: true } : { from }
-  if (!isClosed(from, today)) return carry
   // O mesmo que somar o `left` de cada `monthBudget`: guardar e gastar saem do mês do mesmo jeito.
   const inReais = before.filter(({ currency }) => currency === BUDGET_CURRENCY)
-  carry.cents = inReais.reduce((sum, transaction) => sum + carriedCents(transaction), opening)
+  const carry: Carry = { from, cents: inReais.reduce((sum, transaction) => sum + carriedCents(transaction), opening) }
+  if (!isClosed(from, today)) carry.isOpen = true
+  if (month === start) carry.isOpening = true
   return carry
 }
 

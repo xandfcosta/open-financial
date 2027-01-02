@@ -224,3 +224,50 @@ test('pedido durante uma sincronização espera por ela, sem ler o banco de novo
   assert.equal(erased, false)
   assert.equal(await sync.unlessRunning(async () => {}), true)
 })
+
+test('na virada do mês em Brasília, sincroniza na hora e lê todos os bancos, uma vez só', async () => {
+  const { state, sync } = setup()
+  const reads = () => state.steps.filter((step) => step.startsWith('banco')).length
+  state.updatedAt = 500
+  state.now = Date.parse('2026-12-31T23:59:30-03:00')
+  await sync.run()
+  assert.equal(await sync.isDue(), false)
+  // Em UTC, janeiro começou três horas antes.
+  state.now = Date.parse('2026-12-31T23:59:59-03:00')
+  assert.equal(await sync.isDue(), false)
+  state.now = Date.parse('2027-01-01T00:00:00-03:00')
+  assert.equal(await sync.isDue(), true)
+  state.steps = []
+  await sync.run()
+  assert.equal(reads(), 2, 'não leu o banco que não tinha mudado')
+  assert.equal(await sync.isDue(), false)
+  state.now += SYNC_EVERY_MS
+  state.steps = []
+  await sync.run()
+  assert.equal(reads(), 0, 'leu tudo de novo no mesmo mês')
+})
+
+test('a virada que falha ou para no meio é tentada de novo, e só lê o que faltou', async () => {
+  const { state, sync } = setup()
+  state.updatedAt = 500
+  state.now = Date.parse('2026-12-20T12:00:00-03:00')
+  await sync.run()
+  const december = state.report as SyncReport
+  state.now = Date.parse('2027-01-03T09:00:00-03:00')
+  state.failing = '1'
+  await sync.run()
+  assert.equal(state.report?.connections?.[1]?.readAt, december.attemptedAt)
+  state.failing = undefined
+  state.now += SYNC_EVERY_MS
+  assert.equal(await sync.isDue(), true)
+  state.steps = []
+  await sync.run()
+  assert.deepEqual(state.steps, ['troca', 'banco 1', 'troca'])
+
+  const stopped = setup({ last: { ...december, attemptedAt: state.now, unfinished: true } })
+  stopped.state.updatedAt = 500
+  stopped.state.now = state.now + 1000
+  assert.equal(await stopped.sync.isDue(), true)
+  await stopped.sync.run()
+  assert.deepEqual(stopped.state.steps, ['troca', 'banco 1', 'banco 2', 'troca'])
+})
