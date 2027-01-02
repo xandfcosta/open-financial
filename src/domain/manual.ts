@@ -1,8 +1,8 @@
 import { daysApart } from './day.ts'
 import { cleanName } from './edits.ts'
 import type { Fact } from './events.ts'
+import { carryChoices } from './owner-choices.ts'
 import type { Account, AnyTransaction, StoredTransaction, Transaction } from './projection.ts'
-import { carryChoices } from './relinks.ts'
 
 /** O que o dono informa numa transação criada à mão. */
 export type ManualEntry = { day: string; cents: number; description: string }

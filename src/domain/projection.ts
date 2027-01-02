@@ -7,8 +7,8 @@ import { applyToIgnoredNames, type IgnoredNames } from './ignored-names.ts'
 import { applyToInvestments, type Investments } from './investments.ts'
 import type { Operation } from './operation.ts'
 import type { OwnMovement } from './own-movements.ts'
+import { choiceMade, type OwnerChoices } from './owner-choices.ts'
 import { applyToRecurring, type RecurringChoices } from './recurring.ts'
-import type { SplitPart } from './split.ts'
 import type { CreatedTag } from './tags.ts'
 
 export type Account = AccountDetails & {
@@ -38,27 +38,11 @@ type Marks = {
 }
 /** Gravada ou marcada, tanto faz: só para o que não depende das marcas. Somar ou listar pede `Transaction`. */
 export type AnyTransaction = FromBank &
+  OwnerChoices &
   Marks & {
     removed: boolean
     /** A fatura em que o banco a pôs, pelo mês do vencimento. */
     billMonth?: string
-    /** O que o dono deu. O do banco continua em `description`. */
-    name?: string
-    /** O que o dono anotou sobre ela. */
-    note?: string
-    /** Quanto dela conta no mês, se não for o valor todo. Leia por `countedCents`. */
-    partialCents?: number
-    /** O mês em que conta, se o dono escolheu um. Leia por `monthOf`. */
-    referenceMonth?: string
-    tagId?: string
-    /** Quanto dela vai para outras tags. Leia por `partsOf`: ele ignora a divisão que não cabe mais no valor. */
-    split?: SplitPart[]
-    /** O orçamento que o dono escolheu só para ela. Sem ele, vale o da tag. */
-    budgetId?: string
-    /** Fora das contas do mês. */
-    excluded?: boolean
-    /** Só com `excluded`: fora da lista e dos orçamentos, mas pesa no que sobra. Leia por `carriedCents`. */
-    hidden?: boolean
     /** O dono a criou. O banco nunca a altera nem remove. */
     manual?: true
     /** A do dono que esta, do banco, substituiu. */
@@ -114,17 +98,8 @@ function applyToTransaction(current: StoredTransaction | undefined, fact: Fact):
   if (fact.type === 'TransactionBillRecorded' && current) return { ...current, billMonth: fact.month }
   if (fact.type === 'TransactionOperationRecorded' && current)
     return { ...current, operation: fact.operation ?? undefined, counterparty: fact.counterparty ?? undefined }
-  if (fact.type === 'TransactionRenamed' && current) return { ...current, name: fact.name ?? undefined }
-  if (fact.type === 'CountedAmountSet' && current) return { ...current, partialCents: fact.cents ?? undefined }
-  if (fact.type === 'TransactionNoteSet' && current) return { ...current, note: fact.note ?? undefined }
-  if (fact.type === 'ReferenceMonthSet' && current) return { ...current, referenceMonth: fact.month ?? undefined }
-  if (fact.type === 'MonthCountSet' && current) return { ...current, excluded: !fact.counts, hidden: false }
-  if (fact.type === 'TransactionHidden' && current) return { ...current, excluded: true, hidden: true }
-  if (fact.type === 'TransactionBudgetSet' && current) return { ...current, budgetId: fact.budgetId ?? undefined }
-  if (fact.type === 'TagSet' && current) return { ...current, tagId: fact.tagId ?? undefined }
-  if (fact.type === 'TransactionSplit' && current)
-    return { ...current, split: fact.parts.length ? fact.parts : undefined }
-  return current
+  const choice = choiceMade(fact)
+  return choice && current ? { ...current, ...choice } : current
 }
 
 /** Só as tags que o dono criou. */
