@@ -22,6 +22,9 @@ recorrentes: repetir o destinatário por alguns meses não diz por que o dinheir
 - A sugestão é calculada na leitura (`findRecurring`), com todas as transações. Ela não entra em soma nenhuma e nunca
   é gravada.
 - O valor pode variar: a tela usa o último e avisa quando ele sobe.
+- A soma do mês usa a parte que o dono mandou contar da última cobrança
+  ([0027](0027-o-dono-diz-quanto-da-transacao-conta.md)), como o Início e o Orçamento. O aviso de que subiu compara os
+  valores do banco. (Mudou em 2027-01-01: antes, a soma usava o valor cheio.)
 
 ## Consequências
 
@@ -36,4 +39,6 @@ recorrentes: repetir o destinatário por alguns meses não diz por que o dinheir
 - **Não sugerir transferências**: o aluguel e a faxina muitas vezes são pagos assim.
 - **Exigir o mesmo valor**: perderia a conta de luz e toda assinatura que reajusta.
 - **Contar por mês do calendário**: o fim de semana empurra a cobrança do dia 31 para o mês seguinte.
+- **Repetir sozinho a parte que conta no mês seguinte**: quem divide a conta pode não pagar, ou pagar outro valor. O dono
+  liga as duas transações e diz quanto conta a cada mês.
 - **Guardar a escolha em cada transação**: a do mês seguinte chegaria sem ela.

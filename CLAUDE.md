@@ -117,6 +117,8 @@ errada; não contorne a regra com `biome-ignore`.
 **Recorrentes** ([0022](adr/0022-o-app-sugere-o-gasto-recorrente-e-o-dono-decide.md))
 - Só é recorrente o que o dono confirma. O app sugere (`findRecurring`), e sugestão nunca entra em soma.
 - A escolha vale para o nome, comparado sem números, e não para uma transação.
+- "Somam por mês" usa `countedCents` da última cobrança. A parte que conta nunca passa sozinha para a do mês seguinte. O
+  aviso "Subiu" compara os valores do banco.
 
 **Faturas** ([0019](adr/0019-a-fatura-e-a-do-banco-e-o-dia-e-so-previsao.md))
 - `/bills` mostra todos os cartões, com poucas faturas de cada grupo. `?card=` mostra um só, com todas.

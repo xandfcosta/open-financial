@@ -1,6 +1,7 @@
 import { type Budgets, isSaved } from './budgets.ts'
 import { daysIn, shiftMonth } from './day.ts'
 import type { Fact } from './events.ts'
+import { countedCents } from './month-count.ts'
 import type { Transaction } from './projection.ts'
 import { nameKey } from './text.ts'
 
@@ -16,7 +17,7 @@ export type Recurring = {
   /** Quantas vieram seguidas, uma por mês. */
   count: number
   status: RecurringStatus
-  /** Quanto subiu desde a cobrança anterior, em centavos. Zero se não subiu. */
+  /** Quanto o banco cobrou a mais que na vez anterior, em centavos, conte ou não inteira no mês. Zero se não subiu. */
   rise: number
 }
 
@@ -136,12 +137,13 @@ export const isConfirmed = (choices: RecurringChoices, { description }: Transact
   choices[nameKey(description)] === true
 
 export type RecurringTotal = { currency: string; all: number; came: number; missing: number }
-/** Quanto somam por mês, por moeda, em centavos positivos. A que parou de vir não entra. */
+/** Quanto somam por mês, por moeda, em centavos positivos: de cada uma, só o que conta. A que parou de vir não entra. */
 export function recurringTotals(recurring: Recurring[]): RecurringTotal[] {
   const totals = new Map<string, RecurringTotal>()
   for (const { latest, status } of recurring) {
     if (status === 'stopped') continue
-    const { currency, cents } = latest
+    const { currency } = latest
+    const cents = countedCents(latest)
     const total = totals.get(currency) ?? { currency, all: 0, came: 0, missing: 0 }
     total.all -= cents
     total[status === 'came' ? 'came' : 'missing'] -= cents

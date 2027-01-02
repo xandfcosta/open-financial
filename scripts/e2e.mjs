@@ -3557,6 +3557,25 @@ try {
     expect((await totals()) === before, 'a soma não voltou')
     await page.check('#recurring-choice input[type=checkbox]')
     await row('Academia Inventada').waitFor()
+
+    // Dividida com alguém, só a parte que conta entra na soma. A alta continua sendo a do banco.
+    const perMonth = async () => {
+      const text = await page.locator('#recurring-totals dd').first().innerText()
+      return Number(text.replace(/[^\d,]/g, '').replace(',', '.'))
+    }
+    const whole = await perMonth()
+    await page.fill('#sheet [name=countedAmount]', '50')
+    await page.click('#details-choice button')
+    await row('Academia Inventada').locator('.bank-amount', { hasText: '112,50' }).waitFor()
+    const shown = (await row('Academia Inventada').innerText()).replaceAll(String.fromCharCode(160), ' ')
+    expect(shown.includes('R$ 50,00') && shown.includes('Subiu R$ 12,50'), shown)
+    expect(Math.abs(whole - (await perMonth()) - 62.5) < 0.001, 'a soma não usou só a parte que conta')
+    await closeSheet()
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'recurring-part.png') })
+    await row('Academia Inventada').locator('button').click()
+    await page.click('#restore-amount')
+    await row('Academia Inventada').locator('.bank-amount').waitFor({ state: 'detached' })
+    expect((await perMonth()) === whole, 'a soma não voltou ao valor inteiro')
   })
   await check('a aparência escolhida vale na hora, em todas as telas, e só muda aqui', async () => {
     const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)

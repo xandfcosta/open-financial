@@ -132,6 +132,19 @@ test('a soma separa o que veio do que falta, e não conta o que parou', () => {
   assert.deepEqual(recurringTotals(confirmed), [{ currency: 'BRL', all: 2000, came: 1000, missing: 1000 }])
 })
 
+test('a soma usa a parte que conta da última cobrança, e o aviso de alta, o valor do banco', () => {
+  const [october, november, december] = monthly()
+  assert.ok(october && november && december)
+  const choices = { academia: true }
+  const split = lists([october, november, { ...december, cents: -1200, partialCents: -600 }], choices).confirmed
+  assert.deepEqual(recurringTotals(split), [{ currency: 'BRL', all: 600, came: 600, missing: 0 }])
+  assert.equal(split[0]?.rise, 200)
+  // A parte vale só para a cobrança em que o dono a pôs: a seguinte vem inteira.
+  const next = lists([october, { ...november, partialCents: -500 }, december], choices).confirmed
+  assert.deepEqual(recurringTotals(next), [{ currency: 'BRL', all: 1000, came: 1000, missing: 0 }])
+  assert.equal(next[0]?.rise, 0)
+})
+
 test('repetir a escolha não grava de novo, e entrada não pode ser marcada', () => {
   const gym = charge('2026-12-10', 'Academia 12')
   const fact: Fact = { type: 'RecurrenceSet', description: 'Academia 12', recurring: true }
