@@ -66,7 +66,7 @@ ${budgetPanel(month, budget.lines)}
 ${foreignNote(budget.foreign)}`
 }
 
-/** No lugar das somas, que seriam todas zero. */
+/** No lugar das somas, que seriam todas zero. Do mês anterior, ainda pode haver sobra. */
 function emptyMonth(data: OverviewData) {
   const { month, accounts, hasBanks } = data
   const next = hasBanks
@@ -75,7 +75,7 @@ function emptyMonth(data: OverviewData) {
   const title = accounts.length
     ? `Nenhuma transação em ${monthLabel(month).toLowerCase()}`
     : 'Suas contas aparecem aqui'
-  return html`<section id="empty-month" class="panel mt-4"><h2>${title}</h2><p class="mt-1 text-muted">${next}</p>${hasBanks ? '' : html`<a class="button mt-4" href="/settings">Conectar ao Pluggy</a>`}</section>`
+  return html`${data.carry?.cents ? monthResult(data) : ''}<section id="empty-month" class="panel mt-4"><h2>${title}</h2><p class="mt-1 text-muted">${next}</p>${hasBanks ? '' : html`<a class="button mt-4" href="/settings">Conectar ao Pluggy</a>`}</section>`
 }
 
 export function overview(data: OverviewData) {

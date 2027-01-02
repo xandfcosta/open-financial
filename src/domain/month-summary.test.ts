@@ -146,10 +146,11 @@ test('a escondida muda o que sobra e passa adiante, e a que não conta, não', (
   assert.deepEqual([november?.income, november?.spent, november?.hidden, november?.left], [5000, 0, -700, 4300])
 })
 
-test('a sobra só entra no dia 5 do mês seguinte, e a falta também passa adiante', () => {
+test('a sobra entra na virada do mês, aberta até o dia 5, e a falta também passa adiante', () => {
   const transactions = [move('2026-11-10', -5000), move('2026-12-10', 2000)]
   const into = (month: string, today: string) => carryInto(NO_BUDGETS, transactions, [], { month, today })
-  assert.deepEqual(into('2027-01', '2027-01-04'), { from: '2026-12' })
+  assert.deepEqual(into('2027-01', '2027-01-01'), { from: '2026-12', cents: -3000, isOpen: true })
+  assert.deepEqual(into('2027-01', '2027-01-04'), { from: '2026-12', cents: -3000, isOpen: true })
   assert.deepEqual(into('2027-01', '2027-01-05'), { from: '2026-12', cents: -3000 })
   // Enquanto dezembro não fecha, o que já fechou continua valendo nele.
   assert.deepEqual(into('2026-12', '2027-01-04'), { from: '2026-11', cents: -5000 })

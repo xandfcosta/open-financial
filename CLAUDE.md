@@ -77,6 +77,8 @@ errada; não contorne a regra com `biome-ignore`.
 - É calculada na leitura (`carryInto`) e nunca gravada. O dono escolhe o mês em que ela começa (`CarryStartSet`).
 - Começa com o saldo das contas menos a fatura fechada e não paga (`openingBalance`), e não em zero
   ([0030](adr/0030-a-sobra-comeca-com-o-saldo-real-das-contas.md)).
+- Entra já na virada do mês, em Brasília. Até o dia 5, ou enquanto faltar ler um banco, a tela avisa que ela pode mudar
+  ([0043](adr/0043-o-mes-que-vira-sincroniza-na-hora-e-a-sobra-ja-entra.md)).
 - Soma em "Entrou" (a falta, em "Gastou") só no resultado do mês, com o valor dela embaixo. A sobra aumenta a base
   dos orçamentos (`surplusOf`). Não entra nos gastos por dia e por tag nem nas barras do mês a mês.
 
@@ -151,8 +153,8 @@ errada; não contorne a regra com `biome-ignore`.
   (`relinkArrived`) e fica com as escolhas do dono. Na dúvida, quem liga é ele (`findLost`).
 - Lista longa usa os endpoints `/v2`, com cursor. O `/transactions` por página já foi
   desligado.
-- O banco muda uma vez por dia. Sozinho, o app só lê a conexão cuja hora de atualização mudou (`isUpToDate`); o botão lê
-  sempre ([0035](adr/0035-o-app-so-le-o-banco-que-mudou.md)).
+- O banco muda uma vez por dia. Sozinho, o app só lê a conexão cuja hora de atualização mudou (`isUpToDate`); o botão e a
+  primeira do mês leem sempre ([0035](adr/0035-o-app-so-le-o-banco-que-mudou.md)).
 - O campo `type` diz se o dinheiro entrou (`CREDIT`) ou saiu (`DEBIT`). O sinal do
   valor não serve: no cartão ele vem invertido. Normalize na entrada.
 - Transação só é dada como removida quando o banco terminou de atualizar e ela está

@@ -3658,6 +3658,82 @@ try {
       await rm(emptyProfile, { recursive: true, force: true })
     }
   })
+  await check('na virada do mês, sincroniza sozinho e a sobra já entra, com o aviso de que pode mudar', async () => {
+    const main = { context, page }
+    const turnProfile = await mkdtemp(join(tmpdir(), 'of-e2e-virada-'))
+    const before = { transactions: [...bank.transactions], isQuiet: bank.isQuiet }
+    const checking = bank.accounts.find(({ id }) => id === 'checking')
+    const { balance } = checking
+    try {
+      await openBrowser(turnProfile)
+      await page.goto(BASE + '/settings')
+      await page.click('#dev-credential')
+      await visible('#toast', 'Guardado')
+      await sync()
+      await visible('#left', 'R$')
+      expect((await page.locator('#carry-warning').count()) === 0, 'avisou com o mês anterior já fechado')
+      /** Só o relógio do app muda. */
+      const moveTo = (instant) =>
+        context
+          .serviceWorkers()
+          .at(-1)
+          .evaluate((target) => {
+            self.realNow ??= Date.now
+            const shift = target - self.realNow()
+            Date.now = () => self.realNow() + shift
+          }, Date.parse(instant))
+      const cents = async (id) => Number((await page.innerText(id)).replace(/[^\d]/g, ''))
+
+      // Segundos antes, a última do ano. O banco não muda mais: só a virada o faz ser lido.
+      await moveTo('2026-12-31T23:59:40-03:00')
+      bank.isQuiet = true
+      await sync()
+      const { reads } = bank
+      await page.evaluate(() => (window.sameDocument = true))
+      await moveTo('2026-12-31T23:59:59-03:00')
+      await visible('#month', 'Janeiro')
+      await visible('#carry-warning', 'de dezembro ainda pode mudar: os bancos ainda mandam')
+      await visible('#sync-badge', 'Próxima em 14:')
+      expect(await page.evaluate(() => window.sameDocument), 'a tela recarregou')
+      expect(bank.reads === reads + 1, 'leu o banco ' + (bank.reads - reads) + ' vezes')
+      const surplus = await cents('#carry')
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'month-turn.png') })
+      await page.goto(BASE + '/budget')
+      expect((await cents('#carry')) === surplus, 'o Orçamento mostra outra sobra')
+      expect((await cents('#budget-base')) === surplus, 'a sobra não entrou na base dos orçamentos')
+      await page.goto(BASE + '/')
+      await visible('#sync-badge', 'Próxima em 14:')
+      expect(bank.reads === reads + 1, 'leu de novo ao abrir')
+
+      // A de dezembro que o banco só manda em janeiro corrige a sobra.
+      bank.isQuiet = false
+      bank.transactions.push(transaction('t-atrasada', 'checking', 1, -100, 'DEBIT', 'Padaria atrasada'))
+      // O saldo cai junto: é dele que a sobra parte.
+      checking.balance -= 100
+      await sync()
+      expect((await cents('#carry')) === surplus - 10000, 'a atrasada não corrigiu a sobra')
+
+      // O banco fora do ar não segura a sobra do mês seguinte, e o aviso diz que ele falta.
+      bank.down = true
+      await moveTo('2027-02-01T00:00:10-03:00')
+      await visible('#month', 'Fevereiro')
+      await visible('#carry-warning', 'falta ler um banco desde a virada')
+      // Num mês ainda vazio, a sobra aparece do mesmo jeito.
+      await visible('#empty-month', 'Nenhuma transação em fevereiro')
+      await page.locator('#carry').waitFor()
+      if (screenshots) await page.screenshot({ path: join(screenshots, 'month-turn-empty.png') })
+      bank.down = false
+      await sync()
+      await page.locator('#carry-warning', { hasNotText: 'falta ler' }).waitFor({ timeout: 8000 })
+    } finally {
+      bank.down = false
+      Object.assign(bank, before)
+      checking.balance = balance
+      await context.close()
+      ;({ context, page } = main)
+      await rm(turnProfile, { recursive: true, force: true })
+    }
+  })
   await check('sozinho, o app só lê o banco que mudou; o botão lê sempre', async () => {
     /** Abre o app como se o intervalo tivesse passado, e espera a sincronização que ele começa. */
     const openLater = async () => {
@@ -3671,7 +3747,8 @@ try {
               const tx = db.transaction('values', 'readwrite')
               const values = tx.objectStore('values')
               values.get('sync.last').onsuccess = ({ target: { result: last } }) =>
-                values.put({ ...last, attemptedAt: 0, finishedAt: 0 }, 'sync.last')
+                // No mesmo mês: na primeira vez de cada um, o app lê tudo.
+                values.put({ ...last, attemptedAt: last.attemptedAt - 20 * 60_000 }, 'sync.last')
               tx.oncomplete = () => {
                 db.close()
                 resolve()

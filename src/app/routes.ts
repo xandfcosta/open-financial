@@ -18,7 +18,7 @@ import {
 import { billDaysOf, billMonthOf, cardBills, closingMonthOf, setBillDays } from '../domain/card-bills.ts'
 import { nameAccount, nameBank, withChosenNames } from '../domain/chosen-names.ts'
 import { citing, findCitable, parseCitedNames, readNote, storedNote } from '../domain/citations.ts'
-import { dayOf, isDay, isMonth, shiftMonth } from '../domain/day.ts'
+import { dayOf, isDay, isMonth, monthAt, shiftMonth } from '../domain/day.ts'
 import {
   isMoved,
   listedIn,
@@ -343,13 +343,14 @@ export function createApp(deps: Deps) {
   }
   async function renderOverview(c: Context, { opening = false } = {}) {
     const month = startedMonth(c.req.query('month'))
-    const [transactions, investments, context, isDue, connected, driveState] = await Promise.all([
+    const [transactions, investments, context, isDue, connected, driveState, unreadBanks] = await Promise.all([
       ledger.transactions(),
       readInvestments(),
       readRowContext(),
       sync.isDue(),
       hasBanks(secrets),
       drive && driveStatus(deps),
+      unreadSinceTurn(month),
     ])
     const { accounts, budgets } = context
     const inMonth = transactionsIn(transactions, month)
@@ -362,6 +363,7 @@ export function createApp(deps: Deps) {
       today,
       budget: monthBudget(budgets, inMonth, month, surplusOf(carry)),
       carry,
+      unreadBanks,
       hasTransactions: inMonth.length > 0,
       byDay: spentByDay(budgets, inMonth),
       byTag: {
@@ -383,7 +385,7 @@ export function createApp(deps: Deps) {
   const monthTransactions = async (month: string) => transactionsIn(await ledger.transactions(), month)
   const findTransaction = async (id: string) =>
     (await ledger.transactions()).find(({ transactionId }) => transactionId === id)
-  const thisMonth = () => dayOf(now()).slice(0, 7)
+  const thisMonth = () => monthAt(now())
   /** A fatura pedida no endereço, com as transações dela. Ausente se o endereço não pede uma ou se a conta não é um cartão. */
   function findBill(all: Transaction[], accounts: Account[], query: Record<string, string | undefined>) {
     const { bill: month } = query
@@ -439,16 +441,17 @@ export function createApp(deps: Deps) {
     return isMonth(asked) && asked < currentMonth ? asked : currentMonth
   }
   async function readBudget(month: string) {
-    const [budgets, transactions, accounts] = await Promise.all([
+    const [budgets, transactions, accounts, unreadBanks] = await Promise.all([
       ledger.budgets(),
       ledger.transactions(),
       ledger.accounts(),
+      unreadSinceTurn(month),
     ])
     const today = dayOf(now())
     const carry = carryInto(budgets, transactions, accounts, { month, today })
     const budget = monthBudget(budgets, transactionsIn(transactions, month), month, surplusOf(carry))
     const { first: firstMonth } = monthRange(transactions, thisMonth())
-    return { month, firstMonth, currentMonth: thisMonth(), today, budget, carry }
+    return { month, firstMonth, currentMonth: thisMonth(), today, budget, carry, unreadBanks }
   }
   const renderBudget = async (asked: string | undefined) => budgetPage(await readBudget(startedMonth(asked)))
   async function renderPlan(asked: string | undefined) {
@@ -464,6 +467,13 @@ export function createApp(deps: Deps) {
   async function renderAccounts() {
     const [accounts, connected, billsOf] = await Promise.all([readAccounts(), hasBanks(secrets), readBills()])
     return accountsPage({ accounts, worth: netWorth(accounts), hasBanks: connected, billsOf })
+  }
+  /** Quantos bancos faltam ler desde a virada, para a sobra que o mês atual recebe. Os outros meses não esperam por eles. */
+  async function unreadSinceTurn(month: string) {
+    if (month !== thisMonth()) return 0
+    const [credential, report] = await Promise.all([readCredential(secrets), reports.last()])
+    const isRead = (readAt?: number) => readAt !== undefined && monthAt(readAt) === month
+    return (credential?.itemIds ?? []).filter((id) => !isRead(report?.connections?.[id]?.readAt)).length
   }
   /** As conexões que serão lidas e que esta versão ainda não leu: não se sabe o que elas informam. */
   async function unreadBanks() {

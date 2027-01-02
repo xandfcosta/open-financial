@@ -8,6 +8,9 @@ const brasilia = new Intl.DateTimeFormat('en-CA', {
 /** Dia em Brasília, como AAAA-MM-DD. O Pluggy manda a meia-noite de lá como 03:00 UTC. */
 export const dayOf = (instant: string | number | Date) => brasilia.format(new Date(instant))
 
+/** Mês em Brasília, como AAAA-MM. */
+export const monthAt = (instant: string | number | Date) => dayOf(instant).slice(0, 7)
+
 export const isMonth = (value: unknown): value is string =>
   typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
 
