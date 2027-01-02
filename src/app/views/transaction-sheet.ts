@@ -3,6 +3,7 @@ import { BUDGETS, type Budgets, budgetOf, isSaved } from '../../domain/budgets.t
 import { shiftMonth } from '../../domain/day.ts'
 import { nameOf, TRANSACTION_NAME_LIMIT, usualMonth } from '../../domain/edits.ts'
 import { choiceForName } from '../../domain/ignored-names.ts'
+import type { LinkedGroup } from '../../domain/linked-groups.ts'
 import { countedCents, MONTH_CHOICES, type MonthChoice, monthChoiceOf } from '../../domain/month-count.ts'
 import type { Account, Transaction } from '../../domain/projection.ts'
 import { canRecur } from '../../domain/recurring.ts'
@@ -15,6 +16,7 @@ import { budgetSquare } from './budgets.ts'
 import { type Citations, citingPanel, noteField } from './citations.ts'
 import { commandInput, NEW_COMMAND } from './command.ts'
 import { lineIcon } from './icons.ts'
+import { linkedRow } from './linked-group.ts'
 import { deleteForm, MANUAL_FORM, manualHero, manualProblem, manualRows, twinPanel } from './manual.ts'
 import { monthGrid } from './month-picker.ts'
 import { operationLabel } from './operation.ts'
@@ -235,6 +237,7 @@ export function transactionSheet({
   isRecurring,
   similar,
   citations,
+  group,
   isOpening,
   triage,
   currentMonth,
@@ -247,6 +250,8 @@ export function transactionSheet({
   /** Quantas da conta têm o nome desta, com ela. */
   similar: number
   citations: Citations
+  /** Ausente se ela não está ligada a nenhuma outra. */
+  group: LinkedGroup | undefined
   isOpening: boolean
   triage?: Triage
   currentMonth: string
@@ -296,6 +301,7 @@ ${!manual && excluded && !hidden ? '' : rows(choices)}
 ${manual ? '' : bankPanel(transaction, account)}
 ${noteField(transactionId, citations.note, formId)}
 ${citingPanel(transaction, citations.citing)}
+${linkedRow(transactionId, group)}
 ${moreOptions(notable, rules)}
 ${manual ? deleteForm(transaction) : ''}
 ${typedForm({

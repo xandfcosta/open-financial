@@ -105,6 +105,8 @@ errada; não contorne a regra com `biome-ignore`.
   ([0027](adr/0027-o-dono-diz-quanto-da-transacao-conta.md)).
 - A descrição guarda `#código` para citar outra transação, e a tela mostra sempre o nome (`readNote`, `storedNote`). A conta
   do código não pode mudar ([0032](adr/0032-a-descricao-cita-outra-transacao-e-mostra-o-nome-dela.md)).
+- As ligadas por citação formam um grupo (`linkedGroups`), que segue a cadeia inteira. A conta dele usa `cents` e só existe
+  na folha do grupo ([0042](adr/0042-as-ligadas-se-veem-juntas-num-grupo.md)).
 - As transações de um mês saem de `transactionsIn` ou `listedIn`, pelo mês de referência, e nunca do começo do dia.
 
 **Transações à mão** ([0024](adr/0024-o-dono-cria-transacoes-e-o-app-avisa-da-repetida.md))

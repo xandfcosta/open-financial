@@ -14,6 +14,8 @@ Os termos do projeto, com um sentido só cada. Use estes no código, na tela e n
 - **Seletor** (`picker`): a folha com as opções de um campo, que se abre até sobre uma ficha. No computador abre junto do
   botão. **Seletor de mês** (`monthPicker`) são as setas e o seletor com todos os meses, igual em toda tela que tem mês.
 - **Citação**: uma transação mencionada na descrição de outra. O dono a escolhe com `#`, e ela aparece pelo nome.
+- **Ligadas** (`linkedGroups`): as transações que uma citação une, direta ou indiretamente. Juntas são um **grupo**, com a
+  conta dele: quanto entrou, saiu e sobrou, sem mudar o mês.
 - **Conexão ao vivo** (`live`): o SSE por onde o service worker manda à tela, a cada segundo, o
   que mudou. Dura 30 segundos, e a tela abre a próxima. Ao abrir, faz uma consulta; na hora
   certa, começa a sincronização.

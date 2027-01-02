@@ -590,7 +590,7 @@ try {
     else await page.locator('#tag-choice button', { hasText: name }).click()
   }
   const openSheet = async (description) => {
-    await rowOf(description).locator('button').click()
+    await rowOf(description).locator('.transaction-name').click()
     await visible('#sheet-title', description)
   }
   /** Percorre o meio da faixa do anel, grau a grau: nenhum ponto pode deixar ver o fundo. */
@@ -1848,6 +1848,97 @@ try {
     await page.click('#restore-name')
     await page.waitForFunction(() => document.querySelector('#restore-name').hidden)
     await closeSheet()
+  })
+  await check('as ligadas se veem juntas, de qualquer mês, pelo sinal na lista ou pela ficha', async () => {
+    const lastMonth = BASE + '/transactions?month=' + daysAgo(40).slice(0, 7)
+    const row = (name) => page.locator('.transaction', { hasText: name }).first()
+    const group = page.locator('#linked-group button')
+    const citeSalary = async (name) => {
+      await openSheet(name)
+      await page.fill('#sheet-note', '')
+      await page.click('#sheet-note')
+      await page.keyboard.type('Saiu do #')
+      await page.waitForFunction(() => document.activeElement?.id === 'cite-search')
+      await page.fill('#cite-search', 'salario')
+      await citable('Salário').click()
+      await closedPicker()
+      await savedNote()
+    }
+    const totals = async () => {
+      await page.goto(BASE + '/')
+      return Promise.all(['#income', '#spent'].map((id) => page.innerText(id)))
+    }
+    const before = await totals()
+    await page.goto(BASE + '/transactions')
+    expect((await row('Farmácia').locator('.linked').count()) === 0, 'a que não tem ligação ganhou o sinal')
+    await citeSalary('Farmácia')
+    await visible('#linked-row', 'Ver as 3 ligadas')
+    await closeSheet()
+    await page.goto(lastMonth)
+    await citeSalary('Internet')
+    await closeSheet()
+    // O sinal conta o grupo inteiro em todas, também na que só é ligada por meio da outra.
+    await visible('.transaction .linked', '4 ligadas')
+    await page.goto(BASE + '/transactions')
+    for (const name of ['Supermercado', 'Farmácia', 'Salário'])
+      await row(name).locator('.linked', { hasText: '4 ligadas' }).waitFor()
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'linked-list.png'), fullPage: true })
+    // Embaixo do menu fixo, quem recebe o toque é o menu.
+    const isOnTop = await row('Farmácia')
+      .locator('.linked')
+      .evaluate((sign) => {
+        sign.scrollIntoView({ block: 'end' })
+        const { left, bottom } = sign.getBoundingClientRect()
+        return sign.contains(document.elementFromPoint(left + 10, bottom - 4))
+      })
+    expect(!isOnTop, 'o sinal ficou por cima do menu')
+    await row('Farmácia').locator('.linked').click()
+    await visible('#sheet-title', '4 ligadas')
+    const names = await group.locator('.font-semibold').allInnerTexts()
+    expect(names.length === 4 && names[0].startsWith('Internet'), 'fora da ordem de dia: ' + names)
+    expect((await page.locator('#linked-group [aria-current=true]').innerText()).includes('Farmácia'), 'destacou outra')
+    // 5.200,00 menos 212,35, 48,00 e 89,90: o valor cheio do banco.
+    const total = (await page.innerText('.group-total')).replace(/\s+/g, ' ')
+    for (const text of ['5.200,00', '350,25', 'Sobrou', '4.849,75']) expect(total.includes(text), total)
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'linked-group.png') })
+    // Vai à ficha de outra e volta ao mesmo grupo.
+    await group.filter({ hasText: 'Supermercado' }).click()
+    await visible('#sheet-title', 'Supermercado')
+    if (screenshots) await page.locator('#linked-row').scrollIntoViewIfNeeded()
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'linked-row.png') })
+    await page.click('#linked-row')
+    await visible('#sheet-title', '4 ligadas')
+    expect(
+      (await page.locator('#linked-group [aria-current=true]').innerText()).includes('Supermercado'),
+      'sem destaque',
+    )
+    await closeSheet()
+    // O resto da linha continua abrindo a ficha.
+    await openSheet('Farmácia')
+    await page.click('#edit-note')
+    await page.fill('#sheet-note', '')
+    await savedNote()
+    await page.locator('#linked-row').waitFor({ state: 'detached' })
+    await closeSheet()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(BASE + '/transactions')
+    await row('Salário').locator('.linked', { hasText: '3 ligadas' }).waitFor()
+    expect((await row('Farmácia').locator('.linked').count()) === 0, 'o sinal ficou sem a ligação')
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'linked-list-wide.png') })
+    await row('Salário').locator('.linked').click()
+    await visible('#sheet-title', '3 ligadas')
+    if (screenshots) await page.waitForTimeout(300)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'linked-group-wide.png') })
+    await closeSheet()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(lastMonth)
+    await openSheet('Internet')
+    await page.click('#edit-note')
+    await page.fill('#sheet-note', '')
+    await savedNote()
+    await closeSheet()
+    expect((await totals()).join() === before.join(), 'as ligações mudaram as somas do mês')
   })
   await check('no computador, a lista abre junto do campo e se usa só pelo teclado', async () => {
     await page.setViewportSize({ width: 1280, height: 800 })
