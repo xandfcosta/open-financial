@@ -89,6 +89,8 @@ errada; não contorne a regra com `biome-ignore`.
 - O reconhecimento é calculado na leitura (`markOwnMovements`). A escolha do dono sempre vale mais.
 - As marcas da leitura saem todas de `markTransactions`, porque uma depende da outra. Marca nova entra ali, e teste que
   precise de mais de uma usa ela.
+- `StoredTransaction` é a gravada, e `Transaction`, a já marcada. Somar e listar pedem a marcada; decidir o que gravar pede a
+  gravada, em que `excluded` é só a escolha do dono. `AnyTransaction` é para o que dá no mesmo com as duas.
 - O tipo de operação (`operation`) só completa o texto na sugestão: a aplicação à mão tem o mesmo tipo da automática. CPF e
   CNPJ nunca são guardados, nem dentro do nome
   ([0033](adr/0033-o-tipo-de-operacao-completa-o-texto-e-o-documento-nunca-e-guardado.md)).

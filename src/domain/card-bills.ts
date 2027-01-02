@@ -1,6 +1,6 @@
 import { daysIn, shiftMonth } from './day.ts'
 import type { Fact } from './events.ts'
-import type { Account, Transaction } from './projection.ts'
+import type { Account, AnyTransaction, Transaction } from './projection.ts'
 
 /** Uma fatura já fechada, como o banco a informa. Só há uma por mês, e o mês dela é o do vencimento. */
 export type BankBill = {
@@ -68,7 +68,7 @@ export function billDaysOf({ bills = [], detail, billDays }: Account): BillDays 
  * A fatura de uma transação do cartão: a que o banco disse ou, sem isso, a que sai do dia dela. A criada à mão não
  * está em nenhuma: a fatura é a do banco.
  */
-export function billMonthOf({ billMonth, day, manual }: Transaction, days: BillDays | undefined) {
+export function billMonthOf({ billMonth, day, manual }: AnyTransaction, days: BillDays | undefined) {
   if (manual) return
   return billMonth ?? (days && billMonthOn(day, days))
 }
@@ -77,7 +77,7 @@ export function billMonthOf({ billMonth, day, manual }: Transaction, days: BillD
  * O mês em que fecha a fatura de cada compra do cartão, que é o mês em que ela conta. O que o banco diz da fatura vale
  * mais que os dias. A compra sem fatura conhecida fica sem ele, e conta no mês do dia dela.
  */
-export function markClosingMonths(transactions: Transaction[], accounts: Account[]): Transaction[] {
+export function markClosingMonths(transactions: AnyTransaction[], accounts: Account[]): AnyTransaction[] {
   const cards = new Map(accounts.filter(({ kind }) => kind === 'credit').map((card) => [card.accountId, card]))
   return transactions.map((transaction) => {
     const card = cards.get(transaction.accountId)

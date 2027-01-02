@@ -53,7 +53,7 @@ import {
   surplusOf,
 } from '../domain/month-summary.ts'
 import { LOOKS } from '../domain/ports.ts'
-import type { Account, Transaction } from '../domain/projection.ts'
+import type { Account, StoredTransaction, Transaction } from '../domain/projection.ts'
 import { findRecurring, isConfirmed, setRecurring } from '../domain/recurring.ts'
 import { acceptLoss, findLost, relink } from '../domain/relinks.ts'
 import { partsOf, type SplitPart, splitTransaction } from '../domain/split.ts'
@@ -166,7 +166,7 @@ const sentence = (error: unknown) => capitalize((error as Error).message) + '.'
 const hundredths = (text = '') => (text.trim() ? Math.round(Number(text.replace(',', '.')) * 100) : Number.NaN)
 
 /** O que o dono digitou na ficha. O campo que ela não mostrou vem ausente, e a escolha dele continua como estava. */
-function typedDetails(transaction: Transaction | undefined, fields: Record<string, string | undefined>): Fact[] {
+function typedDetails(transaction: StoredTransaction | undefined, fields: Record<string, string | undefined>): Fact[] {
   const { transactionName, countedAmount, note = '' } = fields
   return [
     ...(transactionName === undefined ? [] : renameTransaction(transaction, transactionName)),
@@ -637,7 +637,7 @@ export function createApp(deps: Deps) {
     if (!group) return c.text('Transação não encontrada.', 404)
     // O grupo sai das guardadas, e a folha mostra cada uma como a lista: com as marcas da leitura.
     const marked = new Map(transactions.map((each) => [each.transactionId, each]))
-    const shown = group.transactions.map((each) => marked.get(each.transactionId) ?? each)
+    const shown = group.transactions.flatMap((each) => marked.get(each.transactionId) ?? [])
     return c.html(await linkedGroupSheet({ ...group, transactions: shown }, { transactionId, tags, budgets }))
   })
 
@@ -655,7 +655,7 @@ export function createApp(deps: Deps) {
   async function changeTransaction(
     c: Context,
     fields: Record<string, string | undefined>,
-    decide: (current: { transaction?: Transaction; accounts: Account[]; tags: Tag[] }) => Fact[],
+    decide: (current: { transaction?: StoredTransaction; accounts: Account[]; tags: Tag[] }) => Fact[],
   ) {
     const { commandId, transactionId, triage = '' } = fields
     if (!commandId || !transactionId) return c.text('Pedido incompleto.', 400)

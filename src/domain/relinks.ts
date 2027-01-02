@@ -2,15 +2,15 @@ import { daysApart } from './day.ts'
 import { renameTransaction, setNote, setReferenceMonth } from './edits.ts'
 import type { Fact, TransactionDetails } from './events.ts'
 import { monthChoiceOf, setCountedAmount, setMonthChoice } from './month-count.ts'
-import type { Transaction } from './projection.ts'
+import type { StoredTransaction } from './projection.ts'
 import { nameKey } from './text.ts'
 
 const CHOICES = ['tagId', 'split', 'budgetId', 'excluded', 'name', 'referenceMonth', 'partialCents', 'note'] as const
 /** O dono mudou algo nela? */
-const hasChoices = (transaction: Transaction) => CHOICES.some((field) => transaction[field] !== undefined)
+const hasChoices = (transaction: StoredTransaction) => CHOICES.some((field) => transaction[field] !== undefined)
 
 /** Leva a `to` o que o dono escolheu em `from`, menos onde ele já tinha escolhido nela. */
-export function carryChoices(from: Transaction, to: Transaction): Fact[] {
+export function carryChoices(from: StoredTransaction, to: StoredTransaction): Fact[] {
   const { transactionId, accountId } = to
   const { tagId, split, budgetId, excluded, name, referenceMonth, partialCents, note } = from
   const facts: Fact[] = []
@@ -28,7 +28,7 @@ export function carryChoices(from: Transaction, to: Transaction): Fact[] {
   return facts
 }
 
-const link = (previous: Transaction, next: Transaction): Fact[] => [
+const link = (previous: StoredTransaction, next: StoredTransaction): Fact[] => [
   {
     type: 'TransactionRelinked',
     transactionId: next.transactionId,
@@ -39,7 +39,7 @@ const link = (previous: Transaction, next: Transaction): Fact[] => [
 ]
 
 /** As que o banco apagou e que ainda não têm uma nova no lugar. `all` tem também as removidas. */
-function unreplaced(all: Transaction[]) {
+function unreplaced(all: StoredTransaction[]) {
   const replaced = new Set(all.map(({ previousId }) => previousId))
   return all.filter(
     ({ transactionId, removed, manual, lossAccepted }) =>
@@ -54,7 +54,7 @@ const looksOf = ({ day, cents, currency, description }: TransactionDetails) =>
  * Liga cada transação que acabou de chegar à que o banco apagou, se são iguais em tudo menos no ID. Com mais de uma de
  * qualquer lado, o app não adivinha: quem diz é o dono. `all` são as da conta, já com as que sumiram agora.
  */
-export function relinkArrived(all: Transaction[], arrived: TransactionDetails[]): Fact[] {
+export function relinkArrived(all: StoredTransaction[], arrived: TransactionDetails[]): Fact[] {
   const lost = unreplaced(all)
   return arrived.flatMap((next) => {
     const isAlike = (other: TransactionDetails) => looksOf(other) === looksOf(next)
@@ -69,16 +69,16 @@ const MAX_DAYS_APART = 10
 const CANDIDATE_LIMIT = 5
 
 /** A que o banco apagou com escolhas do dono, e as que podem ser ela, da mais parecida para a menos. */
-export type LostTransaction = { transaction: Transaction; candidates: Transaction[] }
-export function findLost(all: Transaction[]): LostTransaction[] {
+export type LostTransaction = { transaction: StoredTransaction; candidates: StoredTransaction[] }
+export function findLost(all: StoredTransaction[]): LostTransaction[] {
   const present = all.filter(({ removed, manual, previousId }) => !removed && !manual && !previousId)
   return unreplaced(all)
     .filter(hasChoices)
     .map((transaction) => {
       const { accountId, currency, cents, day, description } = transaction
-      const isSameAmount = (other: Transaction) => other.cents === cents
-      const isSameName = (other: Transaction) => nameKey(other.description) === nameKey(description)
-      const difference = (other: Transaction) =>
+      const isSameAmount = (other: StoredTransaction) => other.cents === cents
+      const isSameName = (other: StoredTransaction) => nameKey(other.description) === nameKey(description)
+      const difference = (other: StoredTransaction) =>
         (isSameAmount(other) ? 0 : 200) + (isSameName(other) ? 0 : 100) + daysApart(other.day, day)
       const candidates = present
         .filter(
@@ -96,14 +96,14 @@ export function findLost(all: Transaction[]): LostTransaction[] {
 }
 
 /** O dono disse qual é a nova. */
-export function relink(previous: Transaction | undefined, next: Transaction | undefined): Fact[] {
+export function relink(previous: StoredTransaction | undefined, next: StoredTransaction | undefined): Fact[] {
   if (!previous?.removed || previous.manual || previous.lossAccepted) return []
   if (!next || next.removed || next.manual || next.previousId || next.accountId !== previous.accountId) return []
   return link(previous, next)
 }
 
 /** O dono disse que ela não voltou. O app não pergunta mais dela. */
-export function acceptLoss(transaction: Transaction | undefined): Fact[] {
+export function acceptLoss(transaction: StoredTransaction | undefined): Fact[] {
   if (!transaction?.removed || transaction.manual || transaction.lossAccepted) return []
   const { transactionId, accountId } = transaction
   return [{ type: 'TransactionLossAccepted', transactionId, accountId }]

@@ -3,7 +3,7 @@ import type { BankNames } from './chosen-names.ts'
 import type { EventFile, Span } from './event-file.ts'
 import type { Fact, LedgerEvent } from './events.ts'
 import type { BankInvestments, Investments } from './investments.ts'
-import type { Account, Transaction } from './projection.ts'
+import type { Account, StoredTransaction, Transaction } from './projection.ts'
 import type { AccountSnapshot, AccountState } from './reconcile.ts'
 import type { RecurringChoices } from './recurring.ts'
 import type { Tag } from './tags.ts'
@@ -19,8 +19,8 @@ export interface Ledger {
   perform(
     command: { commandId: string; transactionId?: string; otherTransactionId?: string },
     decide: (current: {
-      transaction?: Transaction
-      otherTransaction?: Transaction
+      transaction?: StoredTransaction
+      otherTransaction?: StoredTransaction
       accounts: Account[]
       tags: Tag[]
       bankNames: BankNames
@@ -31,7 +31,7 @@ export interface Ledger {
   /** As iniciais e as que o dono criou, em ordem alfabética. */
   tags(): Promise<Tag[]>
   /** Como está gravada: sem dizer se é dinheiro que só mudou de lugar. */
-  transaction(transactionId: string): Promise<Transaction | undefined>
+  transaction(transactionId: string): Promise<StoredTransaction | undefined>
   /** Com os nomes que vieram do Pluggy. Os que o dono escolheu estão em `bankNames` e em `chosenName`. */
   accounts(): Promise<Account[]>
   bankNames(): Promise<BankNames>
@@ -43,7 +43,7 @@ export interface Ledger {
   /** Todas as que o banco ainda mostra, da mais nova para a mais antiga, com as marcas de `markTransactions`. */
   transactions(): Promise<Transaction[]>
   /** Todas como estão gravadas, também as que o banco tirou ou o dono apagou. */
-  storedTransactions(): Promise<Transaction[]>
+  storedTransactions(): Promise<StoredTransaction[]>
   events(): Promise<LedgerEvent[]>
   /** Quantos eventos há. O histórico só cresce, então o mesmo número é o mesmo estado. */
   size(): Promise<number>

@@ -1,20 +1,21 @@
 import { readNote } from './citations.ts'
-import type { Transaction } from './projection.ts'
+import type { AnyTransaction, StoredTransaction } from './projection.ts'
 
 /** Transações ligadas umas às outras pelas descrições, direta ou indiretamente, da mais antiga para a mais nova. */
 export type LinkedGroup = {
-  transactions: Transaction[]
+  transactions: StoredTransaction[]
   /** As citadas que saíram da conta. Ainda juntam quem as cita, e não entram na conta do grupo. */
-  gone: Transaction[]
+  gone: StoredTransaction[]
 }
 
-const byDay = (a: Transaction, b: Transaction) =>
+const byDay = (a: StoredTransaction, b: StoredTransaction) =>
   a.day + a.transactionId < b.day + b.transactionId ? -1 : Number(a !== b)
 
 /** O grupo de cada transação ligada, pelo ID dela. `stored` tem também as removidas. */
-export function linkedGroups(stored: Transaction[]): Map<string, LinkedGroup> {
-  const members = new Map<string, Set<Transaction>>()
-  const membersWith = (transaction: Transaction) => members.get(transaction.transactionId) ?? new Set([transaction])
+export function linkedGroups(stored: StoredTransaction[]): Map<string, LinkedGroup> {
+  const members = new Map<string, Set<StoredTransaction>>()
+  const membersWith = (transaction: StoredTransaction) =>
+    members.get(transaction.transactionId) ?? new Set([transaction])
   for (const citing of stored) {
     if (citing.removed || !citing.note?.includes('#')) continue
     for (const part of readNote(citing, stored).parts) {
@@ -37,7 +38,7 @@ export function linkedGroups(stored: Transaction[]): Map<string, LinkedGroup> {
 
 export type GroupTotal = { currency: string; received: number; paid: number }
 /** Quanto entrou e quanto saiu, por moeda, em centavos positivos. É o valor do banco, conte ele no mês ou não. */
-export function groupTotals({ transactions }: LinkedGroup): GroupTotal[] {
+export function groupTotals({ transactions }: { transactions: AnyTransaction[] }): GroupTotal[] {
   const totals = new Map<string, GroupTotal>()
   for (const { currency, cents } of transactions) {
     const total = totals.get(currency) ?? { currency, received: 0, paid: 0 }

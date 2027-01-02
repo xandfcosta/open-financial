@@ -1,7 +1,7 @@
 import { daysApart } from './day.ts'
 import { cleanName } from './edits.ts'
 import type { Fact } from './events.ts'
-import type { Account, Transaction } from './projection.ts'
+import type { Account, AnyTransaction, StoredTransaction, Transaction } from './projection.ts'
 import { carryChoices } from './relinks.ts'
 
 /** O que o dono informa numa transação criada à mão. */
@@ -14,7 +14,7 @@ const ENTRY_FIELDS = ['accountId', 'day', 'cents', 'currency', 'description'] as
  * `account` é a conta que o dono escolheu: a moeda é a dela.
  */
 export function saveManual(
-  { transaction: current, account }: { transaction?: Transaction; account?: Account },
+  { transaction: current, account }: { transaction?: StoredTransaction; account?: Account },
   transactionId: string,
   entry: ManualEntry,
 ): Fact[] {
@@ -28,14 +28,14 @@ export function saveManual(
 }
 
 /** Só a que o dono criou. A do banco não se apaga. */
-export function deleteManual(transaction: Transaction | undefined): Fact[] {
+export function deleteManual(transaction: StoredTransaction | undefined): Fact[] {
   if (!transaction?.manual || transaction.removed) return []
   const { transactionId, accountId } = transaction
   return [{ type: 'ManualTransactionDeleted', transactionId, accountId }]
 }
 
 /** A mesma conta e o mesmo valor. O par é sempre de uma do dono com uma do banco. */
-const canBeTwins = (manual: Transaction, fromBank: Transaction) =>
+const canBeTwins = (manual: AnyTransaction, fromBank: AnyTransaction) =>
   Boolean(manual.manual) &&
   !fromBank.manual &&
   !fromBank.mergedWith &&
@@ -49,7 +49,7 @@ const canBeTwins = (manual: Transaction, fromBank: Transaction) =>
  * Fica a do banco. Ela recebe a tag, o nome, o mês e as outras escolhas que o dono fez na dele, menos onde ele
  * já tinha escolhido na do banco.
  */
-export function mergeManual(manual: Transaction | undefined, fromBank: Transaction | undefined): Fact[] {
+export function mergeManual(manual: StoredTransaction | undefined, fromBank: StoredTransaction | undefined): Fact[] {
   if (!manual || !fromBank || manual.removed || fromBank.removed || !canBeTwins(manual, fromBank)) return []
   const { transactionId, accountId } = fromBank
   return [
@@ -60,7 +60,7 @@ export function mergeManual(manual: Transaction | undefined, fromBank: Transacti
 }
 
 /** O dono disse que são duas compras. O app não pergunta mais deste par. */
-export function keepBoth(manual: Transaction | undefined, fromBank: Transaction | undefined): Fact[] {
+export function keepBoth(manual: StoredTransaction | undefined, fromBank: StoredTransaction | undefined): Fact[] {
   if (!manual || !fromBank || !canBeTwins(manual, fromBank)) return []
   const { transactionId, accountId } = manual
   return [{ type: 'TwinDismissed', transactionId, accountId, otherId: fromBank.transactionId }]

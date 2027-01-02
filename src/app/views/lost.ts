@@ -1,6 +1,6 @@
 import { html } from 'hono/html'
 import { nameOf } from '../../domain/edits.ts'
-import type { Transaction } from '../../domain/projection.ts'
+import type { AnyTransaction, StoredTransaction } from '../../domain/projection.ts'
 import type { LostTransaction } from '../../domain/relinks.ts'
 import type { Tag } from '../../domain/tags.ts'
 import { dayLabel, money } from '../format.ts'
@@ -15,11 +15,11 @@ export function lostNotice(count: number) {
 <button type="button" class="button-quiet shrink-0" data-on:click="@get('/transactions/lost')">Conferir</button></section>`
 }
 
-const about = ({ day, cents, currency }: Transaction) => `${dayLabel(day)}, ${money(cents, currency)}`
+const about = ({ day, cents, currency }: AnyTransaction) => `${dayLabel(day)}, ${money(cents, currency)}`
 
 function lostForm({ transaction, candidates }: LostTransaction, tags: Tag[]) {
   const tag = tags.find(({ tagId }) => tagId === transaction.tagId)
-  const candidate = (each: Transaction) =>
+  const candidate = (each: StoredTransaction) =>
     html`<button name="nextId" value="${each.transactionId}" class="candidate block w-full rounded-lg border border-edge px-3 py-2 text-left hover:border-ink"><span class="block font-medium break-words">${nameOf(each)}</span><span class="block text-sm text-muted tabular-nums">${about(each)}</span></button>`
   return html`<form class="lost space-y-3 rounded-lg bg-surface p-3" autocomplete="off" data-on:submit="${NEW_COMMAND}; @post('/transactions/lost', {contentType: 'form'})">${commandInput}<input type="hidden" name="transactionId" value="${transaction.transactionId}">
 <div><h3 class="font-semibold break-words">${nameOf(transaction)}</h3><p class="text-sm text-muted tabular-nums">${about(transaction)}</p>${tag ? html`<p class="text-sm text-muted">Tag: ${tag.name}</p>` : ''}</div>

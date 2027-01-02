@@ -25,49 +25,55 @@ export type Account = AccountDetails & {
   ignoredNames?: IgnoredNames
 }
 type FromBank = TransactionDetails & Operation
-export type Transaction = FromBank & {
-  removed: boolean
-  /** A fatura em que o banco a pôs, pelo mês do vencimento. */
-  billMonth?: string
-  /** O que o dono deu. O do banco continua em `description`. */
-  name?: string
-  /** O que o dono anotou sobre ela. */
-  note?: string
-  /** Quanto dela conta no mês, se não for o valor todo. Leia por `countedCents`. */
-  partialCents?: number
-  /** AAAA-MM em que fecha a fatura da compra no cartão. Calculado na leitura, nunca gravado. */
+/** O que o app calcula de uma transação a cada leitura e nunca grava. */
+type Marks = {
+  /** AAAA-MM em que fecha a fatura da compra no cartão. */
   closingMonth?: string
-  /** O mês em que conta, se o dono escolheu um. Leia por `monthOf`. */
-  referenceMonth?: string
-  tagId?: string
-  /** Quanto dela vai para outras tags. Leia por `partsOf`: ele ignora a divisão que não cabe mais no valor. */
-  split?: SplitPart[]
-  /** O orçamento que o dono escolheu só para ela. Sem ele, vale o da tag. */
-  budgetId?: string
-  /**
-   * Fora das contas do mês. Gravado, é a escolha do dono: verdadeiro tira, falso manda contar, ausente é
-   * sem escolha. Na leitura, também é verdadeiro no que tem `ownMovement` ou um nome que nunca conta.
-   */
-  excluded?: boolean
-  /** Só com `excluded`: fora da lista e dos orçamentos, mas pesa no que sobra. Leia por `carriedCents`. */
-  hidden?: boolean
-  /** O app reconheceu dinheiro que só mudou de lugar. Calculado na leitura, nunca gravado. */
+  /** Dinheiro que só mudou de lugar. */
   ownMovement?: OwnMovement
-  /** Na lista do mês do dia dela, o outro mês em que conta. Calculado em `listedIn`, nunca gravado. */
+  /** Na lista do mês do dia dela, o outro mês em que conta. Calculado em `listedIn`. */
   movedTo?: string
-  /** O dono a criou. O banco nunca a altera nem remove. */
-  manual?: true
-  /** A do dono que esta, do banco, substituiu. */
-  mergedWith?: string
-  /** A que o banco apagou e mandou de novo como esta, com outro ID. */
-  previousId?: string
-  /** O banco a apagou, e o dono disse que ela não voltou. */
-  lossAccepted?: true
-  /** As do banco que o dono disse serem outra compra. */
-  notSameAs?: string[]
-  /** A que parece ser esta mesma: uma é do dono e a outra, do banco. Calculada na leitura, nunca gravada. */
+  /** A que parece ser esta mesma: uma é do dono e a outra, do banco. */
   twin?: Transaction
 }
+/** Gravada ou marcada, tanto faz: só para o que não depende das marcas. Somar ou listar pede `Transaction`. */
+export type AnyTransaction = FromBank &
+  Marks & {
+    removed: boolean
+    /** A fatura em que o banco a pôs, pelo mês do vencimento. */
+    billMonth?: string
+    /** O que o dono deu. O do banco continua em `description`. */
+    name?: string
+    /** O que o dono anotou sobre ela. */
+    note?: string
+    /** Quanto dela conta no mês, se não for o valor todo. Leia por `countedCents`. */
+    partialCents?: number
+    /** O mês em que conta, se o dono escolheu um. Leia por `monthOf`. */
+    referenceMonth?: string
+    tagId?: string
+    /** Quanto dela vai para outras tags. Leia por `partsOf`: ele ignora a divisão que não cabe mais no valor. */
+    split?: SplitPart[]
+    /** O orçamento que o dono escolheu só para ela. Sem ele, vale o da tag. */
+    budgetId?: string
+    /** Fora das contas do mês. */
+    excluded?: boolean
+    /** Só com `excluded`: fora da lista e dos orçamentos, mas pesa no que sobra. Leia por `carriedCents`. */
+    hidden?: boolean
+    /** O dono a criou. O banco nunca a altera nem remove. */
+    manual?: true
+    /** A do dono que esta, do banco, substituiu. */
+    mergedWith?: string
+    /** A que o banco apagou e mandou de novo como esta, com outro ID. */
+    previousId?: string
+    /** O banco a apagou, e o dono disse que ela não voltou. */
+    lossAccepted?: true
+    /** As do banco que o dono disse serem outra compra. */
+    notSameAs?: string[]
+  }
+/** Como está no banco local. `excluded` é só a escolha do dono: verdadeiro tira, falso manda contar, ausente é sem escolha. */
+export type StoredTransaction = AnyTransaction & { [Mark in keyof Marks]?: never }
+/** Com as marcas de `markTransactions`. `excluded` já diz se ela conta, tenha sido o dono ou o app quem decidiu. */
+export type Transaction = AnyTransaction & { excluded: boolean }
 
 function applyToAccount(current: Account | undefined, fact: Fact): Account | undefined {
   if (fact.type === 'AccountImported') {
@@ -88,7 +94,7 @@ function applyToAccount(current: Account | undefined, fact: Fact): Account | und
   return current
 }
 
-function applyToTransaction(current: Transaction | undefined, fact: Fact): Transaction | undefined {
+function applyToTransaction(current: StoredTransaction | undefined, fact: Fact): StoredTransaction | undefined {
   if (fact.type === 'TransactionImported') {
     const { transactionId, accountId, day, cents, currency, description, pending } = fact
     return { ...current, transactionId, accountId, day, cents, currency, description, pending, removed: false }
@@ -132,7 +138,7 @@ function applyToTags(current: CreatedTag[], fact: Fact): CreatedTag[] {
 /** Tudo o que se sabe a partir dos eventos. */
 export type Projection = {
   accounts: Map<string, Account>
-  transactions: Map<string, Transaction>
+  transactions: Map<string, StoredTransaction>
   /** Só as que o dono criou. */
   tags: CreatedTag[]
   bankNames: BankNames

@@ -28,9 +28,9 @@ function totalPanel({ currency, received, paid }: GroupTotal) {
   }</div>`
 }
 
-/** O grupo inteiro, com a conta dele no alto. `transactionId` é a de onde o dono veio. */
+/** O grupo inteiro, com a conta dele no alto. As dele vêm marcadas. `transactionId` é a de onde o dono veio. */
 export function linkedGroupSheet(
-  group: LinkedGroup,
+  group: Omit<LinkedGroup, 'transactions'> & { transactions: Transaction[] },
   { transactionId, tags, budgets }: { transactionId: string; tags: Tag[]; budgets: Budgets },
 ) {
   const { transactions, gone } = group
